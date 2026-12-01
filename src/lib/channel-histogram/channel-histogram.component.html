@@ -230,16 +230,21 @@
       ></p-checkbox>
     </div>
 
-    <!-- Exports: an 8-bit publication composite (always), plus a true-16-bit
-          data-preserving TIFF when the image carries >8-bit pixels. -->
-    <div class="ch-export">
+    <!-- Exports: a true-16-bit data-preserving TIFF when the image carries
+          >8-bit pixels.
+          "Export composite (PNG)" is hidden until it exports the composite at full
+          data resolution; today it downscales large images
+          (TheJacksonLaboratory/jit-ui#210). To restore it, put this button back
+          before the TIFF one and render the row for every image:
       <p-button
         label="Export composite (PNG)"
         icon="pi pi-download"
         size="small"
         (onClick)="exportComposite()"
       ></p-button>
-      @if (is16bit) {
+    -->
+    @if (is16bit) {
+      <div class="ch-export">
         <p-button
           label="Export 16-bit TIFF"
           icon="pi pi-download"
@@ -249,7 +254,7 @@
           tooltipPosition="top"
           (onClick)="exportData()"
         ></p-button>
-      }
-    </div>
+      </div>
+    }
   </div>
 </p-dialog>
