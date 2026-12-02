@@ -25,6 +25,11 @@ file was added.
   at a time**, **Cluster density volumes** and **Log scale**. Each is now wrapped in a `<label>`, so
   clicking the text toggles the box too.
 
+### Changed
+
+- **Invert sits on the Auto / Reset row** in Channels & Histogram, rather than on its own row
+  under the histogram. That row now holds only the colormap, for grayscale images.
+
 ## [0.22.5] — 2026-12-02
 
 ### Removed

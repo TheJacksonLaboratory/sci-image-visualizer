@@ -105,8 +105,10 @@
     }
   }
 
+  // Auto, Reset and the Invert checkbox share one row.
   .ch-btns {
     display: flex;
+    align-items: center;
     gap: 0.5rem;
     margin-top: 0.25rem;
   }
