@@ -101,6 +101,18 @@ describe('currentMicronsPerPixel', () => {
     );
     expect(currentMicronsPerPixel({ getImageMeta: () => new BehaviorSubject([{} as any]) })).toBeNull();
   });
+
+  it("prefers the visualizer's own pixel size, which the image metadata may lack (#128)", () => {
+    // A spatial omics .zarr.zip: /metadata has mppX null, /tiles/info has 0.48.
+    const noMeta = () => new BehaviorSubject([{ mppX: null } as any]);
+    expect(currentMicronsPerPixel({ getImageMeta: noMeta, getMicronsPerPixel: () => 0.48 })).toBe(0.48);
+    // The visualizer's wins over the metadata's, as the scale bar's does.
+    const meta = () => new BehaviorSubject([{ mppX: 0.25 } as any]);
+    expect(currentMicronsPerPixel({ getImageMeta: meta, getMicronsPerPixel: () => 0.5 })).toBe(0.5);
+    // Unknown to the visualizer: the metadata's.
+    expect(currentMicronsPerPixel({ getImageMeta: meta, getMicronsPerPixel: () => null })).toBe(0.25);
+    expect(currentMicronsPerPixel({ getImageMeta: noMeta, getMicronsPerPixel: () => null })).toBeNull();
+  });
 });
 
 describe('sampleViewAtScale — channels (#105 review)', () => {

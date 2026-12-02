@@ -298,6 +298,14 @@ export interface IToolController {
    *  backend regions are edited on (the slice pane while the volume view is split), read
    *  at the scale `diameterPx` asks for rather than the zoom's (#98). Returns regions added. */
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number>;
+  /**
+   * µm per full-resolution pixel of the image the region tools work on (the slice pane while
+   * the volume view is split), as the backend's scale bar measures it: the tile server's
+   * `/tiles/info` pixel size, which some images (a spatial omics `.zarr.zip`) report while
+   * their image metadata does not (sci-image-visualizer#128). Null when the backend knows
+   * none; the image metadata's `mppX` is then the fallback. Optional: Plotly has no scale bar.
+   */
+  getMicronsPerPixel?(): number | null;
   /** Choose the registered SAM model the segment tools use (jit-ui#90 P1). */
   setSamModel(id: string): void;
   /** Toggle the interactive SAM point-prompt tool (click = +point, Shift = -).

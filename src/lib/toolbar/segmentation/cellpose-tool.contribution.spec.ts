@@ -49,6 +49,16 @@ describe('CellposeToolContribution.paramsFor', () => {
     expect(fields[0].tooltip).toContain('40 pixels');
   });
 
+  it("shows the µm diameter from the scale bar's pixel size when the image metadata has none (#128)", async () => {
+    // Spatial omics: the tissue image's /tiles/info reports 0.48 µm/px, its /metadata nothing.
+    const viz = { ...vizWith([]), getMicronsPerPixel: () => 0.48 };
+    const fields = contribution.paramsFor(viz);
+    expect(fields.map((f) => f.id)).toEqual(['cellDiameterUm']);
+    expect(fields[0].tooltip).toContain('0.48 µm per pixel');
+    await contribution.run(viz, { cellDiameterUm: 12, cellDiameterPx: 30 });
+    expect(viz.segmentViewCellpose).toHaveBeenCalledWith({ diameterPx: 25 });
+  });
+
   it('shows only the pixel diameter when the image has none', () => {
     const fields = contribution.paramsFor(vizWith([]));
     expect(fields.map((f) => f.id)).toEqual(['cellDiameterPx']);

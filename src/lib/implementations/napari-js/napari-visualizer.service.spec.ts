@@ -402,12 +402,15 @@ describe('NapariVisualizerService', () => {
     const tiled = await service.load(imageInfo(), 0);
     await service.plot('stale-desc-host', tiled, imageInfo(), 600, PlotType.NAPARI_IMAGE);
     expect(scaleBar()).not.toBeNull();
+    // Cellpose's µm diameter reads the scale bar's pixel size (#128).
+    expect(service.getMicronsPerPixel()).toBe(0.5);
 
     const getSpy = jest.spyOn(TestBed.inject(HttpClient), 'get').mockReturnValue(of(new Blob()));
     const stack = imageInfo({ tiled: false, urls: ['https://x/a.png', 'https://x/b.png'] });
     const loaded = await service.load(stack, 0);
     await service.plot('stale-desc-host', loaded, stack, 600, PlotType.NAPARI_IMAGE);
     expect(scaleBar()).toBeNull();
+    expect(service.getMicronsPerPixel()).toBeNull();
 
     fetchMock.mockClear();
     await firstValueFrom(service.getHistogram$(0, 256));

@@ -1637,6 +1637,10 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     return this.regionBackend().segmentViewCellpose(opts);
   }
+  /** The region backend's, like the Cellpose runs: the pixel size of the image they segment. */
+  getMicronsPerPixel(): number | null {
+    return this.regionBackend().getMicronsPerPixel?.() ?? null;
+  }
   setSamModel(id: string): void {
     this.regionBackend().setSamModel(id);
   }

@@ -775,6 +775,13 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
       context: () => this.segmentContext(),
     });
   }
+  /** The scale bar's µm per pixel: `/tiles/info`'s, else the image metadata's (see Image2dScene's
+   *  installScaleBar). In Spatial omics the world is the tissue image's pixels, so this is its
+   *  pixel size too. */
+  getMicronsPerPixel(): number | null {
+    const mpp = this.tileClient.mppX(this.loaded?.imageInfo);
+    return mpp > 0 ? mpp : null;
+  }
   /** The image and slice a segmentation run belongs to (see CellSegmentRunOptions.context). */
   private segmentContext(): string {
     return `${this.loaded?.filename ?? ''}|${this.loaded?.z ?? 0}`;

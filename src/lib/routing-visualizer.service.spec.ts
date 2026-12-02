@@ -467,6 +467,19 @@ describe('RoutingVisualizerService (characterization)', () => {
     expect(napari.segmentViewCellpose).not.toHaveBeenCalled();
   });
 
+  it('reads the pixel size from the backend Cellpose segments on (#128)', async () => {
+    (napari as any).getMicronsPerPixel = jest.fn().mockReturnValue(0.48);
+    (osd as any).getMicronsPerPixel = jest.fn().mockReturnValue(0.25);
+    await router.plot('div', {}, STACK, 600, PlotType.NAPARI_VOLUME);
+    expect(router.getMicronsPerPixel()).toBe(0.48);
+    // The slice pane is where regions, and so Cellpose, work: its pixel size.
+    await router.setSliceEditor('div-slice');
+    expect(router.getMicronsPerPixel()).toBe(0.25);
+    // A backend that knows none (Plotly has no scale bar): null, the metadata decides.
+    delete (osd as any).getMicronsPerPixel;
+    expect(router.getMicronsPerPixel()).toBeNull();
+  });
+
   it('takes the slice pane down for another plot type and brings it back with the volume view', async () => {
     await router.plot('div', {}, STACK, 600, PlotType.NAPARI_VOLUME);
     await router.setSliceEditor('div-slice');

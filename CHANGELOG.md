@@ -9,6 +9,15 @@ file was added.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Cellpose-SAM's cell diameter is in µm in Spatial omics.** The dialog offered only "Cell diameter
+  (px)" for a dataset whose tissue image has a pixel size, such as `Cytos-3Prime_HeLa-Tunicamycin.zarr.zip`
+  (0.48 µm per pixel, with the scale bar in µm). The tool read the pixel size from the image metadata
+  only, which the server leaves empty for these files. It now uses the scale bar's pixel size (the
+  tile server's), falling back to the metadata (#128). The visualizer has a new optional
+  `getMicronsPerPixel()`.
+
 ## [0.22.5] — 2026-12-02
 
 ### Removed
