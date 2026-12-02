@@ -333,14 +333,16 @@ describe('ChannelHistogramComponent', () => {
       api.getChannels$.mockReturnValue(of([...channels, { ...channels[0], index: 1, name: 'B' }]));
       const host = TestBed.createComponent(HostComponent);
       host.detectChanges();
-      const tiffButton = () => host.nativeElement.querySelector('p-button[label="Export 16-bit TIFF"]');
+      // The Min box's upper bound is the native range's end: 255 for 8-bit, the observed max
+      // for 16-bit. Shallow render: the binding lands as a property on the bare element.
+      const nativeMax = () => (host.nativeElement.querySelector('.ch-row p-inputnumber') as { max?: number }).max;
       expect((ChannelHistogramComponent as unknown as { ɵcmp: { onPush: boolean } }).ɵcmp.onPush).toBe(true);
-      expect(tiffButton()).toBeNull();
+      expect(nativeMax()).toBe(255);
 
       meta.next([]); // a new image: reload the histogram
       hist.next({ bins: [0, 1], counts: [1, 1], max: 1, bitDepth: 16, observedMin: 0, observedMax: 4095 });
       host.detectChanges();
-      expect(tiffButton()).not.toBeNull();
+      expect(nativeMax()).toBe(4095);
       host.destroy();
     });
 

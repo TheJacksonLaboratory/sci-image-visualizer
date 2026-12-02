@@ -226,31 +226,31 @@
       </div>
     }
 
-    <!-- Exports: a true-16-bit data-preserving TIFF when the image carries
-          >8-bit pixels.
-          "Export composite (PNG)" is hidden until it exports the composite at full
-          data resolution; today it downscales large images
-          (TheJacksonLaboratory/jit-ui#210). To restore it, put this button back
-          before the TIFF one and render the row for every image:
-      <p-button
-        label="Export composite (PNG)"
-        icon="pi pi-download"
-        size="small"
-        (onClick)="exportComposite()"
-      ></p-button>
-    -->
-    @if (is16bit) {
+    <!-- Exports are hidden for now.
+          "Export composite (PNG)" waits until it exports the composite at full data
+          resolution; today it downscales large images (TheJacksonLaboratory/jit-ui#210).
+          "Export 16-bit TIFF" (a data-preserving multi-band TIFF of the visible channels at
+          native bit depth, for >8-bit images) is hidden alongside it. To restore them, put
+          this block back (the PNG button for every image, the TIFF one when is16bit):
       <div class="ch-export">
         <p-button
-          label="Export 16-bit TIFF"
+          label="Export composite (PNG)"
           icon="pi pi-download"
           size="small"
-          [outlined]="true"
-          pTooltip="Data-preserving multi-band TIFF (visible channels, native bit depth)"
-          tooltipPosition="top"
-          (onClick)="exportData()"
+          (onClick)="exportComposite()"
         ></p-button>
+        @if (is16bit) {
+          <p-button
+            label="Export 16-bit TIFF"
+            icon="pi pi-download"
+            size="small"
+            [outlined]="true"
+            pTooltip="Data-preserving multi-band TIFF (visible channels, native bit depth)"
+            tooltipPosition="top"
+            (onClick)="exportData()"
+          ></p-button>
+        }
       </div>
-    }
+    -->
   </div>
 </p-dialog>

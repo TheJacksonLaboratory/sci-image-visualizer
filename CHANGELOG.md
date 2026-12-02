@@ -25,6 +25,11 @@ file was added.
   at a time**, **Cluster density volumes** and **Log scale**. Each is now wrapped in a `<label>`, so
   clicking the text toggles the box too.
 
+### Removed
+
+- **"Export 16-bit TIFF" is hidden in Channels & Histogram**, like "Export composite (PNG)" in
+  0.22.5, so the dialog has no export buttons for now. The markup is kept in a comment.
+
 ### Changed
 
 - **Invert sits on the Auto / Reset row** in Channels & Histogram, rather than on its own row
