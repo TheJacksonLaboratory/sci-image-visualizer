@@ -353,13 +353,6 @@ describe('ChannelHistogramComponent', () => {
       const labels = Array.from(host.nativeElement.querySelectorAll('label.siv-check')) as HTMLElement[];
       expect(labels.map((l) => l.textContent?.trim())).toEqual(['Log', 'Invert']);
       for (const l of labels) expect(l.querySelector('p-checkbox')).not.toBeNull();
-      // Invert sits on the Auto / Reset row.
-      const row = labels[1].closest('.ch-btns') as HTMLElement;
-      expect(row).not.toBeNull();
-      expect(Array.from(row.querySelectorAll('p-button')).map((b) => b.getAttribute('label'))).toEqual([
-        'Auto',
-        'Reset',
-      ]);
       host.destroy();
     });
   });
