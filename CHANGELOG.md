@@ -9,6 +9,12 @@ file was added.
 
 ## [Unreleased]
 
+### Removed
+
+- **"Export composite (PNG)" is hidden in Channels & Histogram.** It saved a downscaled copy of large
+  images (at most 32 megapixels) rather than the composite at full data resolution. It comes back once
+  it exports at full resolution (jit-ui#210). "Export 16-bit TIFF" is unchanged.
+
 ## [0.22.4] — 2026-11-26
 
 ### Fixed
