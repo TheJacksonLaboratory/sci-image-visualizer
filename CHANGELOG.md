@@ -40,6 +40,12 @@ file was added.
   **cell** to **cell membrane**) and applying turned its regions into **Region**: Apply saw a removed
   class and a new one. The regions now take the new name and keep the class colour (an overridden
   colour stays).
+- **Min, Max and Gamma respond live on a multichannel image in the Image view.** Each change
+  re-tinted every cached tile of every channel loaded so far, hidden ones included: 185 tiles and
+  about 0.6 s per change with only Cell-Membrane shown on Cytos. Now only the changed channels that
+  are shown are re-tinted, the tiles on screen first (12 tiles, about 50 ms); their other cached
+  tiles follow once the changes pause, and a hidden channel is re-tinted when shown. The spinner
+  next to the control clears 200 ms after the last change instead of 500 ms.
 - **Checkbox labels are back.** PrimeNG 18+ dropped `p-checkbox`'s `label` input, so since the
   PrimeNG 21 upgrade ten checkboxes showed no text: **Log** and **Invert** in Channels & Histogram,
   and in Spatial omics **Detected genes only**, **Colour by these genes**, **Gene map (expression

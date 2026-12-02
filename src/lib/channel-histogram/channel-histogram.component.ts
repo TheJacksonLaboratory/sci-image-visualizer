@@ -69,6 +69,9 @@ function nativeRange(h: IHistogram | null): { min: number; max: number } {
  * OnPush: the API's channel / colormap / invert / image streams, the async
  * histogram and the slider-activity timer mark it for check.
  */
+/** How long a control's spinner stays after its last change (see markBusy). */
+const BUSY_SPINNER_MS = 200;
+
 @Component({
   selector: 'channel-histogram',
   imports: [
@@ -276,14 +279,16 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
 
   /** Flag a control as actively adjusting so its spinner shows; auto-clears a
    *  short moment after the last change (kept alive while the user keeps
-   *  dragging, since each change resets the timer). */
+   *  dragging, since each change resets the timer). Short: the view repaints
+   *  the shown tiles within a frame or two, and a spinner that outlives it
+   *  reads as lag. */
   private markBusy(which: 'min' | 'max' | 'gamma'): void {
     this.activeAdjust = which;
     clearTimeout(this.adjustTimer);
     this.adjustTimer = setTimeout(() => {
       this.activeAdjust = null;
       this.changed();
-    }, 500);
+    }, BUSY_SPINNER_MS);
   }
   protected onVisibleToggle(ch: IChannelState, value: boolean): void {
     this.api.setChannelState(ch.index, { visible: value });

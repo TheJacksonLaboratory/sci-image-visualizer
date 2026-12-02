@@ -346,6 +346,34 @@ describe('SliceCache', () => {
     expect(invalidate1).toHaveBeenCalled();
   });
 
+  it('re-tints only the changed channels that are shown, and a hidden one once it is shown', () => {
+    host.state.isMultiChannel = true;
+    host.state.channelCount = 3;
+    host.state.visible = [true, false, true];
+    host.state.currentZ = 0;
+    cache.showSlice(0);
+    const items = [viewer.succeedNext(0), viewer.succeedNext(0), viewer.succeedNext(0)];
+    const inv = items.map((it) => (it.requestInvalidate = jest.fn()));
+
+    // Channels 1 (hidden) and 2 (shown) changed: only 2 is re-tinted, on screen only.
+    const stamp = cache.invalidateChannelDisplay(0, new Set([1, 2]), { viewportOnly: true });
+    expect(inv[0]).not.toHaveBeenCalled();
+    expect(inv[1]).not.toHaveBeenCalled();
+    expect(inv[2]).toHaveBeenCalledWith(true, true, stamp);
+
+    // The follow-up pass at the same timestamp: channel 2's other tiles.
+    cache.invalidateChannelDisplay(0, new Set([2]), { tStamp: stamp });
+    expect(inv[2]).toHaveBeenLastCalledWith(true, false, stamp);
+
+    // Channel 1 shown: its stale tint is re-applied, once.
+    host.state.visible = [true, true, true];
+    cache.revealChannelSlice(0);
+    expect(inv[1]).toHaveBeenCalledTimes(1);
+    cache.revealChannelSlice(0);
+    expect(inv[1]).toHaveBeenCalledTimes(1);
+    expect(inv[0]).not.toHaveBeenCalled();
+  });
+
   // ── reset / teardown ──────────────────────────────────────────────────
   it('reset() empties the cache so every slice re-adds', () => {
     cache.showSlice(0);

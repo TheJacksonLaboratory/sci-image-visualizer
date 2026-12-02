@@ -157,7 +157,7 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
       isSimpleMultichannel: () => this.simple.multichannel,
       currentZ: () => this.currentZ,
       revealChannelSlice: (z) => this.cache.revealChannelSlice(z),
-      invalidateChannelDisplay: (z) => this.cache.invalidateChannelDisplay(z),
+      invalidateChannelDisplay: (z, channels, opts) => this.cache.invalidateChannelDisplay(z, channels, opts),
       recomposite: (token) => void this.simple.recompositeAndOpen(token),
     },
     this.store,

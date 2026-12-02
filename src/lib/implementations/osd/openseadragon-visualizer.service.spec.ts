@@ -597,13 +597,15 @@ describe('OpenSeadragonVisualizerService (characterization, unmounted)', () => {
 
       svc.isMultiChannel = true; // per-channel: only the visible slice's images
       svc.recolor.invalidateDisplay();
-      expect(channelInvalidate).toHaveBeenCalledWith(4);
+      // Every channel (nothing pending names one), only the tiles on screen; the rest follow.
+      expect(channelInvalidate).toHaveBeenCalledWith(4, null, { viewportOnly: true });
       expect(world.requestInvalidate).toHaveBeenCalledTimes(1);
 
       svc.simple.multichannel = true; // serverless: re-composite the cached planes
       svc.recolor.invalidateDisplay();
       expect(recomposite).toHaveBeenCalledWith(svc.recolor.displayToken);
       expect(channelInvalidate).toHaveBeenCalledTimes(1);
+      svc.recolor.unsubscribe(); // drops the queued settle pass
     });
   });
 
