@@ -18,6 +18,12 @@ file was added.
   tile server's), falling back to the metadata (#128). The visualizer has a new optional
   `getMicronsPerPixel()`. A parameters dialog opened while the image was still loading refreshes its
   fields once it has loaded, so it shows the µm diameter the run uses rather than the px one.
+- **Checkbox labels are back.** PrimeNG 18+ dropped `p-checkbox`'s `label` input, so since the
+  PrimeNG 21 upgrade ten checkboxes showed no text: **Log** and **Invert** in Channels & Histogram,
+  and in Spatial omics **Detected genes only**, **Colour by these genes**, **Gene map (expression
+  field)**, **Volume rendering (interpolate along z)**, **One map section at a time**, **One section
+  at a time**, **Cluster density volumes** and **Log scale**. Each is now wrapped in a `<label>`, so
+  clicking the text toggles the box too.
 
 ## [0.22.5] — 2026-12-02
 

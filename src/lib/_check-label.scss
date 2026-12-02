@@ -1,0 +1,11 @@
+// A checkbox with its text, as `<label class="siv-check"><p-checkbox …></p-checkbox> Text</label>`.
+// PrimeNG 18+ dropped p-checkbox's `label` input, and a static `label="…"` attribute is ignored
+// without an error, so those labels vanished. Wrapping in a <label> needs no inputId, which
+// would repeat when a host shows two visualizers; clicking the text toggles the box.
+.siv-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  user-select: none;
+}

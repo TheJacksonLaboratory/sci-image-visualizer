@@ -1,3 +1,5 @@
+@use '../check-label';
+
 // Make the dialog a flex column so the histogram can grow when the user resizes
 // the (resizable) dialog. PrimeNG renders the body into .p-dialog-content.
 :host ::ng-deep .channel-histogram-dialog.p-dialog {

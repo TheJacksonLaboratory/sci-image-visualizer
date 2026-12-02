@@ -101,6 +101,22 @@ export function subsectionNamed(root: ParentNode, title: string): HTMLElement {
   return sub;
 }
 
+/** The `p-checkbox` inside the `<label class="siv-check">` that reads `text`, or null when none
+ *  does. PrimeNG 18+ has no `label` input, so the text is the wrapping label's own. */
+export function checkboxLabelled(root: ParentNode, text: string): HTMLElement | null {
+  const label = Array.from(root.querySelectorAll<HTMLElement>('label.siv-check')).find(
+    (l) => l.textContent?.trim() === text,
+  );
+  return label?.querySelector<HTMLElement>('p-checkbox') ?? null;
+}
+
+/** {@link checkboxLabelled}, throwing (naming it) when there is none. */
+export function oneCheckbox(root: ParentNode, text: string): HTMLElement {
+  const el = checkboxLabelled(root, text);
+  if (!el) throw new Error(`no checkbox labelled ${text}`);
+  return el;
+}
+
 /** The `.sc-row` whose `.sc-lbl` reads `label` (the first, when several do). */
 export function rowLabelled(root: ParentNode, label: string): HTMLElement {
   const row = Array.from(root.querySelectorAll<HTMLElement>('.sc-row')).find(

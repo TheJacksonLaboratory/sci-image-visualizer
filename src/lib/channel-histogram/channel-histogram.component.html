@@ -101,12 +101,10 @@
     <!-- Histogram -->
     <div class="ch-hist-head">
       <span>Histogram{{ selected ? ' — ' + selected.name : '' }}</span>
-      <p-checkbox
-        [binary]="true"
-        [(ngModel)]="logScale"
-        (onChange)="toggleLog($event.checked)"
-        label="Log"
-      ></p-checkbox>
+      <label class="siv-check">
+        <p-checkbox [binary]="true" [(ngModel)]="logScale" (onChange)="toggleLog($event.checked)"></p-checkbox>
+        Log
+      </label>
     </div>
     <div [id]="histogramDiv" class="ch-hist-plot"></div>
 
@@ -222,12 +220,10 @@
           </ng-template>
         </p-treeSelect>
       }
-      <p-checkbox
-        [binary]="true"
-        [(ngModel)]="invert"
-        (onChange)="onInvert($event.checked)"
-        label="Invert"
-      ></p-checkbox>
+      <label class="siv-check">
+        <p-checkbox [binary]="true" [(ngModel)]="invert" (onChange)="onInvert($event.checked)"></p-checkbox>
+        Invert
+      </label>
     </div>
 
     <!-- Exports: a true-16-bit data-preserving TIFF when the image carries

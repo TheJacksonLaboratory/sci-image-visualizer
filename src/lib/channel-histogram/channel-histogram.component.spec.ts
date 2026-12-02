@@ -343,5 +343,17 @@ describe('ChannelHistogramComponent', () => {
       expect(tiffButton()).not.toBeNull();
       host.destroy();
     });
+
+    it('shows the Log and Invert checkboxes with their text', () => {
+      // PrimeNG 18+ has no p-checkbox `label`: the text is a wrapping <label>'s, so it renders
+      // and clicking it toggles the box.
+      api.getChannels$.mockReturnValue(of([...channels, { ...channels[0], index: 1, name: 'B' }]));
+      const host = TestBed.createComponent(HostComponent);
+      host.detectChanges();
+      const labels = Array.from(host.nativeElement.querySelectorAll('label.siv-check')) as HTMLElement[];
+      expect(labels.map((l) => l.textContent?.trim())).toEqual(['Log', 'Invert']);
+      for (const l of labels) expect(l.querySelector('p-checkbox')).not.toBeNull();
+      host.destroy();
+    });
   });
 });

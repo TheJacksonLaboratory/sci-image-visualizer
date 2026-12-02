@@ -33,14 +33,14 @@
       tooltipPosition="top"
     ></p-select>
   }
-  <p-checkbox
-    [binary]="true"
-    [ngModel]="hideUndetected"
-    (onChange)="onHideUndetected($event.checked)"
-    label="Detected genes only"
-    pTooltip="Leave out the genes never detected in any cell"
-    tooltipPosition="top"
-  ></p-checkbox>
+  <label class="siv-check" pTooltip="Leave out the genes never detected in any cell" tooltipPosition="top">
+    <p-checkbox
+      [binary]="true"
+      [ngModel]="hideUndetected"
+      (onChange)="onHideUndetected($event.checked)"
+    ></p-checkbox>
+    Detected genes only
+  </label>
 </div>
 <div class="sx-controls">
   <input
