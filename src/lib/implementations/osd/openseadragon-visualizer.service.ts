@@ -795,7 +795,7 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
     if (!this.cellSegmenter) return Promise.resolve(0);
     return this.cellSegmentTool.segmentView(this, this.cellSegmenter, {
       ...opts,
-      tileAccess: this.tiles,
+      tileAccess: this.serverCropTiles(this.tiles),
       zIndex: this.currentZ,
       context: () => this.segmentContext(),
     });

@@ -18,6 +18,14 @@ file was added.
   tile server's), falling back to the metadata (#128). The visualizer has a new optional
   `getMicronsPerPixel()`. A parameters dialog opened while the image was still loading refreshes its
   fields once it has loaded, so it shows the µm diameter the run uses rather than the px one.
+- **Whole-view Cellpose-SAM segments the channels on screen.** Zoomed out past the cells' best scale,
+  it fetched the view from the server, whose crop ignores the display: with only **Nucleus** shown in a
+  multichannel image it segmented the server's default render, not the nuclei. The server crop is now
+  used only when it looks like the view (a grayscale or RGB image shown as it is); otherwise the screen
+  pixels are segmented, with the "zoom in" hint when they are coarser than the cells' best scale.
+- **Cellpose-SAM no longer removes regions.** A whole-view run replaced the cells of an earlier run in
+  the view, so segmenting the nuclei deleted the membranes segmented before. Each run now only adds its
+  cells.
 - **Checkbox labels are back.** PrimeNG 18+ dropped `p-checkbox`'s `label` input, so since the
   PrimeNG 21 upgrade ten checkboxes showed no text: **Log** and **Invert** in Channels & Histogram,
   and in Spatial omics **Detected genes only**, **Colour by these genes**, **Gene map (expression

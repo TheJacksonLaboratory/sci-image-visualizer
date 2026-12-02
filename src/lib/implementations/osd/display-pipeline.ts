@@ -230,3 +230,24 @@ export function rgbNeedsRecolor(
   }
   return false;
 }
+
+/**
+ * Whether the image's own pixels, as a server crop returns them, look like the view. The crop
+ * ignores every display setting, so it does only when none changes the image: one band (grayscale)
+ * or up to three (RGB) shown as they are, and nothing inverted. A multichannel image (more than
+ * three bands) never does: the view composites the bands the user shows, each with its own tint
+ * and window, and the server's crop is not that composite. A whole-view segmentation reads the
+ * screen instead then, so it segments the channels on screen (Cellpose of the Nucleus channel
+ * alone, not of the crop's default render).
+ */
+export function rawPixelsMatchDisplay(
+  channelStates: ReadonlyArray<IChannelState | undefined>,
+  invert: boolean,
+): boolean {
+  if (channelStates.length > 3) return false;
+  if (channelStates.length <= 1) {
+    const c = channelStates[0];
+    return !invert && (!c || (c.visible && c.min === 0 && c.max === 255 && c.gamma === 1));
+  }
+  return !rgbNeedsRecolor(channelStates, invert);
+}

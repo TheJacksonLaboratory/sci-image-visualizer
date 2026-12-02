@@ -240,19 +240,18 @@ describe('CellSegmentToolService.segmentView (#97)', () => {
     expect(Math.max(...ys)).toBeLessThanOrEqual(240);
   });
 
-  it('replaces its earlier cells in the area and keeps everything else', async () => {
+  it("adds its cells and removes no region, not even an earlier run's cells in the view", async () => {
     const tool = new CellSegmentToolService();
-    const old = rectRegion(110, 210, 4, 4);
+    const old = rectRegion(110, 210, 4, 4); // an earlier run's cell, in the view
     old.source = CELLPOSE_REGION_SOURCE;
     const elsewhere = rectRegion(500, 500, 4, 4);
     elsewhere.source = CELLPOSE_REGION_SOURCE;
     const drawn = rectRegion(115, 215, 4, 4); // hand-drawn: no source
     const { viz, get } = makeViz([old, elsewhere, drawn]);
-    await tool.segmentView(viz, fakeSegmenter());
-    expect(get()).not.toContain(old);
-    expect(get()).toContain(elsewhere);
-    expect(get()).toContain(drawn);
-    expect(get()).toHaveLength(4);
+    const added = await tool.segmentView(viz, fakeSegmenter());
+    expect(added).toBeGreaterThan(0);
+    expect(get().slice(0, 3)).toEqual([old, elsewhere, drawn]);
+    expect(get()).toHaveLength(3 + added);
   });
 
   it('samples at the diameter scale and passes the diameter in sample pixels', async () => {

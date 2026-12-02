@@ -770,7 +770,7 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
     await this.tools.runReadback();
     return this.cellSegmentTool.segmentView(this, segmenter, {
       ...opts,
-      tileAccess: this.tiles,
+      tileAccess: this.serverCropTiles(this.tiles),
       zIndex: this.loaded?.z ?? 0,
       context: () => this.segmentContext(),
     });

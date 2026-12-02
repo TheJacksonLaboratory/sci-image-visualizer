@@ -1,4 +1,4 @@
-import { DisplayPipeline, DisplayPipelineHost } from './display-pipeline';
+import { DisplayPipeline, DisplayPipelineHost, rawPixelsMatchDisplay } from './display-pipeline';
 import { IChannelState } from '../../contracts/channel-histogram-api.contract';
 import { Rgb } from '../../contracts/colormap-lut';
 
@@ -246,5 +246,32 @@ describe('DisplayPipeline', () => {
       [ch({ color: '#ffffff' }), ch(), ch()],
     );
     expect(Array.from(out)).toEqual([10, 10, 10, 255]);
+  });
+});
+
+describe('rawPixelsMatchDisplay', () => {
+  const rgb = () => [
+    ch({ color: '#ff0000' }),
+    ch({ index: 1, color: '#00ff00' }),
+    ch({ index: 2, color: '#0000ff' }),
+  ];
+
+  it('is true for a grayscale or RGB image shown as it is', () => {
+    expect(rawPixelsMatchDisplay([], false)).toBe(true);
+    expect(rawPixelsMatchDisplay([ch()], false)).toBe(true);
+    expect(rawPixelsMatchDisplay(rgb(), false)).toBe(true);
+  });
+
+  it('is false when a display setting changes the image', () => {
+    expect(rawPixelsMatchDisplay([ch({ max: 200 })], false)).toBe(false);
+    expect(rawPixelsMatchDisplay([ch()], true)).toBe(false);
+    const hidden = rgb();
+    hidden[1] = { ...hidden[1], visible: false };
+    expect(rawPixelsMatchDisplay(hidden, false)).toBe(false);
+  });
+
+  it('is false for a multichannel image, whatever its settings', () => {
+    const many = Array.from({ length: 4 }, (_, i) => ch({ index: i }));
+    expect(rawPixelsMatchDisplay(many, false)).toBe(false);
   });
 });

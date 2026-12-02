@@ -12,6 +12,7 @@ import {
 import type { CanvasToolManager } from '../toolbar/tool-kit/canvas-tool-manager';
 import type { SamPointTool } from '../toolbar/segmentation/sam-point-tool.service';
 import { IImageMetadata } from '../contracts/image.contract';
+import { rawPixelsMatchDisplay } from './osd/display-pipeline';
 import { RegionStore } from '../store/region-store.service';
 import { VisualizerStore } from '../store/visualizer-store.service';
 
@@ -49,6 +50,17 @@ export abstract class BaseStoreVisualizer implements IRegionStore, IDisplayOptio
     // SAM prompt was building on — whoever called them (the router writes the
     // store directly). Service-lifetime, like the store.
     regionStore.getRegionSetReplaced$().subscribe(() => this.canvasTools.resetAll());
+  }
+
+  /**
+   * `tiles` when a server crop of the image looks like the view, else null: a whole-view
+   * segmentation then reads the screen, which shows the channels and display settings the user
+   * chose (see {@link rawPixelsMatchDisplay}).
+   */
+  protected serverCropTiles<T>(tiles: T | null | undefined): T | null {
+    return tiles && rawPixelsMatchDisplay(this.store.currentChannelStates(), this.store.currentInvert())
+      ? tiles
+      : null;
   }
 
   // ── IRegionStore → shared RegionStore ────────────────────────────────────

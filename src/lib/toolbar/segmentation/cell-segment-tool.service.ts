@@ -15,7 +15,7 @@ import { withoutRegions } from './segmentation-commit';
 import { ImageRect, ViewSource, captureView, sampleCaptureRect } from './view-at-scale';
 import { smoothPixelRing } from '../../geometry/smooth-ring';
 
-/** Marks the regions Cellpose produced, so a re-run over the same area replaces them. */
+/** Marks the regions Cellpose produced. */
 export const CELLPOSE_REGION_SOURCE = 'cellpose';
 
 /** The cell diameter, in pixels, cellpose-SAM segments best (its training median). */
@@ -194,9 +194,9 @@ export class CellSegmentToolService {
    * When the view's cells would need more than {@link CELLPOSE_MAX_NETWORK_PIXELS}, or
    * the view could not be read at its scale, the result says to zoom in.
    *
-   * Cells from an earlier run whose centre lies in the view are replaced, so re-running
-   * does not stack duplicates; cells elsewhere stay. Returns the number of regions
-   * added; 0 (ignored) while a run is going.
+   * The cells are added to the regions already there: a run never removes a region,
+   * including the cells of an earlier run (segmenting one channel, then another, keeps
+   * both). Returns the number of regions added; 0 (ignored) while a run is going.
    */
   async segmentView(
     viz: CellViewTarget,
@@ -265,8 +265,7 @@ export class CellSegmentToolService {
           return 0;
         }
         // Commit against the regions as they are NOW: the run takes a while.
-        const kept = (viz.getRegions() ?? []).filter((r) => !isCellposeRegionIn(r, capture.rect));
-        viz.setRegions([...kept, ...cells]);
+        viz.setRegions([...(viz.getRegions() ?? []), ...cells]);
         this.status$.next(`Added ${cells.length} cell region(s).` + hint);
         return cells.length;
       } catch (err) {
@@ -384,15 +383,6 @@ function smoothPolygon(poly: Polygon): { xs: number[]; ys: number[]; holes: numb
 }
 
 /** An earlier Cellpose cell whose bounding-box centre lies in `rect`. */
-function isCellposeRegionIn(r: Region, rect: ImageRect): boolean {
-  if (r.source !== CELLPOSE_REGION_SOURCE) return false;
-  const b = regionBBox(r);
-  if (!b) return false;
-  const cx = (b.x0 + b.x1) / 2;
-  const cy = (b.y0 + b.y1) / 2;
-  return cx >= rect.x && cx <= rect.x + rect.width && cy >= rect.y && cy <= rect.y + rect.height;
-}
-
 function makeCellRegion(
   xData: number[],
   yData: number[],

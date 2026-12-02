@@ -734,7 +734,7 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
     if (!this.cellSegmenter) return Promise.resolve(0);
     return this.cellSegmentTool.segmentView(this, this.cellSegmenter, {
       ...opts,
-      tileAccess: this.tiles,
+      tileAccess: this.serverCropTiles(this.tiles),
       zIndex: this.displayedSlice(),
       context: () => this.segmentContext(),
     });
