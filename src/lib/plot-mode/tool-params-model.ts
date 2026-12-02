@@ -71,16 +71,25 @@ export class ToolParamsModel {
   open(toolId: string, viz?: IVisualizer): void {
     const tool = this.find(toolId);
     if (!tool) return;
-    const specs = (viz && tool.paramsFor?.(viz)) || tool.params;
-    this.openParams = {
-      tool,
-      values: this.paramsFor(toolId),
-      fields: specs.map((spec) => ({
-        spec,
-        number: spec.type === 'number' ? spec : null,
-        select: spec.type === 'select' ? spec : null,
-      })),
-    };
+    this.openParams = { tool, values: this.paramsFor(toolId), fields: fieldsOf(specsFor(tool, viz)) };
+  }
+
+  /**
+   * Re-derive the open dialog's fields from `viz`, when they changed. The image's calibration
+   * can arrive after the dialog opened (the tile server's pixel size, sci-image-visualizer#128):
+   * Cellpose's dialog then still showed "Cell diameter (px)" while the run already used the µm
+   * setting. Called when an image finishes loading, so the dialog shows the setting the run uses.
+   * Returns whether the fields changed.
+   */
+  refresh(viz: IVisualizer): boolean {
+    const open = this.openParams;
+    if (!open) return false;
+    const specs = specsFor(open.tool, viz);
+    const key = (s: ToolParamSpec) => `${s.id}\u0000${s.label}\u0000${s.tooltip ?? ''}`;
+    const same = specs.length === open.fields.length && specs.every((s, i) => key(s) === key(open.fields[i].spec));
+    if (same) return false;
+    this.openParams = { ...open, fields: fieldsOf(specs) };
+    return true;
   }
 
   close(): void {
@@ -108,4 +117,17 @@ export class ToolParamsModel {
       this.openParams = { ...this.openParams, values: this.paramsFor(toolId) };
     }
   }
+}
+
+/** The fields a tool's dialog shows for the image `viz` has on screen; all of them without one. */
+function specsFor(tool: ToolbarToolContribution, viz?: IVisualizer): ToolParamSpec[] {
+  return (viz && tool.paramsFor?.(viz)) || tool.params;
+}
+
+function fieldsOf(specs: ToolParamSpec[]): OpenToolParams['fields'] {
+  return specs.map((spec) => ({
+    spec,
+    number: spec.type === 'number' ? spec : null,
+    select: spec.type === 'select' ? spec : null,
+  }));
 }

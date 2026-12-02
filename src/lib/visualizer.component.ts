@@ -795,7 +795,12 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.tools.apply(null));
     // Loading/overlay UI mirrors (signals: they re-render the view themselves).
-    this.mirror(this.state.isImageLoading$(), (v) => this.imgLoading.set(v));
+    this.mirror(this.state.isImageLoading$(), (v) => {
+      this.imgLoading.set(v);
+      // Loaded: the image's calibration is in (the tile server's pixel size), so an open tool
+      // dialog shows the fields the run will use — Cellpose's µm diameter, not px (#128 review).
+      if (!v && this.toolParams.refresh(this.plotService)) this.changed();
+    });
     this.mirror(this.plotService.getStackLoadingProgress(), (v) => this.loadingPercentage.set(v));
     this.mirror(this.plotService.isStackLoading(), (v) => this.stackLoading.set(v));
     // The slice editor: its sections, and the slice picked by dragging the z plane in the volume.

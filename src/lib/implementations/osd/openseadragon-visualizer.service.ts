@@ -101,8 +101,6 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
   private viewer: OpenSeadragon.Viewer | null = null;
   private overlay: IRegionOverlay | null = null;
   private scaleBar: OsdScaleBar | null = null;
-  /** The scale bar's µm per pixel (the opened tile descriptor's), for getMicronsPerPixel. */
-  private scaleBarMpp: number | null = null;
   /** "Image reloading…" while the view fetches its tiles. */
   private tileLoading: OsdTileLoading | null = null;
   private descriptor: TileDescriptor | null = null;
@@ -447,7 +445,6 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
     this.overlay = new OsdRegionOverlay(viewer, this.regionStore);
     this.coordTransform = new OsdCoordinateTransform(viewer);
     this.scaleBar = new OsdScaleBar(viewer, d.mppX ?? 0);
-    this.scaleBarMpp = d.mppX && d.mppX > 0 ? d.mppX : null;
     this.tileLoading?.destroy();
     this.tileLoading = new OsdTileLoading(viewer as unknown as ConstructorParameters<typeof OsdTileLoading>[0]);
     if (simple) {
@@ -510,7 +507,6 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
       this.scaleBar.destroy();
       this.scaleBar = null;
     }
-    this.scaleBarMpp = null;
     this.tileLoading?.destroy();
     this.tileLoading = null;
     if (this.viewer) {
@@ -790,10 +786,10 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
       context: () => this.segmentContext(),
     });
   }
-  /** The scale bar's µm per pixel: the tile descriptor's, which can be known when the image
-   *  metadata's is not. */
+  /** The scale bar's µm per pixel: the opened tile descriptor's, which can be known when the
+   *  image metadata's is not. Null with no viewer: it goes with the scale bar. */
   getMicronsPerPixel(): number | null {
-    return this.scaleBarMpp;
+    return this.scaleBar?.micronsPerPixel ?? null;
   }
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);

@@ -93,4 +93,42 @@ describe('ToolParamsModel', () => {
     c.open('detect');
     expect(c.openParams!.fields).toHaveLength(3);
   });
+
+  it('refreshes an open dialog when the calibration arrives after it opened (#128 review)', () => {
+    // Cellpose: px while the image reports no pixel size, µm once /tiles/info has answered.
+    let mpp: number | null = null;
+    const t: ToolbarToolContribution = {
+      ...tool(),
+      paramsFor: () =>
+        mpp
+          ? [{ id: 'um', label: 'Diameter (µm)', type: 'number', tooltip: `${mpp} µm per pixel` }]
+          : [{ id: 'px', label: 'Diameter (px)', type: 'number' }],
+    };
+    const c = modelWith(t);
+    const viz = {} as never;
+    c.open('detect', viz);
+    expect(c.openParams!.fields.map((f) => f.spec.id)).toEqual(['px']);
+    const values = c.openParams!.values;
+
+    // Nothing changed: the same dialog model, so change detection has nothing new to render.
+    const before = c.openParams;
+    expect(c.refresh(viz)).toBe(false);
+    expect(c.openParams).toBe(before);
+
+    mpp = 0.48;
+    expect(c.refresh(viz)).toBe(true);
+    expect(c.openParams!.fields.map((f) => f.spec.id)).toEqual(['um']);
+    // The values are the tool's own, edited in place as before.
+    expect(c.openParams!.values).toBe(values);
+
+    // A new pixel size changes the help text: refreshed too.
+    mpp = 0.25;
+    expect(c.refresh(viz)).toBe(true);
+    expect(c.openParams!.fields[0].spec.tooltip).toBe('0.25 µm per pixel');
+
+    // Closed: nothing to refresh.
+    c.close();
+    expect(c.refresh(viz)).toBe(false);
+    expect(c.openParams).toBeNull();
+  });
 });

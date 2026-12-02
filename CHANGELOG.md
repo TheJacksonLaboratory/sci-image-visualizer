@@ -16,7 +16,8 @@ file was added.
   (0.48 µm per pixel, with the scale bar in µm). The tool read the pixel size from the image metadata
   only, which the server leaves empty for these files. It now uses the scale bar's pixel size (the
   tile server's), falling back to the metadata (#128). The visualizer has a new optional
-  `getMicronsPerPixel()`.
+  `getMicronsPerPixel()`. A parameters dialog opened while the image was still loading refreshes its
+  fields once it has loaded, so it shows the µm diameter the run uses rather than the px one.
 
 ## [0.22.5] — 2026-12-02
 
