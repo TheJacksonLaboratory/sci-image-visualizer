@@ -19,6 +19,9 @@
   gap: 0.5rem;
   flex: 1 1 auto;
   min-height: 0;
+  // Space under the last row (Auto / Reset / Invert), so it doesn't touch the dialog's bottom
+  // edge, also when the content scrolls.
+  padding-bottom: 1rem;
 }
 
 .ch-table {
