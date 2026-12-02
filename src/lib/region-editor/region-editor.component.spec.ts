@@ -1642,6 +1642,77 @@ describe('RegionEditorComponent — annotation-class presets (jit-ui#70)', () =>
     expect(component['regions'][0].colorOverridden).toBe(false);
   });
 
+  describe('renaming a class in the Manage dialog', () => {
+    beforeEach(() => {
+      component['presetSet'] = {
+        classes: [
+          { name: 'cell', color: '#66FF66' },
+          { name: 'Region', color: '#00FFFF' },
+          { name: 'Stroma', color: '#44AAFF' },
+        ],
+        fallbackPalette: ['#111111'],
+        autoPromote: false,
+        matchMode: 'exact',
+      };
+      // The store publishes the new set at once, as the real one does.
+      (api.setPresetSet as jest.Mock).mockImplementation((set: PresetSet) => {
+        currentSet = set;
+        component['presetSet'] = set;
+      });
+    });
+
+    /** The dialog's own edit: a new draft with row `i` renamed. */
+    const rename = (i: number, name: string) => {
+      const d = component['presetDraft']!;
+      component['presetDraft'] = { ...d, classes: d.classes.map((c, k) => (k === i ? { ...c, name } : c)) };
+    };
+
+    it('moves its regions to the new name with the class colour, not to "Region"', () => {
+      const a = Object.assign(new Region(), { id: 1, label: 'cell', color: '#66FF66' });
+      const b = Object.assign(new Region(), { id: 2, label: 'cell', color: '#ABCDEF', colorOverridden: true });
+      const c = Object.assign(new Region(), { id: 3, label: 'Stroma', color: '#44AAFF' });
+      component['regions'] = [a, b, c];
+      component['activeClass'] = 'cell';
+
+      component['openManageDialog']();
+      rename(0, 'cell membrane');
+      component['applyManageDialog'](true);
+
+      const [ra, rb, rc] = component['regions'];
+      expect([ra.label, ra.color]).toEqual(['cell membrane', '#66FF66']);
+      expect([rb.label, rb.color, rb.colorOverridden]).toEqual(['cell membrane', '#ABCDEF', true]);
+      expect(rc.label).toBe('Stroma');
+      expect(component['activeClass']).toBe('cell membrane');
+      const saved = (api.setPresetSet as jest.Mock).mock.calls.at(-1)![0] as PresetSet;
+      expect(saved.classes.map((k) => k.name)).toEqual(['cell membrane', 'Region', 'Stroma']);
+      // The draft's bookkeeping stays out of the saved set.
+      expect(Object.getOwnPropertySymbols(saved.classes[0])).toEqual([]);
+    });
+
+    it('swaps two names without mixing their regions', () => {
+      const a = Object.assign(new Region(), { id: 1, label: 'cell' });
+      const b = Object.assign(new Region(), { id: 2, label: 'Stroma' });
+      component['regions'] = [a, b];
+      component['openManageDialog']();
+      rename(0, 'Stroma');
+      rename(2, 'cell');
+      component['applyManageDialog'](true);
+      expect(component['regions'].map((r) => r.label)).toEqual(['Stroma', 'cell']);
+    });
+
+    it('still reverts the regions of a class removed in the same Apply', () => {
+      const a = Object.assign(new Region(), { id: 1, label: 'cell' });
+      const b = Object.assign(new Region(), { id: 2, label: 'Stroma' });
+      component['regions'] = [a, b];
+      component['openManageDialog']();
+      rename(0, 'nucleus');
+      const d = component['presetDraft']!;
+      component['presetDraft'] = { ...d, classes: d.classes.filter((k) => k.name !== 'Stroma') };
+      component['applyManageDialog'](true);
+      expect(component['regions'].map((r) => r.label)).toEqual(['nucleus', 'Region']);
+    });
+  });
+
   // The delete-class tooltip / disabled state is covered in classes-panel.component.spec.ts.
 
   it('auto-adds classes found on loaded regions (not already presets), ignoring legend/empty', () => {

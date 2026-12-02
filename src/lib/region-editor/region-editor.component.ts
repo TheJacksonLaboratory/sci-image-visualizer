@@ -65,6 +65,14 @@ import { PixelSize, formatArea, pickMpp, regionAreaPx, withSliceScale } from './
 /** The opacity the fill toggle fills regions at. */
 const REGION_FILL_OPACITY = 0.6;
 
+/**
+ * The name a class had when the Manage dialog opened, on each row of its draft, so Apply can tell a
+ * renamed class from a removed one plus a new one. A symbol key: object spread (the dialog's every
+ * edit) keeps it, and JSON (persistence, export) leaves it out.
+ */
+const PRESET_ORIGIN = Symbol('presetOrigin');
+type DraftClass = ClassPreset & { [PRESET_ORIGIN]?: string };
+
 /** "Select all" takes at most this many region-source features into the regions. */
 const SELECT_ALL_SOURCE_LIMIT = 5000;
 /** Numbers each editor's confirm-dialog key (see {@link RegionEditorComponent.confirmKey}). */
@@ -1121,6 +1129,22 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     this.commit();
   }
 
+  /**
+   * Regions of a class renamed in the Manage dialog take its new name (`renamed`: the old name's
+   * match key → the new name), so they stay in it rather than reverting to "Region". Their colour
+   * follows from the class on the commit that follows (an overridden colour stays). The class picked
+   * for new regions follows too.
+   */
+  private renameRegionClasses(renamed: ReadonlyMap<string, string>, keyOf: (name: string) => string): void {
+    if (!renamed.size) return;
+    this.patchRegions((r) => {
+      const name = r.label ? renamed.get(keyOf(r.label)) : undefined;
+      return name !== undefined ? { label: name } : null;
+    });
+    const active = this.activeClass ? renamed.get(keyOf(this.activeClass)) : undefined;
+    if (active !== undefined) this.activeClass = active;
+  }
+
   /** Regions labelled with any of `removedNames` revert to the default
    *  {@link defaultClassName} ("Region"): its class colour, override cleared.
    *  Skips the default itself so deleting "Region" can't self-reassign. (jit-ui#70) */
@@ -1191,7 +1215,9 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
 
   // ── Manage-classes dialog ──
   protected openManageDialog(): void {
-    this.presetDraft = this.clonePresetSet(this.presetSet);
+    const draft = this.clonePresetSet(this.presetSet);
+    draft.classes = draft.classes.map((c): DraftClass => ({ ...c, [PRESET_ORIGIN]: c.name }));
+    this.presetDraft = draft;
     this.showManageDialog = true;
   }
   private clonePresetSet(s: PresetSet): PresetSet {
@@ -1212,18 +1238,27 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     const keyOf = (s: string) => presetKey(draft, s);
     const seen = new Set<string>();
     const classes: ClassPreset[] = [];
-    for (const c of draft.classes) {
+    // A class renamed in the dialog (old match key → new name): its regions follow it.
+    const renamed = new Map<string, string>();
+    for (const c of draft.classes as DraftClass[]) {
       const name = (c.name ?? '').trim();
+      const origin = c[PRESET_ORIGIN];
+      if (name && origin !== undefined && keyOf(origin) !== keyOf(name)) renamed.set(keyOf(origin), name);
       const key = keyOf(name);
       if (!name || seen.has(key)) continue;
       seen.add(key);
-      classes.push({ ...c, name });
+      const { [PRESET_ORIGIN]: _origin, ...preset } = c;
+      classes.push({ ...preset, name });
     }
     this.presetDraft = { ...draft, classes };
     // Classes dropped in the dialog: their regions revert to the default "Region"
     // class (else syncClassesFromRegions would just re-add them) (jit-ui#70).
+    // A renamed class is not dropped: its regions take the new name.
     const kept = new Set(classes.map((c) => keyOf(c.name)));
-    const removed = this.presetSet.classes.map((c) => c.name).filter((n) => !kept.has(keyOf(n)));
+    const removed = this.presetSet.classes
+      .map((c) => c.name)
+      .filter((n) => !kept.has(keyOf(n)) && !renamed.has(keyOf(n)));
+    this.renameRegionClasses(renamed, keyOf);
     this.reassignRegionsToDefaultClass(removed);
     this.regionApi.setPresetSet(this.presetDraft);
     this.commit(); // recolour existing (non-overridden) regions from the new presets

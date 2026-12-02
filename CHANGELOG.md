@@ -36,6 +36,10 @@ file was added.
 - **Cellpose-SAM no longer adds rings on empty background.** It traced small rings in a grid on blank
   areas (about 95 of 106 "cells" in a sparse Cytos view). Masks narrower than a third of the cell
   diameter are now dropped.
+- **Renaming a class keeps its regions.** In **Manage annotation classes**, renaming a class (say
+  **cell** to **cell membrane**) and applying turned its regions into **Region**: Apply saw a removed
+  class and a new one. The regions now take the new name and keep the class colour (an overridden
+  colour stays).
 - **Checkbox labels are back.** PrimeNG 18+ dropped `p-checkbox`'s `label` input, so since the
   PrimeNG 21 upgrade ten checkboxes showed no text: **Log** and **Invert** in Channels & Histogram,
   and in Spatial omics **Detected genes only**, **Colour by these genes**, **Gene map (expression
