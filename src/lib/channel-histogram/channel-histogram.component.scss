@@ -17,10 +17,11 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  flex: 1 1 auto;
-  min-height: 0;
-  // Space under the last row (Auto / Reset / Invert), so it doesn't touch the dialog's bottom
-  // edge, also when the content scrolls.
+  // Grow to fill a tall dialog (the histogram takes the extra height), but never shrink below
+  // the content: a shrunk body lets the rows overflow past its bottom padding, so a scrolling
+  // dialog (many channels) ended on the last row with no space under it.
+  flex: 1 0 auto;
+  // Space under the last row (Auto / Reset / Invert), so it doesn't touch the dialog's bottom edge.
   padding-bottom: 1rem;
 }
 
