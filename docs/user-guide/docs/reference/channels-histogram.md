@@ -63,8 +63,13 @@ observed range.
 | **Min** | 0–255 (8-bit) or the native range | 0 | Values at or below Min are drawn black (or transparent for a channel). |
 | **Max** | 0–255 (8-bit) or the native range | 255 | Values at or above Max are drawn at full colour. |
 | **Gamma** | 0.1–5 (step 0.01) | 1.00 | Below 1 brightens dim values; above 1 darkens them. |
-| **Auto** | — | — | Sets Min and Max to saturate 0.1% of pixels at each end. |
+| **Auto** | — | — | Sets Min and Max to saturate 0.1% of pixels at each end. Runs on every channel when a grayscale or multichannel image opens. |
 | **Reset** | — | — | Restores Min 0, Max 255, gamma 1 and the channel's default colour. |
+
+When a grayscale or multichannel image opens, every channel gets **Auto** once it is on screen, from
+the histograms loaded with the image: nothing more is fetched, and the image is not drawn any later. An RGB
+image (a stained slide) keeps its own colours. A channel you have already adjusted keeps its setting, and
+**Reset** goes back to Min 0, Max 255.
 
 Min can never pass Max: dragging one pushes the other. A small spinner shows next to a control while the
 view updates. Settings apply per channel.

@@ -9,6 +9,13 @@ file was added.
 
 ## [Unreleased]
 
+### Added
+
+- **Auto contrast on open.** A grayscale or multichannel image gets **Auto** on every channel once it is
+  drawn, from the histograms it loads anyway: no request is added and the first draw is not delayed (22
+  Cytos channels: 3 ms, applied about 0.2 s after the image is up). RGB images keep their colours, and a
+  channel already adjusted keeps its window.
+
 ### Fixed
 
 - **Cellpose-SAM's cell diameter is in µm in Spatial omics.** The dialog offered only "Cell diameter
@@ -26,6 +33,9 @@ file was added.
 - **Cellpose-SAM no longer removes regions.** A whole-view run replaced the cells of an earlier run in
   the view, so segmenting the nuclei deleted the membranes segmented before. Each run now only adds its
   cells.
+- **Cellpose-SAM no longer adds rings on empty background.** It traced small rings in a grid on blank
+  areas (about 95 of 106 "cells" in a sparse Cytos view). Masks narrower than a third of the cell
+  diameter are now dropped.
 - **Checkbox labels are back.** PrimeNG 18+ dropped `p-checkbox`'s `label` input, so since the
   PrimeNG 21 upgrade ten checkboxes showed no text: **Log** and **Invert** in Channels & Histogram,
   and in Spatial omics **Detected genes only**, **Colour by these genes**, **Gene map (expression

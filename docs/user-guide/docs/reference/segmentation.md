@@ -74,7 +74,8 @@ switching model or image downloads and encodes once. The choice is not remembere
 
 1. Pan and zoom so the view shows the area to segment.
 2. Click **Cellpose-SAM**.
-3. Each cell becomes a region with the class **cell**. A run only adds regions: the cells of an earlier
+3. Each cell becomes a region with the class **cell**. A mask narrower than a third of the cell diameter
+   is dropped: Cellpose-SAM traces small rings on empty background. A run only adds regions: the cells of an earlier
    run and every other region stay, so you can segment one channel, then another, and keep both.
 
 With rectangles drawn, it segments inside each rectangle instead. Rectangles that produced cells are

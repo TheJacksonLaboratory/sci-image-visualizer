@@ -257,8 +257,9 @@ export class VisualizerStore {
    * derived channels even at the same channel count — keying on the count alone
    * left a DAPI/GFP/RFP stack's names, tints and windows on a following
    * CD3/CD8/PanCK one. Without a key, only a change of channel count re-derives.
+   * Returns whether the channels were re-derived (a new image), not kept.
    */
-  setImageMeta(imageMeta: IImageMetadata[], imageKey?: string): void {
+  setImageMeta(imageMeta: IImageMetadata[], imageKey?: string): boolean {
     this.hostChannelInfo = imageMeta?.[0]?.channelInfo ?? [];
     this.imageMeta$.next(imageMeta);
     const next = this.deriveChannels(imageMeta);
@@ -270,7 +271,9 @@ export class VisualizerStore {
     if (otherImage || next.length !== this.channelStates$.value.length) {
       this.channelStates$.next(next);
       this.selectedChannel$.next(0); // new image / channel structure → reset the selected band
+      return true;
     }
+    return false;
   }
 
   /** Channels for an image:

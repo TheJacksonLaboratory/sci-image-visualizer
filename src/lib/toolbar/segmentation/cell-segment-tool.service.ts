@@ -21,6 +21,24 @@ export const CELLPOSE_REGION_SOURCE = 'cellpose';
 /** The cell diameter, in pixels, cellpose-SAM segments best (its training median). */
 export const CELLPOSE_TARGET_DIAMETER_PX = 30;
 
+/**
+ * Smallest cell kept, as a fraction of the cell diameter. Cellpose-SAM traces small rings on blank
+ * background, in a grid at its patch spacing (about 15 px² each, against ~3000 px² for 30 µm cells
+ * at 0.48 µm/px), and they outnumbered the real cells of a sparse view. A cell is not a third of
+ * the size it was asked for, so masks narrower than that are dropped.
+ */
+export const CELLPOSE_MIN_CELL_FRACTION = 1 / 3;
+
+/**
+ * The smallest mask kept, in label pixels: a disc {@link CELLPOSE_MIN_CELL_FRACTION} of the cell
+ * diameter across. `diameter` is in label pixels; without one, the segmenter assumes
+ * {@link CELLPOSE_TARGET_DIAMETER_PX}. Never under 10 px, the tracer's own floor.
+ */
+export function minCellPixels(diameter: number | null | undefined): number {
+  const d = diameter && diameter > 0 ? diameter : CELLPOSE_TARGET_DIAMETER_PX;
+  return Math.max(10, Math.round(Math.PI * ((d * CELLPOSE_MIN_CELL_FRACTION) / 2) ** 2));
+}
+
 /** Options of a Cellpose run. */
 export interface CellSegmentRunOptions {
   /**
@@ -151,7 +169,9 @@ export class CellSegmentToolService {
           this.status$.next(`${prefix}Tracing cells…`);
           await tick(); // paint before the (main-thread) contour tracing
           // Crop-pixel → frame-matrix (offset by the crop origin) → data coords.
-          const polys = labelsToPolygons(seg.labels, seg.width, seg.height, crop.matrixX0, crop.matrixY0);
+          // The diameter in label pixels (the masks may come back at another size than the crop).
+          const minSize = minCellPixels(diameter && (diameter * seg.width) / crop.width);
+          const polys = labelsToPolygons(seg.labels, seg.width, seg.height, crop.matrixX0, crop.matrixY0, minSize);
           if (polys.length === 0) continue;
           for (const poly of polys) {
             const smooth = smoothPolygon(poly);
@@ -231,11 +251,12 @@ export class CellSegmentToolService {
             onStatus: (s) => this.status$.next(prefix + s),
           });
           coarse ||= sample.coarse;
+          // In this sample's pixels (a failed server crop leaves coarser screen pixels).
+          const diameter = plan.diameterPx ? (plan.diameterPx * plan.shrink) / sample.factorX : undefined;
           const seg = await segmenter.segmentCells(
             { data: sample.data, width: sample.width, height: sample.height },
             { onProgress: (f) => this.progress$.next(f), onStatus: (s) => this.status$.next(prefix + s) },
-            // In this sample's pixels (a failed server crop leaves coarser screen pixels).
-            { diameter: plan.diameterPx ? (plan.diameterPx * plan.shrink) / sample.factorX : undefined },
+            { diameter },
           );
           if (stale()) break;
           this.status$.next(`${prefix}Tracing cells…`);
@@ -246,7 +267,10 @@ export class CellSegmentToolService {
             originX: sample.rect.x,
             originY: sample.rect.y,
           });
-          for (const poly of labelsToPolygons(seg.labels, seg.width, seg.height, 0, 0)) {
+          // The cells' true size in label pixels (`diameter` is inflated by `shrink`).
+          const cellPx = plan.diameterPx ? plan.diameterPx / sample.factorX : undefined;
+          const minSize = minCellPixels(cellPx && (cellPx * seg.width) / sample.width);
+          for (const poly of labelsToPolygons(seg.labels, seg.width, seg.height, 0, 0, minSize)) {
             const smooth = smoothPolygon(poly);
             const ring = frame.ringToData(smooth.xs, smooth.ys);
             const cell = makeCellRegion(ring.xs, ring.ys, frame.holesToData(smooth.holes));

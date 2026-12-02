@@ -4,6 +4,7 @@ import {
   CELLPOSE_MAX_NETWORK_PIXELS,
   CELLPOSE_REGION_SOURCE,
   CellSegmentToolService,
+  minCellPixels,
   planViewTiles,
 } from './cell-segment-tool.service';
 import { CachedImageData, CanvasToolHost } from '../tool-kit/canvas-tool';
@@ -252,6 +253,34 @@ describe('CellSegmentToolService.segmentView (#97)', () => {
     expect(added).toBeGreaterThan(0);
     expect(get().slice(0, 3)).toEqual([old, elsewhere, drawn]);
     expect(get()).toHaveLength(3 + added);
+  });
+
+  it('drops masks under a third of the cell diameter (blank-background rings)', async () => {
+    const tool = new CellSegmentToolService();
+    const { viz, get } = makeViz();
+    // One 20 px cell and three 4 px dots, like Cellpose-SAM's rings on empty background.
+    const seg: ICellSegmenter = {
+      segmentCells: async (img): Promise<CellSegmentation> => {
+        const labels = new Uint32Array(img.width * img.height);
+        const fill = (x0: number, y0: number, side: number, id: number) => {
+          for (let y = y0; y < y0 + side; y++) for (let x = x0; x < x0 + side; x++) labels[y * img.width + x] = id;
+        };
+        fill(5, 5, 20, 1);
+        fill(30, 2, 4, 2);
+        fill(30, 30, 4, 3);
+        fill(2, 32, 4, 4);
+        return { labels, width: img.width, height: img.height, count: 4 };
+      },
+    };
+    expect(await tool.segmentView(viz, seg, { diameterPx: 24 })).toBe(1);
+    expect(get()).toHaveLength(1);
+  });
+
+  it('minCellPixels is a disc a third of the diameter across, never under 10 px', () => {
+    expect(minCellPixels(30)).toBe(79); // π·5²
+    expect(minCellPixels(null)).toBe(79); // the segmenter's own 30 px
+    expect(minCellPixels(62.5)).toBe(341); // 30 µm at 0.48 µm/px: the rings (~15 px) go
+    expect(minCellPixels(3)).toBe(10);
   });
 
   it('samples at the diameter scale and passes the diameter in sample pixels', async () => {
