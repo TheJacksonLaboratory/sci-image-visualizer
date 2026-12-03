@@ -1,3 +1,5 @@
+import { isSignal } from '@angular/core';
+
 import { ImageRenderSession, RenderSessionHost } from './render-session';
 import { IImageInfo } from './contracts/image.contract';
 import { PlotType } from './contracts/plot-type';
@@ -130,6 +132,24 @@ describe('ImageRenderSession', () => {
     const scene = setup({ isHeatmap: () => false });
     scene.session.render(info('a', tiers));
     expect(scene.visualizer.load.mock.calls[0][0].urls).toEqual(['/big']);
+  });
+
+  it('shows sharpening from the small tier until the large one lands, as a signal the view follows', async () => {
+    let drawLarge!: (v: boolean) => void;
+    const { session, visualizer } = setup();
+    visualizer.plot
+      .mockResolvedValueOnce(true) // small tier
+      .mockImplementationOnce(() => new Promise<boolean>((r) => (drawLarge = r))); // large tier
+    // A signal: the OnPush view re-renders when it changes. A plain field cleared in this
+    // promise chain marked nothing, and the badge stayed over the sharp image.
+    expect(isSignal(session.sharpening)).toBe(true);
+    session.render(info('a', { urls: ['/big'], smallUrls: ['/small'] }));
+    await settle();
+    expect(session.sharpening()).toBe(true);
+    drawLarge(true);
+    await settle();
+    expect(session.sharpening()).toBe(false);
+    expect(session.running).toBe(false);
   });
 
   it('holds an image-less draw until the view is ready, and drops it for an image', async () => {

@@ -18,6 +18,11 @@ file was added.
 
 ### Fixed
 
+- **"Sharpening preview..." no longer stays over a sharp image.** After the full-resolution
+  image landed, the badge stayed on screen until something unrelated (a click, a pan) redrew the
+  viewer: the flag behind it was cleared, but nothing told the view to update. It now goes as soon as
+  the image is sharp (Cytos in the Image view: 2.9 s after opening, where it had stayed up for 40 s and
+  more).
 - **Cellpose-SAM's cell diameter is in µm in Spatial omics.** The dialog offered only "Cell diameter
   (px)" for a dataset whose tissue image has a pixel size, such as `Cytos-3Prime_HeLa-Tunicamycin.zarr.zip`
   (0.48 µm per pixel, with the scale bar in µm). The tool read the pixel size from the image metadata
