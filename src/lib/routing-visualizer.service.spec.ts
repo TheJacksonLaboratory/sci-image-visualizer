@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import type { IImageMetadata } from './contracts/image.contract';
 import { Subject, firstValueFrom, of } from 'rxjs';
 
 import { RoutingVisualizerService, regionSetGroups } from './routing-visualizer.service';
@@ -467,6 +468,19 @@ describe('RoutingVisualizerService (characterization)', () => {
     expect(napari.segmentViewCellpose).not.toHaveBeenCalled();
   });
 
+  it('reads the pixel size from the backend Cellpose segments on (#128)', async () => {
+    (napari as any).getMicronsPerPixel = jest.fn().mockReturnValue(0.48);
+    (osd as any).getMicronsPerPixel = jest.fn().mockReturnValue(0.25);
+    await router.plot('div', {}, STACK, 600, PlotType.NAPARI_VOLUME);
+    expect(router.getMicronsPerPixel()).toBe(0.48);
+    // The slice pane is where regions, and so Cellpose, work: its pixel size.
+    await router.setSliceEditor('div-slice');
+    expect(router.getMicronsPerPixel()).toBe(0.25);
+    // A backend that knows none (Plotly has no scale bar): null, the metadata decides.
+    delete (osd as any).getMicronsPerPixel;
+    expect(router.getMicronsPerPixel()).toBeNull();
+  });
+
   it('takes the slice pane down for another plot type and brings it back with the volume view', async () => {
     await router.plot('div', {}, STACK, 600, PlotType.NAPARI_VOLUME);
     await router.setSliceEditor('div-slice');
@@ -859,6 +873,64 @@ describe('RoutingVisualizerService (characterization)', () => {
     const after = store.currentChannelStates()[0];
     expect(after.min).toBe(0);
     expect(after.max).toBe(255);
+  });
+
+  // ── Auto on each channel of a newly opened image ──────────────────────
+  describe('auto-window on open', () => {
+    const H: IHistogram = { bins: [0, 1, 2, 3, 4, 5, 6, 7], counts: [0, 10, 20, 40, 20, 10, 0, 0], max: 40 };
+    const META: IImageMetadata[] = [{ channelCount: 2 } as IImageMetadata];
+    const histogramOn = (h: IHistogram | null) =>
+      [plotly, osd, napari].forEach((b) => b.getHistogram.mockReturnValue(h));
+    const windows = () => store.currentChannelStates().map((c) => [c.min, c.max]);
+
+    afterEach(() => jest.useRealTimers());
+
+    it('runs Auto on every channel once the new image is drawn', async () => {
+      histogramOn(H);
+      router.setImageMeta(META, 'a.tif');
+      expect(windows()).toEqual([
+        [0, 255],
+        [0, 255],
+      ]);
+      await router.plot('div', {}, { ...IMAGE_INFO, fileName: 'a.tif' }, 600, PlotType.IMAGE);
+      expect(windows()).toEqual([
+        [1, 5],
+        [1, 5],
+      ]);
+    });
+
+    it('waits for histograms that arrive after the draw', async () => {
+      jest.useFakeTimers();
+      histogramOn(null);
+      router.setImageMeta(META, 'a.tif');
+      await router.plot('div', {}, { ...IMAGE_INFO, fileName: 'a.tif' }, 600, PlotType.IMAGE);
+      expect(windows()[0]).toEqual([0, 255]);
+      histogramOn(H);
+      jest.advanceTimersByTime(300);
+      expect(windows()[0]).toEqual([1, 5]);
+    });
+
+    it('keeps a window already changed, and does not run again on a re-plot of the image', async () => {
+      histogramOn(H);
+      router.setImageMeta(META, 'a.tif');
+      store.setChannelState(1, { min: 20, max: 90 });
+      await router.plot('div', {}, { ...IMAGE_INFO, fileName: 'a.tif' }, 600, PlotType.IMAGE);
+      expect(windows()).toEqual([
+        [1, 5],
+        [20, 90],
+      ]);
+      router.resetContrast([0]);
+      router.setImageMeta(META, 'a.tif'); // the same image delivered again
+      await router.plot('div', {}, { ...IMAGE_INFO, fileName: 'a.tif' }, 600, PlotType.IMAGE);
+      expect(windows()[0]).toEqual([0, 255]);
+    });
+
+    it('leaves an RGB image as it is', async () => {
+      histogramOn(H);
+      router.setImageMeta([{ rgbChannels: 3 } as IImageMetadata], 'he.svs');
+      await router.plot('div', {}, { ...IMAGE_INFO, fileName: 'he.svs' }, 600, PlotType.IMAGE);
+      expect(windows().every(([lo, hi]) => lo === 0 && hi === 255)).toBe(true);
+    });
   });
 
   // ── channel state goes to the store, not a backend ────────────────────

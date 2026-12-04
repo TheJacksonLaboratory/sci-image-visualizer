@@ -1286,4 +1286,26 @@ describe('PlotlyService — Cellpose run on a stack slice loaded alone (#105 re-
     expect(await service.segmentViewCellpose()).toBe(1);
     expect(regions().length).toBe(1);
   });
+  it('reads the server crop only when it looks like the view (not for a multichannel display)', async () => {
+    const { service } = setup(() => undefined);
+    const s = service as any;
+    expect(s.tiles).toBeTruthy();
+    const run = jest.spyOn(s.cellSegmentTool, 'segmentView').mockResolvedValue(0);
+    await service.segmentViewCellpose();
+    expect((run.mock.calls[0][2] as { tileAccess?: unknown }).tileAccess).toBe(s.tiles);
+    // Four bands, e.g. Nucleus shown alone: the server's crop is not what the screen shows.
+    TestBed.inject(VisualizerStore).setChannelStates(
+      Array.from({ length: 4 }, (_, i) => ({
+        index: i,
+        name: `c${i}`,
+        color: '#ffffff',
+        min: 0,
+        max: 255,
+        gamma: 1,
+        visible: i === 2,
+      })),
+    );
+    await service.segmentViewCellpose();
+    expect((run.mock.calls[1][2] as { tileAccess?: unknown }).tileAccess).toBeNull();
+  });
 });

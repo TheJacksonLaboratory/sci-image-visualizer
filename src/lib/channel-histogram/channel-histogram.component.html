@@ -101,12 +101,10 @@
     <!-- Histogram -->
     <div class="ch-hist-head">
       <span>Histogram{{ selected ? ' — ' + selected.name : '' }}</span>
-      <p-checkbox
-        [binary]="true"
-        [(ngModel)]="logScale"
-        (onChange)="toggleLog($event.checked)"
-        label="Log"
-      ></p-checkbox>
+      <label class="siv-check">
+        <p-checkbox [binary]="true" [(ngModel)]="logScale" (onChange)="toggleLog($event.checked)"></p-checkbox>
+        Log
+      </label>
     </div>
     <div [id]="histogramDiv" class="ch-hist-plot"></div>
 
@@ -193,6 +191,10 @@
         <div class="ch-btns">
           <p-button label="Auto" size="small" (onClick)="auto()"></p-button>
           <p-button label="Reset" size="small" [text]="true" (onClick)="reset()"></p-button>
+          <label class="siv-check">
+            <p-checkbox [binary]="true" [(ngModel)]="invert" (onChange)="onInvert($event.checked)"></p-checkbox>
+            Invert
+          </label>
         </div>
       </div>
     }
@@ -200,8 +202,8 @@
     <!-- LUT / colormap controls. The colormap maps single-channel intensity →
           colour, so it only applies to grayscale; RGB/multichannel use the
           per-channel pseudo-colour presets above. -->
-    <div class="ch-display">
-      @if (!multichannel) {
+    @if (!multichannel) {
+      <div class="ch-display">
         <p-treeSelect
           [options]="colormapOptions"
           [(ngModel)]="selectedColormap"
@@ -221,40 +223,34 @@
             </div>
           </ng-template>
         </p-treeSelect>
-      }
-      <p-checkbox
-        [binary]="true"
-        [(ngModel)]="invert"
-        (onChange)="onInvert($event.checked)"
-        label="Invert"
-      ></p-checkbox>
-    </div>
-
-    <!-- Exports: a true-16-bit data-preserving TIFF when the image carries
-          >8-bit pixels.
-          "Export composite (PNG)" is hidden until it exports the composite at full
-          data resolution; today it downscales large images
-          (TheJacksonLaboratory/jit-ui#210). To restore it, put this button back
-          before the TIFF one and render the row for every image:
-      <p-button
-        label="Export composite (PNG)"
-        icon="pi pi-download"
-        size="small"
-        (onClick)="exportComposite()"
-      ></p-button>
-    -->
-    @if (is16bit) {
-      <div class="ch-export">
-        <p-button
-          label="Export 16-bit TIFF"
-          icon="pi pi-download"
-          size="small"
-          [outlined]="true"
-          pTooltip="Data-preserving multi-band TIFF (visible channels, native bit depth)"
-          tooltipPosition="top"
-          (onClick)="exportData()"
-        ></p-button>
       </div>
     }
+
+    <!-- Exports are hidden for now.
+          "Export composite (PNG)" waits until it exports the composite at full data
+          resolution; today it downscales large images (TheJacksonLaboratory/jit-ui#210).
+          "Export 16-bit TIFF" (a data-preserving multi-band TIFF of the visible channels at
+          native bit depth, for >8-bit images) is hidden alongside it. To restore them, put
+          this block back (the PNG button for every image, the TIFF one when is16bit):
+      <div class="ch-export">
+        <p-button
+          label="Export composite (PNG)"
+          icon="pi pi-download"
+          size="small"
+          (onClick)="exportComposite()"
+        ></p-button>
+        @if (is16bit) {
+          <p-button
+            label="Export 16-bit TIFF"
+            icon="pi pi-download"
+            size="small"
+            [outlined]="true"
+            pTooltip="Data-preserving multi-band TIFF (visible channels, native bit depth)"
+            tooltipPosition="top"
+            (onClick)="exportData()"
+          ></p-button>
+        }
+      </div>
+    -->
   </div>
 </p-dialog>

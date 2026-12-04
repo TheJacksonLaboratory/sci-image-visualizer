@@ -46,6 +46,11 @@ export class OsdScaleBar {
     this.label.textContent = formatLength(spec.length, 'µm');
   }
 
+  /** The µm per image pixel the bar measures with; null when the image has none. */
+  get micronsPerPixel(): number | null {
+    return this.mppX > 0 ? this.mppX : null;
+  }
+
   destroy(): void {
     this.viewer.removeHandler('update-viewport', this.redrawHandler);
     this.viewer.removeHandler('animation', this.redrawHandler);

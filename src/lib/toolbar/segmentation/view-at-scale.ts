@@ -221,9 +221,15 @@ export async function sampleViewAtScale(
 
 /**
  * The image's physical pixel size in µm (X axis), or null when the image reports none.
- * Read synchronously from the visualizer's current image metadata.
+ * The visualizer's own (what its scale bar uses: the tile server's, which a spatial omics
+ * `.zarr.zip` reports while its image metadata does not, sci-image-visualizer#128), else
+ * read synchronously from the current image metadata.
  */
-export function currentMicronsPerPixel(viz: Pick<IVisualizer, 'getImageMeta'>): number | null {
+export function currentMicronsPerPixel(
+  viz: Pick<IVisualizer, 'getImageMeta'> & Partial<Pick<IVisualizer, 'getMicronsPerPixel'>>,
+): number | null {
+  const shown = viz.getMicronsPerPixel?.() ?? null;
+  if (shown != null && shown > 0) return shown;
   let mpp: number | null = null;
   // The metadata stream replays the current value on subscribe (a BehaviorSubject),
   // so this reads it without waiting; a stream that does not replay leaves null.

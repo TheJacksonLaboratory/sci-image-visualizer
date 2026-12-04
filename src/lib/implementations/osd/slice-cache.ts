@@ -50,6 +50,9 @@ export class SliceCache {
   /** Cached multichannel slices whose tiles were tinted before the latest
    *  display change; re-tinted lazily when next revealed by z-scrub. */
   private staleSlices = new Set<number>();
+  /** Channels of a cached slice whose display changed while they were hidden: re-tinted when
+   *  shown (see revealChannelSlice), not on every change to a channel no one sees. */
+  private staleChannels = new Map<number, Set<number>>();
   /** Most-recently-shown z last; drives LRU eviction. */
   private sliceLru: number[] = [];
   /** z-slices whose tiled image is being added (dedupe rapid scrubbing). */
@@ -143,7 +146,10 @@ export class SliceCache {
         // If a display change happened while this slice was cached, its tiles
         // hold a stale tint — re-apply now (it's the visible slice, so the
         // brief restore flash is acceptable, like a fresh load).
-        if (this.staleSlices.delete(z)) this.invalidateSlice(z);
+        if (this.staleSlices.delete(z)) {
+          this.staleChannels.delete(z);
+          this.invalidateSlice(z);
+        }
         this.touchSliceLru(z);
         this.schedulePrefetch();
       } else if (!this.slicesLoading.has(z)) {
@@ -248,6 +254,7 @@ export class SliceCache {
       this.slicesLoading.delete(z);
       this.channelSliceItems.set(z, group);
       this.staleSlices.delete(z); // freshly tinted at the current display state
+      this.staleChannels.delete(z);
       this.touchSliceLru(z);
       if (z === this.host.currentZ()) {
         this.revealChannelSlice(z); // tiles may still be decoding; opacity is set now
@@ -302,6 +309,13 @@ export class SliceCache {
       });
     }
     this.dropQueuedTiles(hidden);
+    // Channels shown again after their display changed while hidden: re-tint them now.
+    const stale = this.staleChannels.get(z);
+    const shown = stale ? [...stale].filter((c) => this.host.channelVisible(c)) : [];
+    if (shown.length) {
+      for (const c of shown) stale!.delete(c);
+      this.invalidateSlice(z, shown);
+    }
   }
 
   /** Drop the tile requests still waiting in OSD's queue for `items` (channels just hidden), so
@@ -325,32 +339,63 @@ export class SliceCache {
 
   // ── display invalidation (multichannel) ───────────────────────────────
 
-  /** Re-tint after a display change: invalidate ONLY the visible slice's
-   *  channel images — invalidating the whole world would re-process every
-   *  hidden/preloaded slice's tiles (hundreds), flooding OSD and wasting work
-   *  on tiles that aren't on screen. The other cached slices are marked stale
-   *  and re-tinted lazily when revealed. */
-  invalidateChannelDisplay(z: number): void {
-    this.invalidateSlice(z);
+  /**
+   * Re-tint after a display change: invalidate ONLY the visible slice's
+   * channel images — invalidating the whole world would re-process every
+   * hidden/preloaded slice's tiles (hundreds), flooding OSD and wasting work
+   * on tiles that aren't on screen. The other cached slices are marked stale
+   * and re-tinted lazily when revealed.
+   *
+   * `channels`: the channels whose display changed (null: all). Of those, a hidden one is only
+   * marked stale (re-tinted when shown), so a Min drag on the one channel shown re-tints that
+   * channel alone — not the channels shown earlier, still cached at opacity 0. `viewportOnly`:
+   * only the tiles drawn last frame (the live pass of a drag); the rest of the channel's cached
+   * tiles follow in a pass with the same `tStamp`, which skips the tiles already done.
+   * Returns the timestamp used.
+   */
+  invalidateChannelDisplay(
+    z: number,
+    channels: ReadonlySet<number> | null = null,
+    opts: { viewportOnly?: boolean; tStamp?: number } = {},
+  ): number {
+    const group = this.channelSliceItems.get(z) ?? [];
+    const shown: number[] = [];
+    group.forEach((it, c) => {
+      if (!it || (channels && !channels.has(c))) return;
+      if (this.host.channelVisible(c)) shown.push(c);
+      else this.staleChannelsOf(z).add(c);
+    });
+    const tStamp = this.invalidateSlice(z, shown, opts);
     this.staleSlices.clear();
     for (const zz of this.channelSliceItems.keys()) {
       if (zz !== z) this.staleSlices.add(zz);
     }
+    return tStamp;
   }
 
-  /** Invalidate (restore + re-recolor) just the channel images of one cached
-   *  slice. A shared timestamp batches the per-image invalidations into one
-   *  processing pass (OSD dedupes tiles already stamped at >= tStamp). */
-  private invalidateSlice(z: number): void {
-    const group = this.channelSliceItems.get(z) ?? [];
-    if (!group.length) return;
+  private staleChannelsOf(z: number): Set<number> {
+    let set = this.staleChannels.get(z);
+    if (!set) this.staleChannels.set(z, (set = new Set()));
+    return set;
+  }
+
+  /** Invalidate (restore + re-recolor) the channel images of one cached slice
+   *  (`channels`, else all). A shared timestamp batches the per-image invalidations
+   *  into one processing pass (OSD dedupes tiles already stamped at >= tStamp). */
+  private invalidateSlice(
+    z: number,
+    channels?: readonly number[],
+    opts: { viewportOnly?: boolean; tStamp?: number } = {},
+  ): number {
     // Feature-tested: a mocked OSD module (specs) may not provide it.
-    const tStamp = typeof OSD.now === 'function' ? OSD.now() : Date.now();
-    for (const it of group) {
-      if (it && typeof it.requestInvalidate === 'function') {
-        quiet(() => it.requestInvalidate?.(true, false, tStamp));
-      }
-    }
+    const tStamp = opts.tStamp ?? (typeof OSD.now === 'function' ? OSD.now() : Date.now());
+    const group = this.channelSliceItems.get(z) ?? [];
+    const only = channels ? new Set(channels) : null;
+    group.forEach((it, c) => {
+      if (!it || (only && !only.has(c)) || typeof it.requestInvalidate !== 'function') return;
+      quiet(() => it.requestInvalidate?.(true, !!opts.viewportOnly, tStamp));
+    });
+    return tStamp;
   }
 
   // ── background stack preloading ───────────────────────────────────────
@@ -504,6 +549,7 @@ export class SliceCache {
     if (this.host.isMultiChannel()) {
       const group = this.channelSliceItems.get(z);
       this.channelSliceItems.delete(z);
+      this.staleChannels.delete(z);
       if (group && v)
         for (const it of group) {
           if (it) {
@@ -552,6 +598,7 @@ export class SliceCache {
     this.sliceItems.clear();
     this.channelSliceItems.clear();
     this.staleSlices.clear();
+    this.staleChannels.clear();
     this.sliceLru = [];
     this.slicesLoading.clear();
     this.bgLoadingZ = null;

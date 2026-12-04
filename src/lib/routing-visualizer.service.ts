@@ -96,6 +96,12 @@ function isProfileRegion(r: { kind?: string } | null | undefined): boolean {
  *
  * Package-internal: hosts depend on the tokens, not on this class.
  */
+/** Pixels saturated at each end by Auto (the Channels & Histogram pane's 0.1 %). */
+const AUTO_WINDOW_SATURATION = 0.001;
+/** How long a newly opened image's Auto waits for a backend's histograms, and how often it looks. */
+const AUTO_WINDOW_WAIT_MS = 15_000;
+const AUTO_WINDOW_RETRY_MS = 250;
+
 @Injectable({ providedIn: 'root' })
 export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, IChannelHistogramApi, OnDestroy {
   private currentPlotType: PlotType = PlotType.IMAGE;
@@ -119,6 +125,8 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   private plotRequest = 0;
   /** The file name of the image last plotted (names a GeoJSON export). */
   private plottedFileName: string | undefined;
+  /** A newly opened image whose channels still get their automatic window (see autoWindowOnOpen). */
+  private autoWindowImage: string | null = null;
   /** The div the backends render into (every backend shares it); '' before the first plot. */
   private plotDiv = '';
   /**
@@ -461,6 +469,7 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     const spatialOnOsd = isSpatialOmics(plotType) && next === this.osd;
     if (!spatialOnOsd || !inPlace) this.detachWebGlSpatial();
     const drawn = next.plot(plotDiv, imageLoaded, imageInfo, screenHeight, plotType, inPlace).then((ok) => {
+      if (ok) this.autoWindowOnOpen(imageInfo?.fileName);
       // Only for the latest plot: a slow spatial plot overtaken by an image plot on the same OSD
       // viewer must not put the markers over that image.
       const latest = request === this.plotRequest && isSpatialOmics(this.currentPlotType);
@@ -1637,6 +1646,10 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     return this.regionBackend().segmentViewCellpose(opts);
   }
+  /** The region backend's, like the Cellpose runs: the pixel size of the image they segment. */
+  getMicronsPerPixel(): number | null {
+    return this.regionBackend().getMicronsPerPixel?.() ?? null;
+  }
   setSamModel(id: string): void {
     this.regionBackend().setSamModel(id);
   }
@@ -1673,7 +1686,10 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     this.plotly.setReverseScale(reverse);
   }
   setImageMeta(imageMeta: IImageMetadata[], imageKey?: string): void {
-    this.store.setImageMeta(imageMeta, imageKey);
+    const fresh = this.store.setImageMeta(imageMeta, imageKey);
+    // A new image gets Auto on each channel once drawn — except RGB, whose colours are the
+    // image's own (a stretch per band would recolour a stained slide).
+    if (fresh) this.autoWindowImage = imageKey && (imageMeta?.[0]?.rgbChannels ?? 1) < 3 ? imageKey : null;
   }
   getImageMeta(): Observable<IImageMetadata[]> {
     return this.store.getImageMeta();
@@ -1706,6 +1722,44 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     // Full reset: window (0..255), gamma (1) AND the channel's default tint.
     for (const i of indices) this.store.resetChannelState(i);
   }
+  /**
+   * Auto (as the Channels & Histogram pane's button) on every channel of a newly opened image,
+   * once it is drawn. It adds no request and does not hold up the first draw: it reads the
+   * histograms the backend samples while loading anyway — napari-js has them when its plot
+   * resolves, OpenSeadragon a moment later, so the channels still without one are retried until
+   * {@link AUTO_WINDOW_WAIT_MS}. A channel whose window was already changed (by the user, or by a
+   * backend's own grayscale range) keeps it. Another image, or a re-plot of this one, ends it.
+   */
+  private autoWindowOnOpen(fileName: string | undefined): void {
+    if (!fileName || fileName !== this.autoWindowImage) return;
+    this.autoWindowImage = null;
+    const pending = new Set(this.store.currentChannelStates().map((c) => c.index));
+    const deadline = Date.now() + AUTO_WINDOW_WAIT_MS;
+    const step = (): void => {
+      // Another image (or a different backend's draw of it) took over.
+      if (this.plottedFileName !== fileName) return;
+      const renderer = this.renderer();
+      const states = this.store.currentChannelStates();
+      let changed = false;
+      const next = states.map((st) => {
+        if (!pending.has(st.index)) return st;
+        const h = renderer.getHistogram(st.index, 256);
+        if (!h) return st;
+        pending.delete(st.index);
+        if (st.min !== 0 || st.max !== 255) return st; // already windowed
+        const [min, max] = autoWindowFromHistogram(h, AUTO_WINDOW_SATURATION, [0, 255]);
+        if (!(max > min) || (min === 0 && max === 255)) return st;
+        changed = true;
+        return { ...st, min, max };
+      });
+      if (changed) this.store.setChannelStates(next);
+      if (pending.size && Date.now() < deadline) {
+        this.zone.runOutsideAngular(() => setTimeout(() => this.zone.run(step), AUTO_WINDOW_RETRY_MS));
+      }
+    };
+    step();
+  }
+
   /** Auto-window each channel by saturating `saturation` (0..1) of pixels at each
    *  end of its histogram (skipping outlier first/last bins). */
   autoContrast(indices: number[], saturation: number): void {

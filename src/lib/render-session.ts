@@ -1,3 +1,5 @@
+import { signal } from '@angular/core';
+
 import { IImageInfo } from './contracts/image.contract';
 import { PlotType } from './contracts/plot-type';
 import { SpatialDataset } from './contracts/spatial-dataset.contract';
@@ -51,8 +53,11 @@ export interface RenderSessionHost {
 export class ImageRenderSession {
   /** A render is in flight. */
   running = false;
-  /** The small tier is on screen and the large one is still loading. */
-  sharpening = false;
+  /** The small tier is on screen and the large one is still loading. A signal, so the OnPush
+   *  view drops its "Sharpening preview..." badge the moment the large tier lands: a plain field
+   *  cleared in a promise callback marked nothing, and the badge stayed over the sharp image
+   *  until some unrelated change ran change detection. */
+  readonly sharpening = signal(false);
   /** Set once the plot div exists; an image-less draw before then waits for it. */
   private viewReady = false;
   private pendingDraw: SpatialDataset | null = null;
@@ -75,7 +80,7 @@ export class ImageRenderSession {
       // Stop the previous render's frame streaming (napari volume/surface preload keeps
       // fetching otherwise) and clear its sharpen flag. Its callbacks are already inert.
       viz.cancelLoading?.();
-      this.sharpening = false;
+      this.sharpening.set(false);
     }
     // Measure the plot div directly so the toolbar height is excluded.
     const screenHeight = document.getElementById(host.plotDivName)?.offsetHeight || 500;
@@ -136,10 +141,10 @@ export class ImageRenderSession {
         // Small tier on screen: drop the full overlay, keep a translucent spinner so the
         // blurry render isn't mistaken for the final image.
         releaseOverlay();
-        this.sharpening = true;
+        this.sharpening.set(true);
       },
       sharpenSettled: () => {
-        if (task.isCurrent()) this.sharpening = false;
+        if (task.isCurrent()) this.sharpening.set(false);
       },
       finished: () => {
         if (!task.isCurrent()) return;

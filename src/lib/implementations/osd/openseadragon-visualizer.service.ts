@@ -157,7 +157,7 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
       isSimpleMultichannel: () => this.simple.multichannel,
       currentZ: () => this.currentZ,
       revealChannelSlice: (z) => this.cache.revealChannelSlice(z),
-      invalidateChannelDisplay: (z) => this.cache.invalidateChannelDisplay(z),
+      invalidateChannelDisplay: (z, channels, opts) => this.cache.invalidateChannelDisplay(z, channels, opts),
       recomposite: (token) => void this.simple.recompositeAndOpen(token),
     },
     this.store,
@@ -786,11 +786,16 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
       context: () => this.segmentContext(),
     });
   }
+  /** The scale bar's µm per pixel: the opened tile descriptor's, which can be known when the
+   *  image metadata's is not. Null with no viewer: it goes with the scale bar. */
+  getMicronsPerPixel(): number | null {
+    return this.scaleBar?.micronsPerPixel ?? null;
+  }
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);
     return this.cellSegmentTool.segmentView(this, this.cellSegmenter, {
       ...opts,
-      tileAccess: this.tiles,
+      tileAccess: this.serverCropTiles(this.tiles),
       zIndex: this.currentZ,
       context: () => this.segmentContext(),
     });

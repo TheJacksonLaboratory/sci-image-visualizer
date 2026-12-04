@@ -770,10 +770,17 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
     await this.tools.runReadback();
     return this.cellSegmentTool.segmentView(this, segmenter, {
       ...opts,
-      tileAccess: this.tiles,
+      tileAccess: this.serverCropTiles(this.tiles),
       zIndex: this.loaded?.z ?? 0,
       context: () => this.segmentContext(),
     });
+  }
+  /** The scale bar's µm per pixel: `/tiles/info`'s, else the image metadata's (see Image2dScene's
+   *  installScaleBar). In Spatial omics the world is the tissue image's pixels, so this is its
+   *  pixel size too. */
+  getMicronsPerPixel(): number | null {
+    const mpp = this.tileClient.mppX(this.loaded?.imageInfo);
+    return mpp > 0 ? mpp : null;
   }
   /** The image and slice a segmentation run belongs to (see CellSegmentRunOptions.context). */
   private segmentContext(): string {

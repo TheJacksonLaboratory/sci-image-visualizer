@@ -37,6 +37,11 @@ function visible(viewer: OsdViewerLike): boolean {
 }
 
 describe('OsdScaleBar', () => {
+  it('reports the µm per pixel it measures with, or null without one (#128)', () => {
+    expect(new OsdScaleBar(fakeViewer(1), 0.48).micronsPerPixel).toBe(0.48);
+    expect(new OsdScaleBar(fakeViewer(1), 0).micronsPerPixel).toBeNull();
+  });
+
   it('renders a bar and a label when the image has a physical pixel size', () => {
     const v = fakeViewer(1);
     new OsdScaleBar(v, 1); // 1 µm/px, 1 screen-px/image-px → ~120px target → nice 100 µm

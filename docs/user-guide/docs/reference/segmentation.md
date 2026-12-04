@@ -74,8 +74,9 @@ switching model or image downloads and encodes once. The choice is not remembere
 
 1. Pan and zoom so the view shows the area to segment.
 2. Click **Cellpose-SAM**.
-3. Each cell becomes a region with the class **cell**. Cells from an earlier run whose centre lies in the
-   segmented area are replaced; cells elsewhere stay.
+3. Each cell becomes a region with the class **cell**. A mask narrower than a third of the cell diameter
+   is dropped: Cellpose-SAM traces small rings on empty background. A run only adds regions: the cells of an earlier
+   run and every other region stay, so you can segment one channel, then another, and keep both.
 
 With rectangles drawn, it segments inside each rectangle instead. Rectangles that produced cells are
 removed; the others stay.
@@ -87,6 +88,11 @@ resolution with smoothed outlines. Your zoom does not change. A large view is pr
 tiles; a cell on a seam between tiles is kept once. Views up to about 6000 × 6000 full-resolution pixels
 keep full detail; beyond that, or when very small cells over a large view would need more than the model's
 budget, the view is segmented below the cells' best scale and the result says so.
+
+Cellpose-SAM segments what the view shows: the channels you show, with their colours and contrast. The
+server's detail can't reproduce that for a multichannel image, for a hidden or windowed channel, or for an
+inverted image, so then the screen pixels are segmented as they are. If they are coarser than the cells'
+best scale, the result says to zoom in.
 
 <i class="pi pi-chevron-down"></i> → **Set cell diameter…** next to it sets the cell size. The dialog shows one
 field, in the unit the image supports:

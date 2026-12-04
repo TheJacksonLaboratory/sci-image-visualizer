@@ -122,14 +122,18 @@
               }
               @if (view.observationGenes.length) {
                 <div class="sc-row">
-                  <p-checkbox
-                    [binary]="true"
-                    [ngModel]="view.observationGenesColorBy"
-                    (onChange)="onObservationGenesColorBy($event.checked)"
-                    label="Colour by these genes"
+                  <label
+                    class="siv-check"
                     pTooltip="Each observation in the colour (and, in 2D, the icon) of the picked gene it expresses most, relative to that gene's highest value. Off, Colour by applies."
                     tooltipPosition="top"
-                  ></p-checkbox>
+                  >
+                    <p-checkbox
+                      [binary]="true"
+                      [ngModel]="view.observationGenesColorBy"
+                      (onChange)="onObservationGenesColorBy($event.checked)"
+                    ></p-checkbox>
+                    Colour by these genes
+                  </label>
                 </div>
               }
               @if (view.observationGenes.length) {
@@ -191,45 +195,53 @@
   @if (canMapGene) {
     <div class="sc-section">
       <div class="sc-row">
-        <p-checkbox
-          [binary]="true"
-          [ngModel]="view.geneMap"
-          (onChange)="onGeneMap($event.checked)"
-          label="Gene map (expression field)"
+        <label
+          class="siv-check"
           [pTooltip]="
             is3d
               ? 'Draw this gene\'s expression as one field per imaged section — an estimate between the cells, empty where nothing was measured'
               : 'Draw this gene\'s expression as a smooth field UNDER the cells — an estimate between them, transparent where nothing was measured'
           "
           tooltipPosition="top"
-        ></p-checkbox>
+        >
+          <p-checkbox [binary]="true" [ngModel]="view.geneMap" (onChange)="onGeneMap($event.checked)"></p-checkbox>
+          Gene map (expression field)
+        </label>
       </div>
       <!-- 3D only: interpolating along z turns the measured sheets into an
       estimate, so it is its own decision and its own label. -->
       @if (view.geneMap && is3d) {
         <div class="sc-row">
-          <p-checkbox
-            [binary]="true"
-            [ngModel]="view.geneMapVolume"
-            (onChange)="onGeneMapVolume($event.checked)"
-            label="Volume rendering (interpolate along z)"
+          <label
+            class="siv-check"
             pTooltip="Smooth the per-section fields into a continuous volume — an ESTIMATE between the imaged sections, not measured tissue"
             tooltipPosition="top"
-          ></p-checkbox>
+          >
+            <p-checkbox
+              [binary]="true"
+              [ngModel]="view.geneMapVolume"
+              (onChange)="onGeneMapVolume($event.checked)"
+            ></p-checkbox>
+            Volume rendering (interpolate along z)
+          </label>
         </div>
       }
       <!-- Meaningless while interpolating: a volume built from one section would
       smear that slide through the specimen's whole depth. -->
       @if (view.geneMap && is3d && isSectioned && !view.geneMapVolume) {
         <div class="sc-row">
-          <p-checkbox
-            [binary]="true"
-            [ngModel]="geneMapOneSection"
-            (onChange)="onGeneMapOneSection($event.checked)"
-            label="One map section at a time"
+          <label
+            class="siv-check"
             pTooltip="Draw a single imaged section's field instead of the whole stack of sheets"
             tooltipPosition="top"
-          ></p-checkbox>
+          >
+            <p-checkbox
+              [binary]="true"
+              [ngModel]="geneMapOneSection"
+              (onChange)="onGeneMapOneSection($event.checked)"
+            ></p-checkbox>
+            One map section at a time
+          </label>
         </div>
       }
       @if (view.geneMap && is3d && isSectioned && !view.geneMapVolume && geneMapOneSection) {
@@ -297,14 +309,18 @@
       to step through. -->
       @if (view.showPoints && isSectioned) {
         <div class="sc-row">
-          <p-checkbox
-            [binary]="true"
-            [ngModel]="oneSection"
-            (onChange)="onOneSection($event.checked)"
-            label="One section at a time"
+          <label
+            class="siv-check"
             pTooltip="Draw a single imaged section's cells, so the density volumes between the sections stay visible"
             tooltipPosition="top"
-          ></p-checkbox>
+          >
+            <p-checkbox
+              [binary]="true"
+              [ngModel]="oneSection"
+              (onChange)="onOneSection($event.checked)"
+            ></p-checkbox>
+            One section at a time
+          </label>
         </div>
       }
       @if (view.showPoints && isSectioned && oneSection) {
@@ -325,14 +341,18 @@
   @if (is3d) {
     <div class="sc-section">
       <div class="sc-row">
-        <p-checkbox
-          [binary]="true"
-          [ngModel]="view.densityVolume"
-          (onChange)="onDensityVolume($event.checked)"
-          label="Cluster density volumes"
+        <label
+          class="siv-check"
           pTooltip="Raymarch each cluster as a smooth density field — an ESTIMATE between the imaged sections, not measured cells"
           tooltipPosition="top"
-        ></p-checkbox>
+        >
+          <p-checkbox
+            [binary]="true"
+            [ngModel]="view.densityVolume"
+            (onChange)="onDensityVolume($event.checked)"
+          ></p-checkbox>
+          Cluster density volumes
+        </label>
       </div>
       @if (view.densityVolume) {
         <div class="sc-row">
@@ -356,14 +376,18 @@
   @if (isContinuous) {
     <div class="sc-section">
       <div class="sc-row">
-        <p-checkbox
-          [binary]="true"
-          [ngModel]="view.logScale"
-          (onChange)="onLogScale($event.checked)"
-          label="Log scale"
+        <label
+          class="siv-check"
           pTooltip="Counts collapse against their outliers on a linear ramp"
           tooltipPosition="top"
-        ></p-checkbox>
+        >
+          <p-checkbox
+            [binary]="true"
+            [ngModel]="view.logScale"
+            (onChange)="onLogScale($event.checked)"
+          ></p-checkbox>
+          Log scale
+        </label>
       </div>
       <div class="sc-row">
         <span class="sc-lbl">Clip outliers</span>

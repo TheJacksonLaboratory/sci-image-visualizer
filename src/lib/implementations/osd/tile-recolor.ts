@@ -17,8 +17,13 @@ export interface TileRecolorHost {
   currentZ(): number;
   /** Re-apply the current slice's per-channel visibility (multichannel). */
   revealChannelSlice(z: number): void;
-  /** Invalidate only the visible slice's channel images (multichannel). */
-  invalidateChannelDisplay(z: number): void;
+  /** Invalidate only the visible slice's channel images (multichannel): `channels` (null: all),
+   *  `viewportOnly` the tiles drawn last frame. Returns the timestamp used (see SliceCache). */
+  invalidateChannelDisplay(
+    z: number,
+    channels?: ReadonlySet<number> | null,
+    opts?: { viewportOnly?: boolean; tStamp?: number },
+  ): number | void;
   /** Re-composite the serverless-multichannel planes for display round `token`. */
   recomposite(token: number): void;
 }
@@ -81,6 +86,14 @@ export class OsdTileRecolorer {
   displayToken = 0;
   /** Pending coalesced invalidation (see {@link scheduleInvalidate}). */
   private invalidateHandle: number | null = null;
+  /** Multichannel: the channels whose display changed since the last invalidation ('all': every
+   *  one, e.g. invert). A visibility change alone re-tints nothing (it is the image's opacity). */
+  private pendingChannels: Set<number> | 'all' | null = null;
+  /** The channels a live (viewport-only) pass re-tinted, and its timestamp: their other cached
+   *  tiles are re-tinted once the changes pause (see {@link armSettle}). */
+  private settleChannels: Set<number> | 'all' | null = null;
+  private settleStamp: number | undefined;
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
   private sub: Subscription | null = null;
   /** Tiles whose first load is being processed (see {@link invalidateDisplay}). */
   private readonly firstLoads = new Set<object>();
@@ -120,7 +133,12 @@ export class OsdTileRecolorer {
       this.store.getChannelStates(),
       this.store.getInvert(),
     ]).subscribe(([cm, rev, channels, invert]) => {
-      this.colorLut = buildColormapLut(cm?.data?.value, !!rev);
+      const lut = buildColormapLut(cm?.data?.value, !!rev);
+      const changed =
+        !!invert !== this.invertBg || !sameLut(lut, this.colorLut)
+          ? ('all' as const)
+          : changedChannels(this.channelStates, channels);
+      this.colorLut = lut;
       this.channelStates = channels;
       this.invertBg = !!invert;
       // Multichannel: each channel is its own TiledImage — visibility is the
@@ -137,7 +155,7 @@ export class OsdTileRecolorer {
       // a single drag would otherwise queue dozens of overlapping restore +
       // re-process rounds over every channel image. (Serverless multichannel
       // re-composites from its cached planes instead — see invalidateDisplay.)
-      this.scheduleInvalidate();
+      this.scheduleInvalidate(changed);
     });
   }
 
@@ -147,6 +165,12 @@ export class OsdTileRecolorer {
     this.sub?.unsubscribe();
     this.sub = null;
     this.deferred = false;
+    this.pendingChannels = null;
+    this.settleChannels = null;
+    if (this.settleTimer !== null) {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = null;
+    }
     this.firstLoads.clear();
     if (this.deferTimer !== null) {
       clearTimeout(this.deferTimer);
@@ -241,7 +265,8 @@ export class OsdTileRecolorer {
    *  restores and re-processes every tile of every channel — so the burst is both
    *  wasted work and the race that breaks cache records (see {@link displayToken}).
    *  The store write stays live, so the pane itself remains responsive. */
-  scheduleInvalidate(): void {
+  scheduleInvalidate(channels: ReadonlySet<number> | 'all' = 'all'): void {
+    this.pendingChannels = mergeChannels(this.pendingChannels, channels);
     if (this.invalidateHandle !== null) return; // already queued for this frame
     const raf =
       typeof requestAnimationFrame === 'function'
@@ -283,6 +308,12 @@ export class OsdTileRecolorer {
       return;
     }
     this.deferred = false;
+    const channels = this.pendingChannels ?? 'all';
+    this.pendingChannels = null;
+    const perChannel = !!viewer && this.host.isMultiChannel() && !this.host.isSimpleMultichannel();
+    // Only the channels that changed: nothing at all for a visibility toggle (the image's
+    // opacity) — not even a new round, which would drop a re-tint still writing its tiles.
+    if (perChannel && channels !== 'all' && channels.size === 0) return;
     // Supersede any in-flight recolor round before restarting one (see displayToken).
     this.displayToken++;
     if (!viewer) return;
@@ -290,11 +321,51 @@ export class OsdTileRecolorer {
       this.host.recomposite(this.displayToken);
       return;
     }
-    if (this.host.isMultiChannel()) {
-      this.host.invalidateChannelDisplay(this.host.currentZ());
+    if (perChannel) {
+      // Live: just the tiles on screen, so a Min/Max drag repaints in a frame or two rather than
+      // re-processing every cached tile of every channel (185 tiles, ~0.6 s, for one shown
+      // channel on Cytos). The channel's other cached tiles follow once the drag pauses.
+      const stamp = this.host.invalidateChannelDisplay(
+        this.host.currentZ(),
+        channels === 'all' ? null : channels,
+        {
+          viewportOnly: true,
+        },
+      );
+      this.armSettle(channels, typeof stamp === 'number' ? stamp : undefined);
       return;
     }
     this.invalidateWorld();
+  }
+
+  /**
+   * After a live pass, re-tint the rest of the changed channels' cached tiles (other zoom levels,
+   * tiles just off screen) once the changes pause for {@link SETTLE_MS}, so zooming or panning
+   * never shows a tile in the old display. Same timestamp as the live pass: OpenSeadragon skips the
+   * tiles it already re-tinted. Same display round too (the state did not change), so the live
+   * pass's writes stand.
+   */
+  private armSettle(channels: ReadonlySet<number> | 'all', stamp: number | undefined): void {
+    this.settleChannels = mergeChannels(this.settleChannels, channels);
+    this.settleStamp = stamp;
+    if (this.settleTimer !== null) clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = null;
+      const pending = this.settleChannels;
+      if (!pending || !this.host.viewer() || !this.host.isMultiChannel()) {
+        this.settleChannels = null;
+        return;
+      }
+      // Not over tiles in their first load (see invalidateDisplay): try again after a pause.
+      if (this.firstLoads.size > 0) {
+        this.armSettle(new Set(), this.settleStamp);
+        return;
+      }
+      this.settleChannels = null;
+      this.host.invalidateChannelDisplay(this.host.currentZ(), pending === 'all' ? null : pending, {
+        tStamp: this.settleStamp,
+      });
+    }, SETTLE_MS);
   }
 
   /** Restore and re-recolor every tile of the main viewer and the navigator. */
@@ -441,6 +512,39 @@ export class OsdTileRecolorer {
 
 /** Longest an invalidation waits for first loads to settle (see invalidateDisplay). */
 export const MAX_DEFER_MS = 750;
+
+/** Pause after the last display change before the off-screen tiles are re-tinted (see armSettle). */
+export const SETTLE_MS = 250;
+
+/** The channels whose display (window, gamma, tint) differs between two states; a visibility
+ *  change alone is not one. A different channel count: 'all'. */
+export function changedChannels(
+  before: readonly IChannelState[],
+  after: readonly IChannelState[],
+): Set<number> | 'all' {
+  if (before.length !== after.length) return 'all';
+  const out = new Set<number>();
+  after.forEach((a, i) => {
+    const b = before[i];
+    if (!b || b.min !== a.min || b.max !== a.max || b.gamma !== a.gamma || b.color !== a.color) {
+      out.add(a.index ?? i);
+    }
+  });
+  return out;
+}
+
+function mergeChannels(into: Set<number> | 'all' | null, add: ReadonlySet<number> | 'all'): Set<number> | 'all' {
+  if (into === 'all' || add === 'all') return 'all';
+  const out = new Set(into ?? []);
+  for (const c of add) out.add(c);
+  return out;
+}
+
+function sameLut(a: Rgb[] | null, b: Rgb[] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((c, i) => c[0] === b[i][0] && c[1] === b[i][1] && c[2] === b[i][2]);
+}
 
 /** True if any pixel in the RGBA buffer is non-transparent. */
 function hasOpaque(d: Uint8ClampedArray): boolean {

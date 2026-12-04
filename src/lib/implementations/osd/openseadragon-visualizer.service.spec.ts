@@ -7,6 +7,8 @@ import { VIZ_PORT_STUBS } from '../../testing/viz-port-stubs';
 import { TILE_ACCESS_PORT } from '../../contracts/ports/tile-access.port';
 import { saveAs } from 'file-saver';
 import { OsdCoordinateTransform } from './osd-coordinate-transform';
+import { OsdScaleBar } from './osd-scale-bar';
+import { fakeOsdViewer } from '../../testing/fake-osd-viewer';
 import * as tileClient from './tile-client';
 import { VisualizerStore } from '../../store/visualizer-store.service';
 import type { CachedImageData } from '../../toolbar/wand/wand-tool.service';
@@ -465,6 +467,21 @@ describe('OpenSeadragonVisualizerService (characterization, unmounted)', () => {
     http.expectNone((req) => req.url.includes('export'));
   });
 
+  it("reports the scale bar's µm per pixel while a viewer is open, and none after a reset (#128)", () => {
+    // No viewer: nothing to report; Cellpose falls back to the image metadata.
+    expect(service.getMicronsPerPixel()).toBeNull();
+    // What onViewerOpened builds from the opened tile descriptor (`new OsdScaleBar(viewer, d.mppX ?? 0)`).
+    const viewer = fakeOsdViewer({ addHandler: () => undefined, removeHandler: () => undefined });
+    (service as any).scaleBar = new OsdScaleBar(viewer, 0.48);
+    expect(service.getMicronsPerPixel()).toBe(0.48);
+    // A reset tears the viewer down, scale bar included: the next image's must not inherit it.
+    service.reset();
+    expect(service.getMicronsPerPixel()).toBeNull();
+    // A descriptor without a pixel size: none.
+    (service as any).scaleBar = new OsdScaleBar(viewer, 0);
+    expect(service.getMicronsPerPixel()).toBeNull();
+  });
+
   it('Plotly-only IVisualizer methods are safe no-ops on the unmounted service', () => {
     expect(() => {
       service.reloadAndPlot();
@@ -580,13 +597,15 @@ describe('OpenSeadragonVisualizerService (characterization, unmounted)', () => {
 
       svc.isMultiChannel = true; // per-channel: only the visible slice's images
       svc.recolor.invalidateDisplay();
-      expect(channelInvalidate).toHaveBeenCalledWith(4);
+      // Every channel (nothing pending names one), only the tiles on screen; the rest follow.
+      expect(channelInvalidate).toHaveBeenCalledWith(4, null, { viewportOnly: true });
       expect(world.requestInvalidate).toHaveBeenCalledTimes(1);
 
       svc.simple.multichannel = true; // serverless: re-composite the cached planes
       svc.recolor.invalidateDisplay();
       expect(recomposite).toHaveBeenCalledWith(svc.recolor.displayToken);
       expect(channelInvalidate).toHaveBeenCalledTimes(1);
+      svc.recolor.unsubscribe(); // drops the queued settle pass
     });
   });
 

@@ -156,13 +156,14 @@ function harness(
 ) {
   const plot = selfCompleting(plotBase(viewport));
   const imageInfo$ = new BehaviorSubject<any>(null);
+  const loading$ = new BehaviorSubject(false);
   const state = selfCompleting({
     getImageInfo$: () => imageInfo$,
     getFilename$: () => new BehaviorSubject('none'),
     getImageLoadingMessage$: () => new BehaviorSubject(''),
     getCacheProgress$: () => new BehaviorSubject(null),
     getPanelWidth$: () => new BehaviorSubject(500),
-    isImageLoading$: () => new BehaviorSubject(false),
+    isImageLoading$: () => loading$,
     isZoom$: () => new BehaviorSubject(false),
     // The host re-publishes whatever the visualizer pushes back (reloadAndPlot).
     setImageInfo: jest.fn((info: any) => imageInfo$.next(info)),
@@ -200,7 +201,7 @@ function harness(
     await host.renderPhase(imageInfo$.value, false);
     return plot.plot.mock.calls[plot.plot.mock.calls.length - 1];
   };
-  return { component, plot, state, imageInfo$, messages, finish, renderPhase };
+  return { component, plot, state, imageInfo$, loading$, messages, finish, renderPhase };
 }
 
 beforeEach(() => {
@@ -760,6 +761,42 @@ describe('contributed plot types — toolbar tools (ctx.tools)', () => {
     expect(component['activeDragMode']).toBeNull();
     expect(plot.setActiveTool).toHaveBeenLastCalledWith(null, undefined);
     expect(armed[armed.length - 1]).toBeNull();
+  });
+});
+
+describe('tool parameter dialog — calibration arriving (#128 review)', () => {
+  it('refreshes an open dialog once the image has loaded, so it shows the unit the run uses', () => {
+    // Like Cellpose: px until the image's pixel size is known, then µm. The dialog can open
+    // while /tiles/info is still pending; the run reads the pixel size when it starts.
+    const tool = {
+      id: 'diam',
+      label: 'Diam',
+      icon: { pi: 'pi-circle' },
+      runTooltip: 'run',
+      models: () => [{ id: 'm', label: 'M' }],
+      defaultModelId: () => 'm',
+      params: [],
+      paramsFor: (viz: any) =>
+        viz.getMicronsPerPixel?.()
+          ? [{ id: 'um', label: 'Diameter (µm)', type: 'number' }]
+          : [{ id: 'px', label: 'Diameter (px)', type: 'number' }],
+      defaultParams: () => ({ um: 10, px: 30 }),
+      progress: { status$: null, busy$: null, progress$: null },
+      run: async () => 0,
+    };
+    const h = harness(undefined, undefined, [tool]);
+    // Not known yet (the mock would otherwise answer every getter).
+    (h.plot as any).getMicronsPerPixel = () => null;
+    const fieldIds = () => h.component['toolParams'].openParams?.fields.map((f) => f.spec.id);
+
+    h.component['openToolParams']('diam');
+    expect(fieldIds()).toEqual(['px']);
+
+    (h.plot as any).getMicronsPerPixel = () => 0.48;
+    h.loading$.next(true);
+    expect(fieldIds()).toEqual(['px']); // still loading
+    h.loading$.next(false);
+    expect(fieldIds()).toEqual(['um']);
   });
 });
 

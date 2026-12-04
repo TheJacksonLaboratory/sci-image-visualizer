@@ -9,6 +9,65 @@ file was added.
 
 ## [Unreleased]
 
+### Added
+
+- **Auto contrast on open.** A grayscale or multichannel image gets **Auto** on every channel once it is
+  drawn, from the histograms it loads anyway: no request is added and the first draw is not delayed (22
+  Cytos channels: 3 ms, applied about 0.2 s after the image is up). RGB images keep their colours, and a
+  channel already adjusted keeps its window.
+
+### Fixed
+
+- **"Sharpening preview..." no longer stays over a sharp image.** After the full-resolution
+  image landed, the badge stayed on screen until something unrelated (a click, a pan) redrew the
+  viewer: the flag behind it was cleared, but nothing told the view to update. It now goes as soon as
+  the image is sharp (Cytos in the Image view: 2.9 s after opening, where it had stayed up for 40 s and
+  more).
+- **Cellpose-SAM's cell diameter is in µm in Spatial omics.** The dialog offered only "Cell diameter
+  (px)" for a dataset whose tissue image has a pixel size, such as `Cytos-3Prime_HeLa-Tunicamycin.zarr.zip`
+  (0.48 µm per pixel, with the scale bar in µm). The tool read the pixel size from the image metadata
+  only, which the server leaves empty for these files. It now uses the scale bar's pixel size (the
+  tile server's), falling back to the metadata (#128). The visualizer has a new optional
+  `getMicronsPerPixel()`. A parameters dialog opened while the image was still loading refreshes its
+  fields once it has loaded, so it shows the µm diameter the run uses rather than the px one.
+- **Whole-view Cellpose-SAM segments the channels on screen.** Zoomed out past the cells' best scale,
+  it fetched the view from the server, whose crop ignores the display: with only **Nucleus** shown in a
+  multichannel image it segmented the server's default render, not the nuclei. The server crop is now
+  used only when it looks like the view (a grayscale or RGB image shown as it is); otherwise the screen
+  pixels are segmented, with the "zoom in" hint when they are coarser than the cells' best scale.
+- **Cellpose-SAM no longer removes regions.** A whole-view run replaced the cells of an earlier run in
+  the view, so segmenting the nuclei deleted the membranes segmented before. Each run now only adds its
+  cells.
+- **Cellpose-SAM no longer adds rings on empty background.** It traced small rings in a grid on blank
+  areas (about 95 of 106 "cells" in a sparse Cytos view). Masks narrower than a third of the cell
+  diameter are now dropped.
+- **Renaming a class keeps its regions.** In **Manage annotation classes**, renaming a class (say
+  **cell** to **cell membrane**) and applying turned its regions into **Region**: Apply saw a removed
+  class and a new one. The regions now take the new name and keep the class colour (an overridden
+  colour stays).
+- **Min, Max and Gamma respond live on a multichannel image in the Image view.** Each change
+  re-tinted every cached tile of every channel loaded so far, hidden ones included: 185 tiles and
+  about 0.6 s per change with only Cell-Membrane shown on Cytos. Now only the changed channels that
+  are shown are re-tinted, the tiles on screen first (12 tiles, about 50 ms); their other cached
+  tiles follow once the changes pause, and a hidden channel is re-tinted when shown. The spinner
+  next to the control clears 200 ms after the last change instead of 500 ms.
+- **Checkbox labels are back.** PrimeNG 18+ dropped `p-checkbox`'s `label` input, so since the
+  PrimeNG 21 upgrade ten checkboxes showed no text: **Log** and **Invert** in Channels & Histogram,
+  and in Spatial omics **Detected genes only**, **Colour by these genes**, **Gene map (expression
+  field)**, **Volume rendering (interpolate along z)**, **One map section at a time**, **One section
+  at a time**, **Cluster density volumes** and **Log scale**. Each is now wrapped in a `<label>`, so
+  clicking the text toggles the box too.
+
+### Removed
+
+- **"Export 16-bit TIFF" is hidden in Channels & Histogram**, like "Export composite (PNG)" in
+  0.22.5, so the dialog has no export buttons for now. The markup is kept in a comment.
+
+### Changed
+
+- **Invert sits on the Auto / Reset row** in Channels & Histogram, rather than on its own row
+  under the histogram. That row now holds only the colormap, for grayscale images.
+
 ## [0.22.5] — 2026-12-02
 
 ### Removed

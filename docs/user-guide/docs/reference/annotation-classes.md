@@ -56,7 +56,7 @@ it automatically.
 | **Reset** <i class="pi pi-refresh"></i> | Restores the default classes and palette. Applies at once. |
 | **Import** <i class="pi pi-upload"></i> | Loads a class list from a JSON file. Applies at once. |
 | **Export** <i class="pi pi-download"></i> | Saves the list as `annotation-classes.json`, to share with colleagues. |
-| **Apply** <i class="pi pi-check"></i> | Saves your edits. Blank and duplicate names are dropped, and the regions of removed classes revert to **Region**. |
+| **Apply** <i class="pi pi-check"></i> | Saves your edits. Blank and duplicate names are dropped. The regions of a renamed class take its new name and keep its colour; the regions of removed classes revert to **Region**. |
 
 Closing the dialog with × discards edits (but not a Reset or Import already done).
 

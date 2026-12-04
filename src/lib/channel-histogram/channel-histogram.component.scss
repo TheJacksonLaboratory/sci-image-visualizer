@@ -1,3 +1,5 @@
+@use '../check-label';
+
 // Make the dialog a flex column so the histogram can grow when the user resizes
 // the (resizable) dialog. PrimeNG renders the body into .p-dialog-content.
 :host ::ng-deep .channel-histogram-dialog.p-dialog {
@@ -15,8 +17,12 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  flex: 1 1 auto;
-  min-height: 0;
+  // Grow to fill a tall dialog (the histogram takes the extra height), but never shrink below
+  // the content: a shrunk body lets the rows overflow past its bottom padding, so a scrolling
+  // dialog (many channels) ended on the last row with no space under it.
+  flex: 1 0 auto;
+  // Space under the last row (Auto / Reset / Invert), so it doesn't touch the dialog's bottom edge.
+  padding-bottom: 1rem;
 }
 
 .ch-table {
@@ -103,8 +109,10 @@
     }
   }
 
+  // Auto, Reset and the Invert checkbox share one row.
   .ch-btns {
     display: flex;
+    align-items: center;
     gap: 0.5rem;
     margin-top: 0.25rem;
   }

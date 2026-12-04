@@ -25,9 +25,11 @@ import { SpatialSelectionMask, emptySelection } from '../spatial/spatial-selecti
 import {
   accessorOf,
   afterLabel,
+  checkboxLabelled,
   click,
   fire,
   one,
+  oneCheckbox,
   panelNamed,
   rowLabelled,
   shallowPanel,
@@ -803,34 +805,34 @@ describe('SpatialControlsComponent (rendered: what each control writes)', () => 
   describe('gene map', () => {
     it('is offered for a gene source, and writes its toggle, smoothing and opacity (2D)', async () => {
       await build();
-      expect(root.querySelector('p-checkbox[label="Gene map (expression field)"]')).toBeNull();
+      expect(checkboxLabelled(root, 'Gene map (expression field)')).toBeNull();
       view({ colorBy: { kind: 'feature', name: 'Ttr' } });
-      emit(one(root, 'p-checkbox[label="Gene map (expression field)"]'), 'onChange', { checked: true });
+      emit(oneCheckbox(root, 'Gene map (expression field)'), 'onChange', { checked: true });
       expect(lastWrite()).toEqual({ geneMap: true });
       fixture.detectChanges();
       emit(one(rowLabelled(root, 'Smoothing'), 'p-slider'), 'onChange', { value: 2 });
       expect(lastWrite()).toEqual({ geneMapSmoothing: 2 });
       emit(one(rowLabelled(root, 'Map opacity'), 'p-slider'), 'onChange', { value: 0.5 });
       expect(lastWrite()).toEqual({ geneMapOpacity: 0.5 });
-      expect(root.querySelector('p-checkbox[label="Volume rendering (interpolate along z)"]')).toBeNull();
+      expect(checkboxLabelled(root, 'Volume rendering (interpolate along z)')).toBeNull();
     });
 
     it('writes the 3D volume switch, one section and its slider', async () => {
       await build({ is3d: true });
       view({ colorBy: { kind: 'feature', name: 'Ttr' }, geneMap: true });
-      emit(one(root, 'p-checkbox[label="One map section at a time"]'), 'onChange', { checked: true });
+      emit(oneCheckbox(root, 'One map section at a time'), 'onChange', { checked: true });
       expect(lastWrite()).toEqual({ geneMapSection: 1 });
       fixture.detectChanges();
       const row = rowLabelled(root, 'Map section');
       expect(row.querySelector('.sc-val')?.textContent).toBe('2 of 3');
       emit(one(row, 'p-slider'), 'onChange', { value: 2 });
       expect(lastWrite()).toEqual({ geneMapSection: 2 });
-      emit(one(root, 'p-checkbox[label="One map section at a time"]'), 'onChange', { checked: false });
+      emit(oneCheckbox(root, 'One map section at a time'), 'onChange', { checked: false });
       expect(lastWrite()).toEqual({ geneMapSection: null });
-      emit(one(root, 'p-checkbox[label="Volume rendering (interpolate along z)"]'), 'onChange', { checked: true });
+      emit(oneCheckbox(root, 'Volume rendering (interpolate along z)'), 'onChange', { checked: true });
       expect(lastWrite()).toEqual({ geneMapVolume: true });
       // Interpolating makes "one section" meaningless, so it goes.
-      expect(root.querySelector('p-checkbox[label="One map section at a time"]')).toBeNull();
+      expect(checkboxLabelled(root, 'One map section at a time')).toBeNull();
     });
   });
 
@@ -838,7 +840,7 @@ describe('SpatialControlsComponent (rendered: what each control writes)', () => 
     it('writes the volume (its section), its opacity, the cloud and its section', async () => {
       await build({ is3d: true });
       // The volume is the Volume section's switch, no longer a checkbox among the observations'.
-      expect(root.querySelector('p-checkbox[label="Reference volume"]')).toBeNull();
+      expect(checkboxLabelled(root, 'Reference volume')).toBeNull();
       const volume = panelNamed(root, 'Volume');
       emit(one(volume, '.sc-panel-head p-checkbox'), 'onChange', { checked: false });
       expect(lastWrite()).toEqual({ showVolume: false });
@@ -848,11 +850,11 @@ describe('SpatialControlsComponent (rendered: what each control writes)', () => 
       emit(one(rowLabelled(opened, 'Opacity'), 'p-slider'), 'onChange', { value: 0.2 });
       expect(lastWrite()).toEqual({ volumeOpacity: 0.2 });
       // The cloud is the Observations section's own header switch: no second one here.
-      expect(root.querySelector('p-checkbox[label="Observations"]')).toBeNull();
+      expect(checkboxLabelled(root, 'Observations')).toBeNull();
       emit(one(panelNamed(root, 'Observations'), '.sc-panel-head p-checkbox'), 'onChange', { checked: false });
       expect(lastWrite()).toEqual({ showPoints: false });
       view({ showPoints: true });
-      emit(one(root, 'p-checkbox[label="One section at a time"]'), 'onChange', { checked: true });
+      emit(oneCheckbox(root, 'One section at a time'), 'onChange', { checked: true });
       expect(lastWrite()).toEqual({ pointSection: 1 });
       fixture.detectChanges();
       const row = rowLabelled(root, 'Section');
@@ -863,7 +865,7 @@ describe('SpatialControlsComponent (rendered: what each control writes)', () => 
 
     it('writes the density volumes and their smoothing, and says what they are', async () => {
       await build({ is3d: true });
-      emit(one(root, 'p-checkbox[label="Cluster density volumes"]'), 'onChange', { checked: true });
+      emit(oneCheckbox(root, 'Cluster density volumes'), 'onChange', { checked: true });
       expect(lastWrite()).toEqual({ densityVolume: true });
       fixture.detectChanges();
       const smoothing = Array.from(root.querySelectorAll<HTMLElement>('.sc-row'))
@@ -878,10 +880,10 @@ describe('SpatialControlsComponent (rendered: what each control writes)', () => 
   describe('continuous knobs', () => {
     it('writes the log scale and the clip, only for a continuous source', async () => {
       await build();
-      expect(root.querySelector('p-checkbox[label="Log scale"]')).toBeNull();
+      expect(checkboxLabelled(root, 'Log scale')).toBeNull();
       view({ colorBy: { kind: 'column', name: 'total_counts' } });
       await settle();
-      emit(one(root, 'p-checkbox[label="Log scale"]'), 'onChange', { checked: true });
+      emit(oneCheckbox(root, 'Log scale'), 'onChange', { checked: true });
       expect(lastWrite()).toEqual({ logScale: true });
       pick(one(rowLabelled(root, 'Clip outliers'), 'p-select'), [0.05, 0.95]);
       expect(lastWrite()).toEqual({ percentileClip: [0.05, 0.95] });

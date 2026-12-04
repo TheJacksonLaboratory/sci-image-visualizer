@@ -333,14 +333,28 @@ describe('ChannelHistogramComponent', () => {
       api.getChannels$.mockReturnValue(of([...channels, { ...channels[0], index: 1, name: 'B' }]));
       const host = TestBed.createComponent(HostComponent);
       host.detectChanges();
-      const tiffButton = () => host.nativeElement.querySelector('p-button[label="Export 16-bit TIFF"]');
+      // The Min box's upper bound is the native range's end: 255 for 8-bit, the observed max
+      // for 16-bit. Shallow render: the binding lands as a property on the bare element.
+      const nativeMax = () => (host.nativeElement.querySelector('.ch-row p-inputnumber') as { max?: number }).max;
       expect((ChannelHistogramComponent as unknown as { ɵcmp: { onPush: boolean } }).ɵcmp.onPush).toBe(true);
-      expect(tiffButton()).toBeNull();
+      expect(nativeMax()).toBe(255);
 
       meta.next([]); // a new image: reload the histogram
       hist.next({ bins: [0, 1], counts: [1, 1], max: 1, bitDepth: 16, observedMin: 0, observedMax: 4095 });
       host.detectChanges();
-      expect(tiffButton()).not.toBeNull();
+      expect(nativeMax()).toBe(4095);
+      host.destroy();
+    });
+
+    it('shows the Log and Invert checkboxes with their text', () => {
+      // PrimeNG 18+ has no p-checkbox `label`: the text is a wrapping <label>'s, so it renders
+      // and clicking it toggles the box.
+      api.getChannels$.mockReturnValue(of([...channels, { ...channels[0], index: 1, name: 'B' }]));
+      const host = TestBed.createComponent(HostComponent);
+      host.detectChanges();
+      const labels = Array.from(host.nativeElement.querySelectorAll('label.siv-check')) as HTMLElement[];
+      expect(labels.map((l) => l.textContent?.trim())).toEqual(['Log', 'Invert']);
+      for (const l of labels) expect(l.querySelector('p-checkbox')).not.toBeNull();
       host.destroy();
     });
   });
