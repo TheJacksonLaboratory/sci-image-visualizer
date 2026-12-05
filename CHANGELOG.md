@@ -9,6 +9,8 @@ file was added.
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-04
+
 ### Added
 
 - **Auto contrast on open.** A grayscale or multichannel image gets **Auto** on every channel once it is
@@ -3121,7 +3123,8 @@ Backfilled: 0.3.1 was published without an entry.
   napari-js WebGPU renderings, regions & annotation, channels/colormaps, and
   browser-side SAM and cellpose segmentation.
 
-[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.5...HEAD
+[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.5...v0.23.0
 [0.22.5]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.4...v0.22.5
 [0.22.4]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.3...v0.22.4
 [0.22.3]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.2...v0.22.3
