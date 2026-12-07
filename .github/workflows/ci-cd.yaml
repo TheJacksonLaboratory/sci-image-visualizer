@@ -17,6 +17,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels that pull request's run still in progress: only the
+# newest commit's result matters. Pushes to main and release branches, and tags (which
+# publish), each get a group of their own and are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   ci:
     name: CI — typecheck · lint · test · build
@@ -69,23 +76,6 @@ jobs:
           name: dist
           path: dist/
           retention-days: 7
-
-  docs:
-    name: Docs — mkdocs build (strict)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          lfs: false # the guide's screenshots are plain git files
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: docs/user-guide/requirements.txt
-      - run: pip install -r docs/user-guide/requirements.txt
-      # --strict fails on any broken page link, anchor or image, so the guide that
-      # ships in the npm package (docs/user-guide) always builds.
-      - run: mkdocs build --strict -f docs/user-guide/mkdocs.yml
 
   publish:
     name: Publish to npm

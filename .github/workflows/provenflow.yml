@@ -6,18 +6,37 @@ name: ProvenFlow review
 # https://github.com/belkassaby/provenflow/blob/v0.2.1/docs/code-model-checking.md#the-github-action
 # Findings answered as false positives in provenflow-feedback.json (from `pflow feedback
 # TheJacksonLaboratory/sci-image-visualizer`) are not commented inline again.
+#
+# Only for a pull request that is ready for review and changes the code ProvenFlow checks
+# (provenflow.config.json: src/** without the spec files), and its own configuration. It ran
+# on every push to every pull request: 99 runs and 524 runner minutes in November 2026, the
+# most of any job here. A draft is reviewed once it is marked ready for review.
 on:
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/**'
+      - '!src/**/*.spec.ts'
+      - '!src/test-setup.ts'
+      - 'provenflow.config.json'
+      - 'provenflow-feedback.json'
+      - '.github/workflows/provenflow.yml'
 
 permissions:
   contents: read
   pull-requests: write
 
+# A new push cancels the review of the push before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   review:
     name: ProvenFlow review
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
