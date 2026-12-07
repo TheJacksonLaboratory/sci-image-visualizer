@@ -1,0 +1,45 @@
+name: Docs
+
+# Builds the user guide (docs/user-guide, mkdocs --strict) when it changes. It was a job of
+# CI / CD and so ran on every push and pull request (122 runs in November 2026), though the
+# build reads nothing outside docs/user-guide: mkdocs.yml has no hooks or plugins. Pushes to
+# main also build it in pages.yaml, which publishes it.
+on:
+  push:
+    branches:
+      - main
+      - 'release/**'
+    paths:
+      - 'docs/user-guide/**'
+      - '.github/workflows/docs.yaml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'docs/user-guide/**'
+      - '.github/workflows/docs.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  docs:
+    name: Docs — mkdocs build (strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false # the guide's screenshots are plain git files
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: docs/user-guide/requirements.txt
+      - run: pip install -r docs/user-guide/requirements.txt
+      # --strict fails on any broken page link, anchor or image, so the guide that
+      # ships in the npm package (docs/user-guide) always builds.
+      - run: mkdocs build --strict -f docs/user-guide/mkdocs.yml

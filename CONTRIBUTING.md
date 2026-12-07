@@ -39,7 +39,12 @@ cd examples/tile-server && npm ci && npm test
 CI ([`.github/workflows/ci-cd.yaml`](.github/workflows/ci-cd.yaml)) runs
 typecheck, lint, the Prettier check, the tests, the library build, the example build against the
 staged package, and the tile-server tests. A pull request needs all of them
-green.
+green. A new push to a pull request cancels its run still in progress.
+
+Two more checks run only when they have something to check:
+[`docs.yaml`](.github/workflows/docs.yaml) builds the user guide (`mkdocs --strict`) when
+`docs/user-guide/` changes, and [`provenflow.yml`](.github/workflows/provenflow.yml) reviews a
+pull request that is ready for review (not a draft) and changes `src/` code other than specs.
 
 ## Branches and pull requests
 
