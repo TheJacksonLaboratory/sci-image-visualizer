@@ -9,7 +9,7 @@
 //
 //   POST /crop { info, regions: [{x,y,width,height,name?}], zIndex?, scale?, carryGeoJson?: [{name, geojson}] }
 //        -> { outputDir, results: [<cut-out>], origins: { <cut-out>: CropOrigin },
-//             carried: { <cut-out>: [<cutout-stem>.<source-suffix>] } }
+//             carried: null | { <cut-out>: [{ source, uri: <cutout-stem>.<source-suffix>, features }] } }
 //   GET  /crop/:outputDir/:file               -> a cut-out (PNG) or a carried / placed GeoJSON
 //   POST /crop/:outputDir/place { cutout, name?, geojson } -> { file: <stem>.full-image.geojson, geojson }
 //
@@ -417,17 +417,26 @@ app.post('/crop', async (req, res) => {
     await mkdir(dir, { recursive: true });
     const results = [];
     const origins = {};
-    const carried = {};
+    // As jit-parent's SegmentationStatus.carried: null when nothing was asked for; per cut-out only
+    // the files with at least one feature (no key when none), as { source, uri, features }.
+    const carried = carry.length ? {} : null;
     for (const c of cutouts) {
       const name = `${c.stem}.png`;
       await writeFile(pathJoin(dir, name), c.png);
       results.push(name);
       origins[name] = c.origin;
-      carried[name] = [];
-      for (const k of c.carried) {
-        const file = `${c.stem}.${k.suffix}`;
-        await writeFile(pathJoin(dir, file), JSON.stringify(k.geojson));
-        carried[name].push(file);
+      const used = new Set();
+      c.carried.forEach((k, i) => {
+        const features = k.geojson?.features?.length ?? 0;
+        if (!features) return;
+        let file = `${c.stem}.${k.suffix}`;
+        for (let n = 2; used.has(file); n += 1) file = `${c.stem}.${n}.${k.suffix}`;
+        used.add(file);
+        (carried[name] ??= []).push({ source: String(carry[i]?.name ?? ''), uri: file, features, geojson: k.geojson });
+      });
+      for (const e of carried?.[name] ?? []) {
+        await writeFile(pathJoin(dir, e.uri), JSON.stringify(e.geojson));
+        delete e.geojson;
       }
     }
     await writeFile(pathJoin(dir, 'crop.json'), JSON.stringify({ image, zIndex: zIndex ?? 0, origins }));

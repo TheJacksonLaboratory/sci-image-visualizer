@@ -61,12 +61,15 @@ The JIT slide-crop worker's contract, small, so the example exercises the same f
   `slide.microsam-prompts.geojson`: `<stem>.microsam-prompts.geojson`) in its own coordinates,
   `u = (X − x)/scaleX`, `v = (Y − y)/scaleY`: points inside are kept, lines and polygons clipped to
   the cut-out, properties (classification, colour, `objectId`, `geometry.plane`) kept. On a stack,
-  features on another slice (`geometry.plane.z`) are left out. `carried` lists the files per cut-out.
+  features on another slice (`geometry.plane.z`) are left out. `carried` lists, per cut-out, the files
+  with at least one feature as `{ source, uri, features }` (no key for a cut-out with none; `null` when
+  no `carryGeoJson` was sent); a repeated name gets `2.`, `3.` after the stem.
 - `POST /crop/:outputDir/place` puts what a step found in a cut-out back in the whole image
   (`CropGeoJson.place`) as `<stem>.full-image.geojson`.
 
-The names (`results`, `origins`, `carried`, `carryGeoJson`) follow jit-parent's slide-crop status and
-the request field of jit-parent PR #177 as specified there; check them against that PR once it lands.
+The names and shapes (`results`, `origins`, `carried`, `carryGeoJson`) follow jit-parent's
+`SegmentationStatus` and `SegmentationRequest` from jit-parent PR #177. The one difference:
+`carryGeoJson` here takes the GeoJSON inline (`{ name, geojson }`) where JIT takes bucket keys.
 
 > Histogram / export endpoints are only needed for >8-bit images. These demo
 > slides are 8-bit RGB brightfield, so they are intentionally omitted.

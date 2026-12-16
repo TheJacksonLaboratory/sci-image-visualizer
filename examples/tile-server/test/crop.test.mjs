@@ -110,7 +110,8 @@ test('crop: cut-outs with their CropOrigin, carried GeoJSON in cut-out coordinat
   const body = await res.json();
   assert.deepEqual(body.results, ['roi_A.png']);
   assert.deepEqual(body.origins['roi_A.png'], { x: 10, y: 10, scaleX: 1, scaleY: 1 });
-  assert.deepEqual(body.carried['roi_A.png'], ['roi_A.microsam-prompts.geojson']);
+  assert.deepEqual(body.carried['roi_A.png'],
+    [{ source: 'slide.microsam-prompts.geojson', uri: 'roi_A.microsam-prompts.geojson', features: 2 }]);
 
   const png = await (await fetch(`${server.url}/crop/${body.outputDir}/roi_A.png`)).arrayBuffer();
   const meta = await sharp(Buffer.from(png)).metadata();
