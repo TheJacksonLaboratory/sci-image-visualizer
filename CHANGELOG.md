@@ -38,6 +38,11 @@ file was added.
   the region tools work on, with its `CropOrigin` `{ x, y, scaleX, scaleY }` (the JIT slide-crop's), or
   null when the box misses the image or slice `z` is not loaded. Plotly, OpenSeadragon and napari-js
   implement it; the router forwards it to the backend regions are edited on.
+- **`getRegionPolygons({ byRegion: true })`**: every region, in `getRegions()` order, with its own polygons
+  (`RegionPolygons` `{ region, polygons }`; none for an open polyline), on `IRegionStore`, `IVisualizer`
+  and the host handle. A host can tell the polygons apart by class (the areas to cut out from the
+  prompts, say) without matching the flat list back to the regions by position. Without the option,
+  `getRegionPolygons()` is unchanged.
 - **Example tile server**: stacks of plain image files (`$STACK_DIR`, `GET /stacks`) served slice by
   slice like the slides, and a slide-crop endpoint (`POST /crop`) that returns cut-outs with their
   `CropOrigin`, carries GeoJSON to each cut-out in its coordinates and places results back as

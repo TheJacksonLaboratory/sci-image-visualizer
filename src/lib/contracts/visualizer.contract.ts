@@ -207,6 +207,23 @@ export interface IDataRenderer {
 }
 
 /** Region/shape state: CRUD, selection, classification colours, GeoJSON I/O. */
+/**
+ * One region with the closed polygons {@link IRegionStore.getRegionPolygons} makes of it, so a
+ * caller can tell the polygons apart by the region's class (e.g. the areas to cut out from the
+ * prompts) without matching the flat list back to the regions.
+ */
+export interface RegionPolygons {
+  region: Region;
+  /** Empty for an open polyline; one per closed part of a multi-polygon. */
+  polygons: Polygon[];
+}
+
+/** Options for {@link IRegionStore.getRegionPolygons}. */
+export interface RegionPolygonsOptions {
+  /** Group the polygons by the region they come from ({@link RegionPolygons}). */
+  byRegion: true;
+}
+
 export interface IRegionStore {
   setRegions(
     regions: Region[],
@@ -219,6 +236,11 @@ export interface IRegionStore {
   getRegions(): Region[];
   /** The current regions as polygons (rectangles expanded), for server requests. */
   getRegionPolygons(): Polygon[];
+  /**
+   * With `{ byRegion: true }`: every region, in {@link getRegions} order, with its polygons (the same
+   * polygons as the flat list, in the same order).
+   */
+  getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
   /** Emits the region set whenever it changes. */
   getRegionUpdateEvent(): Observable<Region[]>;
 
@@ -839,6 +861,8 @@ export interface VisualizerHandle {
   hasRegions(): boolean;
   /** The current regions as polygons, for a server request (crop / processing). */
   getRegionPolygons(): Polygon[];
+  /** The polygons grouped by region (see {@link IRegionStore.getRegionPolygons}). */
+  getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
 }
 
 /**

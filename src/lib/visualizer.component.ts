@@ -69,7 +69,7 @@ import { PlotModeController } from './plot-mode/plot-mode-controller';
 import { computePlotTypeMenu, reconcilePlotType } from './plot-mode/plot-type-menu';
 import { ToolParamsModel } from './plot-mode/tool-params-model';
 import { ContributionHost, PlotModePanelView, ToolDialogView } from './plot-mode/contribution-host';
-import { IVisualizer, VISUALIZER, VisualizerHandle } from './contracts/visualizer.contract';
+import { IVisualizer, RegionPolygons, RegionPolygonsOptions, VISUALIZER, VisualizerHandle } from './contracts/visualizer.contract';
 import { SAM_MODELS, getDefaultSamModelId, isSamModelReady } from './toolbar/segmentation/sam-model-registry';
 import { SamToolService } from './toolbar/segmentation/sam-tool.service';
 import { SamPointToolService } from './toolbar/segmentation/sam-point-tool.service';
@@ -1052,7 +1052,8 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     visualizer: this.plotService,
     plotService: this.plotService,
     hasRegions: () => this.hasRegions(),
-    getRegionPolygons: () => this.getRegionPolygons(),
+    getRegionPolygons: ((options?: RegionPolygonsOptions) =>
+      options ? this.getRegionPolygons(options) : this.getRegionPolygons()) as VisualizerHandle['getRegionPolygons'],
   };
 
   public hasRegions(): boolean {
@@ -1061,9 +1062,11 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     return this.plotService.getRegions().length > 0;
   }
 
-  /** The current regions as polygons (also on the host handle). */
-  public getRegionPolygons(): Polygon[] {
-    return this.plotService.getRegionPolygons();
+  /** The current regions as polygons (also on the host handle); `{ byRegion: true }` groups them by region. */
+  public getRegionPolygons(): Polygon[];
+  public getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
+  public getRegionPolygons(options?: RegionPolygonsOptions): Polygon[] | RegionPolygons[] {
+    return options ? this.plotService.getRegionPolygons(options) : this.plotService.getRegionPolygons();
   }
 
   /** Open the Channels & Histogram dialog (toolbar button). */

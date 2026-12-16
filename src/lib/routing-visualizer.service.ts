@@ -34,6 +34,8 @@ import {
   IVolumeResolution,
   CropBox,
   ImageCrop,
+  RegionPolygons,
+  RegionPolygonsOptions,
 } from './contracts/visualizer.contract';
 import { SPATIAL_DATA_PORT, SpatialDataPort } from './contracts/ports/spatial-data.port';
 import type { SpatialDataset } from './contracts/spatial-dataset.contract';
@@ -780,8 +782,10 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   getRegions(): Region[] {
     return this.regionStore.getRegions();
   }
-  getRegionPolygons(): Polygon[] {
-    return this.regionStore.getRegionPolygons();
+  getRegionPolygons(): Polygon[];
+  getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
+  getRegionPolygons(options?: RegionPolygonsOptions): Polygon[] | RegionPolygons[] {
+    return options ? this.regionStore.getRegionPolygons(options) : this.regionStore.getRegionPolygons();
   }
   getRegionUpdateEvent(): Observable<Region[]> {
     return this.regionStore.getRegionUpdateEvent();

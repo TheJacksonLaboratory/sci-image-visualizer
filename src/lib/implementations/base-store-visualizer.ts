@@ -1,6 +1,6 @@
 import { Observable } from 'rxjs';
 
-import { IDisplayOptions, IRegionStore } from '../contracts/visualizer.contract';
+import { IDisplayOptions, IRegionStore, RegionPolygons, RegionPolygonsOptions } from '../contracts/visualizer.contract';
 import { Region } from '../models/region';
 import {
   CanvasToolId,
@@ -76,8 +76,10 @@ export abstract class BaseStoreVisualizer implements IRegionStore, IDisplayOptio
   getRegions(): Region[] {
     return this.regionStore.getRegions();
   }
-  getRegionPolygons(): any[] {
-    return this.regionStore.getRegionPolygons();
+  getRegionPolygons(): any[];
+  getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
+  getRegionPolygons(options?: RegionPolygonsOptions): any[] {
+    return options ? this.regionStore.getRegionPolygons(options) : this.regionStore.getRegionPolygons();
   }
   getRegionUpdateEvent(): Observable<any[]> {
     return this.regionStore.getRegionUpdateEvent();
