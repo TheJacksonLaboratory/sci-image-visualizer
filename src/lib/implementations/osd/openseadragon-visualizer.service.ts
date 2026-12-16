@@ -1,4 +1,6 @@
 import { Injectable, Inject, Optional } from '@angular/core';
+import { cropCachedRegion } from '../../toolbar/crop/slide-crop';
+import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, EMPTY, Observable, of } from 'rxjs';
 import { Image } from 'image-js';
@@ -777,6 +779,12 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
   segmentRectangles(): Promise<number> {
     this.viewportPixels = null; // segment against the current viewport readback
     return this.samTool.segmentBoxes(this.toolHost);
+  }
+  /** The browser slide-crop over a fresh viewport readback, as Cellpose-SAM's rectangles
+   *  read it: the slice on screen only. */
+  async cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
+    this.viewportPixels = null; // crop against the current viewport readback
+    return cropCachedRegion(this.readbackViewport(), this.currentZ, box, z);
   }
   segmentRectanglesCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);

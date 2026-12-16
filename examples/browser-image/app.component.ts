@@ -111,8 +111,8 @@ interface TiledImage {
   imageId: string;
   width: number;
   height: number;
-  mppX: number;
-  mppY: number;
+  mppX: number | null;
+  mppY: number | null;
   /** Band count. 3 (default) = RGB brightfield; anything else is treated as a
    *  fluorescence stack (rgbChannels 1), so the Channels pane gets one tinted
    *  channel per band. */
@@ -708,7 +708,10 @@ export class AppComponent implements OnDestroy {
       ...(spatial.length ? { spatial } : {}),
     };
   }
-  readonly tiledImages = TILED_IMAGES;
+  /** The tiled gallery: the slides above, then the server's stacks of plain image files
+   *  (`GET /stacks`), which it serves slice by slice like JIT does, so a tool that reads
+   *  other slices (micro-sam's propagation and 3-D runs) gets them from the server. */
+  tiledImages: TiledImage[] = [...TILED_IMAGES];
   /**
    * Breadcrumb trail of opened folders. Empty = the root gallery. A path rather
    * than a single folder because folders nest (spatial-omics → her2).
@@ -765,6 +768,7 @@ export class AppComponent implements OnDestroy {
     if (TILE_SERVER) {
       this.spatialData.configure({ baseUrl: TILE_SERVER });
       void this.discoverSpatial();
+      void this.discoverStacks();
     }
     // Show something on load: the first sample.
     if (this.samples.length) void this.load(this.samples[0]);
@@ -792,6 +796,31 @@ export class AppComponent implements OnDestroy {
   /** Up one level, not all the way to the root. */
   closeFolder(): void {
     this.folderPath = this.folderPath.slice(0, -1);
+  }
+
+  /** Add the tile server's stacks of plain image files to the tiled gallery. */
+  private async discoverStacks(): Promise<void> {
+    try {
+      const res = await fetch(`${TILE_SERVER}stacks`);
+      if (!res.ok) return;
+      const { stacks } = (await res.json()) as {
+        stacks: { id: string; name: string; slices: number; width: number; height: number }[];
+      };
+      this.tiledImages = [
+        ...this.tiledImages,
+        ...stacks.map((st) => ({
+          name: `${st.name} · ${st.slices} slices (server stack)`,
+          imageId: st.id,
+          width: st.width,
+          height: st.height,
+          mppX: null,
+          mppY: null,
+          slices: st.slices,
+        })),
+      ];
+    } catch {
+      // An older server without /stacks: the gallery keeps its slides.
+    }
   }
 
   /** Load a gigapixel image through the TILED (Mode A) server path. First warms

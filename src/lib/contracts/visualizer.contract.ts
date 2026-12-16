@@ -77,6 +77,34 @@ export interface LoadedImage {
   readonly filename: string | undefined;
 }
 
+/** A box in image data coordinates (as a Rectangle region stores it). */
+export interface CropBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * Where a cut-out sits in the image it was cut from: its pixel (u, v) is the image's
+ * (`x + u · scaleX`, `y + v · scaleY`), in data coordinates. The same contract as the
+ * JIT slide-crop's `CropOrigin`, so results are placed back the same way.
+ */
+export interface CropOrigin {
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+}
+
+/** A browser slide-crop's cut-out: RGBA pixels and their {@link CropOrigin}. */
+export interface ImageCrop {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+  origin: CropOrigin;
+}
+
 /**
  * The render/viewport role: load data, render it (image or plot), and handle
  * zoom, stack navigation, and pixel readback.
@@ -298,6 +326,16 @@ export interface IToolController {
    *  backend regions are edited on (the slice pane while the volume view is split), read
    *  at the scale `diameterPx` asks for rather than the zoom's (#98). Returns regions added. */
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number>;
+  /**
+   * The browser slide-crop (`cropImageRegion`, the crop Cellpose-SAM's rectangles use) as a
+   * service: the box (image data coordinates) cut from the pixels the backend regions are
+   * edited on already holds — a fresh viewport readback (OpenSeadragon, napari-js) or the
+   * loaded frame (Plotly) — with where the cut-out sits in the image. `z` names a slice of
+   * a stack; omitted, the slice on screen. Null when the box misses the image or that slice
+   * is not in the backend's pixels (read it from the tile server then). Optional: a
+   * backend without cached pixels has none.
+   */
+  cropImageRegion?(box: CropBox, z?: number): Promise<ImageCrop | null>;
   /**
    * µm per full-resolution pixel of the image the region tools work on (the slice pane while
    * the volume view is split), as the backend's scale bar measures it: the tile server's

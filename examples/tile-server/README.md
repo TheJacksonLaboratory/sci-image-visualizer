@@ -1,7 +1,7 @@
 # Example tile server (Mode A — large-image tiled loading)
 
 A tiny standalone server that lets the browser example load **gigapixel** images
-through `sci-image-visualizer`'s *tiled* render path — the same
+through `sci-image-visualizer`'s _tiled_ render path — the same
 `tiles/info` + `tile` + `zoom/region` contract the production `jit-service`
 backend implements — instead of the default serverless (whole-image blob) path.
 
@@ -17,22 +17,56 @@ browser example ──HTTP──▶ tile-server ──reads──▶ pyramided C
 ## How it works
 
 Whole-slide formats (SVS, NDPI, …) are converted **offline** into a small
-pyramid of *tiled* TIFFs by `scripts/make-cog.mjs` (via `vips` + OpenSlide).
+pyramid of _tiled_ TIFFs by `scripts/make-cog.mjs` (via `vips` + OpenSlide).
 At request time the server reads only the tiles overlapping each request out of
 the right pyramid level with `sharp` (bundled libvips — no OpenSlide needed),
 so it stays lightweight and stateless.
 
 ### Endpoints
 
-| Method + path | Returns |
-|---|---|
-| `GET /tiles/info?info=<b64>` | `TileDescriptor` JSON (pyramid levels, tileSize, mpp, channels) |
-| `GET /tile?info=<b64>&res=&col=&row=&z=&tileSize=` | one `image/png` tile |
-| `POST /zoom/region` `{ info, roi, screen, zIndex }` | region re-render `image/png` (heatmap box-zoom) |
-| `GET /images` | list available image ids |
+| Method + path                                                    | Returns                                                                                              |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /tiles/info?info=<b64>`                                     | `TileDescriptor` JSON (pyramid levels, tileSize, mpp, channels)                                      |
+| `GET /tile?info=<b64>&res=&col=&row=&z=&tileSize=`               | one `image/png` tile                                                                                 |
+| `POST /zoom/region` `{ info, roi, screen, zIndex }`              | region re-render `image/png` (heatmap box-zoom)                                                      |
+| `GET /images`                                                    | list available image ids                                                                             |
+| `GET /stacks`                                                    | the stacks of plain image files in `$STACK_DIR`: `{ stacks: [{ id, name, slices, width, height }] }` |
+| `POST /crop` `{ info, regions, zIndex?, scale?, carryGeoJson? }` | the slide-crop: `{ outputDir, results, origins, carried }`                                           |
+| `GET /crop/:outputDir/:file`                                     | a cut-out (`image/png`) or a carried / placed GeoJSON                                                |
+| `POST /crop/:outputDir/place` `{ cutout, name?, geojson }`       | a cut-out's result placed in the whole image: `{ file: "<stem>.full-image.geojson", geojson }`       |
 
 `info` is an **opaque, URL-safe base64** token minted by the browser example's
 `ServerTileAccessAdapter`; here it decodes to `{ "image": "<imageId>" }`.
+
+#### Stacks of plain image files
+
+Put one folder per stack in `$STACK_DIR` (default `./stacks`), one PNG / JPEG / TIFF / WebP per
+slice (sorted by name, numbers numerically). It is served as image `stack-<folder>` through every
+route above, slice by slice: `/tile?z=`, `/preview?z=` and `/zoom/region` with `zIndex`, the
+per-slice region read jit-service gives every stack. The first request builds a z-keyed pyramid
+under `$COG_DIR`. With a tile server configured, the browser example lists these stacks in its
+gallery, so tools that read other slices than the one on screen (micro-sam's propagation, tracking
+and 3-D segmentation) get them from the server instead of seeing the slice on screen only.
+
+#### The slide-crop (`/crop`)
+
+The JIT slide-crop worker's contract, small, so the example exercises the same flow:
+
+- `regions`: `[{ x, y, width, height, name? }]` in full-resolution image pixels; `zIndex`: the slice of
+  a stack; `scale`: crop from the finest pyramid level no finer than this (1 = full resolution).
+- Each cut-out is written to `$CROP_DIR/<outputDir>/<stem>.png` and reported in `results`, with its
+  `CropOrigin` in `origins`: its pixel (u, v) is the image's (`x + u·scaleX`, `y + v·scaleY`).
+- `carryGeoJson`: `[{ name, geojson }]`, GeoJSON drawn on the whole image (prompts, annotations, a
+  segmentation). Every cut-out gets `<cutout-stem>.<source-suffix>` (for
+  `slide.microsam-prompts.geojson`: `<stem>.microsam-prompts.geojson`) in its own coordinates,
+  `u = (X − x)/scaleX`, `v = (Y − y)/scaleY`: points inside are kept, lines and polygons clipped to
+  the cut-out, properties (classification, colour, `objectId`, `geometry.plane`) kept. On a stack,
+  features on another slice (`geometry.plane.z`) are left out. `carried` lists the files per cut-out.
+- `POST /crop/:outputDir/place` puts what a step found in a cut-out back in the whole image
+  (`CropGeoJson.place`) as `<stem>.full-image.geojson`.
+
+The names (`results`, `origins`, `carried`, `carryGeoJson`) follow jit-parent's slide-crop status and
+the request field of jit-parent PR #177 as specified there; check them against that PR once it lands.
 
 > Histogram / export endpoints are only needed for >8-bit images. These demo
 > slides are 8-bit RGB brightfield, so they are intentionally omitted.
@@ -43,25 +77,25 @@ The same server also implements the **spatial-omics data plane** — the wire
 format `SpatialDataHttpService` speaks (see
 [`src/lib/implementations/spatial-data-http/spatial-wire.ts`](../../src/lib/implementations/spatial-data-http/spatial-wire.ts)).
 
-| Method + path | Returns |
-|---|---|
-| `GET /spatial/datasets` | `{ datasets: [{ id, name, count }] }` |
-| `GET /spatial/:id/manifest` | manifest: count, column + feature metadata, radius, imageRef |
-| `GET /spatial/:id/coords` | `f32[N]` x, `f32[N]` y, `f32[N]` z? — one response |
-| `GET /spatial/:id/radius` | `f32[N]` (per-observation radius only) |
-| `GET /spatial/:id/ids` | `{ ids: [...] }` |
-| `GET /spatial/:id/column/:name` | `u16[N]` codes (categorical) or `f32[N]` values (continuous) |
-| `GET /spatial/:id/feature/:name` | `f32[N]` — one gene's expression vector |
-| `GET /spatial/:id/features?q=&limit=` | `{ names: [...] }` typeahead |
-| `GET /spatial/:id/embedding/:name` | `f32[N]` per dimension — a UMAP/t-SNE/PCA embedding (bundles only) |
-| `GET /spatial/:id/polygons` | `u32` count, `u32[count+1]` offsets, `f32` coords |
-| `GET /spatial/:id/polygon-tile/:set/:level/:gx/:gy` | one grid tile of boundaries: `u32` count, `u32[count]` owning observation, `u32[count+1]` offsets, `f32` coords |
-| `GET /spatial/:id/transcript-tile/:level/:gx/:gy?genes=A,B&quality=high\|all` | one grid tile of transcripts (level 0) or pre-aggregated clusters (levels ≥ 1): x, y, z, count, owning cell, gene |
-| `GET /spatial/:id/density?genes=A,B&bin=10` | summed transcript density re-binned to 10/20/40/80 µm (`genes=*` for every real gene): `u32 rows, u32 cols, f32 cellW, cellH, originX, originY` header, then `f32[rows·cols]` |
-| `POST /spatial/:id/groups?name=<label>` | import a cell grouping (body: CSV/TSV with `cell_id` and a group column, quoted fields allowed, up to 50 MB); joined, added as a categorical column, and saved under `<id>.derived/groups/`. **Off by default** — it is a write every viewer sees: set `GROUP_IMPORT_TOKEN=<secret>` (callers send `Authorization: Bearer <secret>`), or `GROUP_IMPORT=open` for a server only you can reach |
-| `GET /spatial/:id/markers/:column?n=5` | marker genes of each group of a categorical column, best first: mean `log1p(count)` in the group minus elsewhere, detected in ≥10% of the group's cells and more than elsewhere. The first request scores every built-in clustering in one pass over the expression matrix (about 2.5 min for the cervical WTA bundle) and caches the results under `<id>.derived/markers/` |
-| `GET /spatial/:id/transcript-counts?genes=A,B` | `{ counts: { gene: n }, total, bounds }` — transcript totals for the viewer's points estimate |
-| `GET /spatial/:id/transcript-bins/:level/:tx/:ty` | one tile of the all-gene grouping pyramid, in the transcript-tile layout (one entry per bin: centroid, count, dominant cell) |
+| Method + path                                                                 | Returns                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /spatial/datasets`                                                       | `{ datasets: [{ id, name, count }] }`                                                                                                                                                                                                                                                                                                                                                        |
+| `GET /spatial/:id/manifest`                                                   | manifest: count, column + feature metadata, radius, imageRef                                                                                                                                                                                                                                                                                                                                 |
+| `GET /spatial/:id/coords`                                                     | `f32[N]` x, `f32[N]` y, `f32[N]` z? — one response                                                                                                                                                                                                                                                                                                                                           |
+| `GET /spatial/:id/radius`                                                     | `f32[N]` (per-observation radius only)                                                                                                                                                                                                                                                                                                                                                       |
+| `GET /spatial/:id/ids`                                                        | `{ ids: [...] }`                                                                                                                                                                                                                                                                                                                                                                             |
+| `GET /spatial/:id/column/:name`                                               | `u16[N]` codes (categorical) or `f32[N]` values (continuous)                                                                                                                                                                                                                                                                                                                                 |
+| `GET /spatial/:id/feature/:name`                                              | `f32[N]` — one gene's expression vector                                                                                                                                                                                                                                                                                                                                                      |
+| `GET /spatial/:id/features?q=&limit=`                                         | `{ names: [...] }` typeahead                                                                                                                                                                                                                                                                                                                                                                 |
+| `GET /spatial/:id/embedding/:name`                                            | `f32[N]` per dimension — a UMAP/t-SNE/PCA embedding (bundles only)                                                                                                                                                                                                                                                                                                                           |
+| `GET /spatial/:id/polygons`                                                   | `u32` count, `u32[count+1]` offsets, `f32` coords                                                                                                                                                                                                                                                                                                                                            |
+| `GET /spatial/:id/polygon-tile/:set/:level/:gx/:gy`                           | one grid tile of boundaries: `u32` count, `u32[count]` owning observation, `u32[count+1]` offsets, `f32` coords                                                                                                                                                                                                                                                                              |
+| `GET /spatial/:id/transcript-tile/:level/:gx/:gy?genes=A,B&quality=high\|all` | one grid tile of transcripts (level 0) or pre-aggregated clusters (levels ≥ 1): x, y, z, count, owning cell, gene                                                                                                                                                                                                                                                                            |
+| `GET /spatial/:id/density?genes=A,B&bin=10`                                   | summed transcript density re-binned to 10/20/40/80 µm (`genes=*` for every real gene): `u32 rows, u32 cols, f32 cellW, cellH, originX, originY` header, then `f32[rows·cols]`                                                                                                                                                                                                                |
+| `POST /spatial/:id/groups?name=<label>`                                       | import a cell grouping (body: CSV/TSV with `cell_id` and a group column, quoted fields allowed, up to 50 MB); joined, added as a categorical column, and saved under `<id>.derived/groups/`. **Off by default** — it is a write every viewer sees: set `GROUP_IMPORT_TOKEN=<secret>` (callers send `Authorization: Bearer <secret>`), or `GROUP_IMPORT=open` for a server only you can reach |
+| `GET /spatial/:id/markers/:column?n=5`                                        | marker genes of each group of a categorical column, best first: mean `log1p(count)` in the group minus elsewhere, detected in ≥10% of the group's cells and more than elsewhere. The first request scores every built-in clustering in one pass over the expression matrix (about 2.5 min for the cervical WTA bundle) and caches the results under `<id>.derived/markers/`                  |
+| `GET /spatial/:id/transcript-counts?genes=A,B`                                | `{ counts: { gene: n }, total, bounds }` — transcript totals for the viewer's points estimate                                                                                                                                                                                                                                                                                                |
+| `GET /spatial/:id/transcript-bins/:level/:tx/:ty`                             | one tile of the all-gene grouping pyramid, in the transcript-tile layout (one entry per bin: centroid, count, dominant cell)                                                                                                                                                                                                                                                                 |
 
 `transcript-tile` also accepts `genes=*` (every real gene, unaggregated, level 0) with
 `box=x0,y0,x1,y1` to clip it — how the viewer draws every transcript once they fit its
@@ -142,13 +176,13 @@ no scale bar. Visium needs no sidecar: its 100 µm spot pitch is fixed.
 The expression matrix is CSR over **observations**, so one gene's column is
 scattered across every row. Serving it means holding the matrix and scanning it:
 
-| request | cost, measured on these stores |
-|---|---|
-| manifest, coords, ids, columns | 2–30 ms |
-| first gene (reads X into memory) | 0.4–0.5 s, then 227 MB (Visium) / 331 MB (HD) resident |
-| subsequent genes | 13–40 ms |
-| derived `cluster` (k-means, on first request) | 0.3 s / 1.4 s |
-| tissue pyramid (first open) | 0.1 s / 0.8 s |
+| request                                       | cost, measured on these stores                         |
+| --------------------------------------------- | ------------------------------------------------------ |
+| manifest, coords, ids, columns                | 2–30 ms                                                |
+| first gene (reads X into memory)              | 0.4–0.5 s, then 227 MB (Visium) / 331 MB (HD) resident |
+| subsequent genes                              | 13–40 ms                                               |
+| derived `cluster` (k-means, on first request) | 0.3 s / 1.4 s                                          |
+| tissue pyramid (first open)                   | 0.1 s / 0.8 s                                          |
 
 It is deliberately **not** transposed to gene-major in memory — that would
 double the residency, and a scan is tens of milliseconds. A production server
@@ -249,19 +283,19 @@ the newer prefix is a 404.
 
 That is measured, not reasoned. Every cell carries its own `parcellation_index`,
 and `resampled_annotation.nii.gz` holds the same labels per voxel, so a candidate
-alignment can be *scored against the data*:
+alignment can be _scored against the data_:
 
-| candidate | agreement with the cells' own labels |
-|---|---|
-| reconstructed, axes as-is | **9000 / 9000** |
-| CCF, best of all 6 permutations × 8 flips | 126 / 9000 |
+| candidate                                 | agreement with the cells' own labels |
+| ----------------------------------------- | ------------------------------------ |
+| reconstructed, axes as-is                 | **9000 / 9000**                      |
+| CCF, best of all 6 permutations × 8 flips | 126 / 9000                           |
 
 The cost is that z is quantised to the 76 section planes instead of varying
 continuously as `z_ccf` does. That is the honest sampling — the cells really do
 come from serial sections — and exact registration to the anatomy is worth more
 than a continuous z synthesised by registering tilted sections.
 
-Bounding-box alignment would *not* have worked, which is why it is worth doing
+Bounding-box alignment would _not_ have worked, which is why it is worth doing
 this properly: the cell cloud's extent and the template's differ by 5–14% per
 axis, because the cloud's extremes include stray segmentations and the template
 covers more than the sections do.
@@ -275,9 +309,9 @@ The first request transcodes the CSVs once into a compact binary cache under
 `abc/.cache/` (~20 s, ~1.9 GB peak heap, 8 s of it the coordinates and columns);
 every later request slices that. Two datasets come out of it:
 
-| id | observations |
-|---|---|
-| `abc.wholebrain` | 3,739,961 |
+| id                     | observations                           |
+| ---------------------- | -------------------------------------- |
+| `abc.wholebrain`       | 3,739,961                              |
 | `abc.wholebrain.sub10` | 373,997 (deterministic 1-in-10 stride) |
 
 The subsample is the same cloud at the same extent, just thinner — 3.7M
@@ -294,7 +328,7 @@ does not alias fine anatomy into speckle.
 Two things are worth knowing about what it serves:
 
 - **Categoricals stop at ~96 values.** The 3D points layer has no per-point
-  RGBA: it maps a per-point *scalar* through a 256-entry LUT, so a palette is
+  RGBA: it maps a per-point _scalar_ through a 256-entry LUT, so a palette is
   encoded as one contiguous block of LUT entries per category. Measured against
   napari-js, every K from 2..96 round-trips its colours exactly and K=97 is the
   first that does not. So `class` (34), `neurotransmitter` (9),
@@ -333,15 +367,15 @@ the outer file — whether that file is on disk, in the 10x S3 bucket, or in GCS
 source authenticates with the GCP metadata server or `gcloud auth print-access-token`).
 And 10x already ships what a viewer needs, pre-tiled:
 
-| From | Served as |
-|---|---|
-| `cells.zarr.zip` `cell_summary` | observations: cell centroids (µm), radius from area, area columns |
-| `cells.zarr.zip` `gridded_polygon_sets` | `polygon-tile`: cell + nucleus outlines in 250 µm tiles at 4 levels (24 → 12 → 6 → 3 vertices) |
-| `transcripts.zarr.zip` `grids` | `transcript-tile`: every transcript at level 0, pre-aggregated clusters (`cluster_count`) at levels 1–6; rows sorted by gene, so a gene in a tile is one row range |
-| `transcripts.zarr.zip` `density/gene` | `density`: per-gene 10 µm count raster |
-| `analysis.zarr.zip` | categorical columns: graph-based and k-means (k = 2–10) clusterings |
-| `cell_feature_matrix.zarr.zip` | `feature/:gene`: gene-major CSR, so one gene is one contiguous range |
-| optional `cellTypes` CSV (`cell_id`, label) | a `curated_cell_type` column, joined on 10x's cell id string |
+| From                                        | Served as                                                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cells.zarr.zip` `cell_summary`             | observations: cell centroids (µm), radius from area, area columns                                                                                                  |
+| `cells.zarr.zip` `gridded_polygon_sets`     | `polygon-tile`: cell + nucleus outlines in 250 µm tiles at 4 levels (24 → 12 → 6 → 3 vertices)                                                                     |
+| `transcripts.zarr.zip` `grids`              | `transcript-tile`: every transcript at level 0, pre-aggregated clusters (`cluster_count`) at levels 1–6; rows sorted by gene, so a gene in a tile is one row range |
+| `transcripts.zarr.zip` `density/gene`       | `density`: per-gene 10 µm count raster                                                                                                                             |
+| `analysis.zarr.zip`                         | categorical columns: graph-based and k-means (k = 2–10) clusterings                                                                                                |
+| `cell_feature_matrix.zarr.zip`              | `feature/:gene`: gene-major CSR, so one gene is one contiguous range                                                                                               |
+| optional `cellTypes` CSV (`cell_id`, label) | a `curated_cell_type` column, joined on 10x's cell id string                                                                                                       |
 
 Transcripts carry no cell id in this bundle format, so the server assigns each one to a
 cell by looking its position up in the cell label mask (`masks/1`) — exact at levels 0–1,
@@ -351,7 +385,7 @@ Everything is Blosc-compressed (lz4 / zstd) zarr v2; `lib/xenium/` has the zip, 
 zarr readers, with no dependencies beyond Node's own zstd.
 
 **The one thing that does need preparing is the image.** The morphology OME-TIFFs are
-*deflated* inside the zip (no byte range of them can be read without inflating what comes
+_deflated_ inside the zip (no byte range of them can be read without inflating what comes
 before), and their tiles are JPEG-2000 — which libtiff, and therefore vips and sharp,
 cannot decode (they open the file and return zeros). `prepare-xenium` does it once:
 
@@ -370,7 +404,7 @@ Each output is built under `<dir>.partial` and moved into place only once comple
 interrupted or concurrent run never leaves a half-written pyramid where the server reads. An
 output that is already complete is skipped; `--force` rebuilds it.
 
-**All genes at once** needs one more derived index. 10x groups transcripts per *gene*;
+**All genes at once** needs one more derived index. 10x groups transcripts per _gene_;
 across all genes even its coarsest level is ~32 million clusters — far too many markers.
 `--transcripts` builds a gene-independent grouping pyramid with **one level per level of the
 dataset's image pyramid** (8 for the cervical bundle: bins of 1.95 µm up to 250 µm; `--levels`
@@ -446,10 +480,10 @@ image: `uns/spatial/<lib>/images/hires` is materialised into `./cogs` on first r
 
 **How `X` is stored decides what this costs**, and it is the whole design of the adapter:
 
-| `X` | served | one gene |
-|---|---|---|
-| CSC | directly out of the file | two hyperslab reads, a few kB — measured sub-ms |
-| CSR | via a bundle built on first open | 10.7 kB ranged read, after a one-off convert |
+| `X` | served                           | one gene                                        |
+| --- | -------------------------------- | ----------------------------------------------- |
+| CSC | directly out of the file         | two hyperslab reads, a few kB — measured sub-ms |
+| CSR | via a bundle built on first open | 10.7 kB ranged read, after a one-off convert    |
 
 Gene `j` is contiguous in a CSC matrix (`indptr[j]..indptr[j+1]`), so nothing needs
 preparing and only the 72 kB `indptr` is cached. In a CSR matrix it is scattered across
@@ -533,7 +567,7 @@ The linear algebra is **[`@jax-js/jax`](https://github.com/ekzhang/jax-js)**, wh
 so PCA at 50 components went from 23 s to **2.2 s** and the whole Visium compute step from 26 s to
 **5.6 s**. It also retired a hand-rolled Jacobi eigensolver in favour of the library's `svd`.
 
-WebGPU is deliberately *not* requested. Node has none, and `init('webgpu')` there silently returns
+WebGPU is deliberately _not_ requested. Node has none, and `init('webgpu')` there silently returns
 the CPU and Wasm backends, so asking would imply an acceleration that is not happening. If this
 ever moves into the browser that is where the device already exists — napari-js holds a
 `GPUDevice` — and where the request belongs.
@@ -566,10 +600,10 @@ npm (`bhtsne`) wraps van der Maaten's C++ and reintroduces a native toolchain.
 
 Measured against the `tsne-js` it replaced:
 
-| | 2,688 spots (Visium) | 19,416 cells (seqFISH) |
-|---|---|---|
-| `tsne-js` | 39 min (2-D pass alone) | ~34 hours |
-| `lib/tsne.mjs` | **95 s** (2-D), 137 s (3-D) | ~67 min per dimension |
+|                | 2,688 spots (Visium)        | 19,416 cells (seqFISH) |
+| -------------- | --------------------------- | ---------------------- |
+| `tsne-js`      | 39 min (2-D pass alone)     | ~34 hours              |
+| `lib/tsne.mjs` | **95 s** (2-D), 137 s (3-D) | ~67 min per dimension  |
 
 Same arithmetic, restructured rather than approximated. The **attractive** term uses a
 sparse P over each point's nearest neighbours — dense P at 19,416 points is 377 million
@@ -583,7 +617,7 @@ is the next thing to do if an hour is too long.
 
 Two things measured while building it, both worth keeping. The tile size is **not** free to
 raise — 4,096 rows exceeds the Wasm backend's hard 4 GiB allocation limit, and a matmul
-formulation of the distances is *slower* here (5.87 s against 4.03 s), so the plain
+formulation of the distances is _slower_ here (5.87 s against 4.03 s), so the plain
 difference tensor stays. And `npm run verify-tsne` checks the parts of t-SNE that have a
 right answer: the kNN graph against brute force, the perplexity calibration against its own
 definition (each row's entropy must be log(perplexity)), and neighbourhood preservation on
@@ -663,7 +697,7 @@ entirely plausible. What is dependable is the spot **pitch**: Visium spots sit o
 hexagonal lattice 100 µm centre-to-centre, a property of the slide rather than of the sample or of
 whichever spaceranger wrote the file. `array_row`/`array_col` say where each spot sits on it, so
 fitting the coordinates against them recovers the pitch to a fraction of a pixel (0.46 px here)
-and the hex regularity becomes a *check* on the whole assumption rather than something to hope
+and the hex regularity becomes a _check_ on the whole assumption rather than something to hope
 for. `visium-image.py` does that fit, prints what the other route would have claimed, and refuses
 to proceed if the lattice is not hexagonal or the spots fall outside the image.
 
@@ -674,7 +708,7 @@ draw 65 µm spots over a 55 µm reality — more overlap between neighbours than
 Two frames are in play and they must not be confused. `obsm/spatial` is in FULL-RESOLUTION pixels
 while the image in the file is the 2000 px `hires` tier, so `imageRef.scale` is
 `tissue_hires_scalef` — that is what aligns the spots — and `--mpp` on the pyramid is µm per
-*served* pixel, which is what the scale bar reads. They differ by exactly that scale factor.
+_served_ pixel, which is what the scale bar reads. They differ by exactly that scale factor.
 
 ### Region-source endpoints
 
@@ -685,14 +719,14 @@ under `$REGION_DIR` (default `./regions`) is a `<id>.geojson` file — a z-stack
 feature ids are qualified by slice (`<z>:<id>`). Symbolic links count as what they point at, so a
 set can be linked in from elsewhere.
 
-| Method + path | Returns |
-|---|---|
-| `GET /regions` | `{ sets: [{ id, kind: 'file' \| 'folder' }] }` |
-| `GET /regions/:id/info` | `RegionSourceInfo` (a folder's is read once, file by file) |
-| `GET /regions/:id/tile/:z/:level/:gx/:gy` | the tile's features, whole, simplified for the level |
-| `POST /regions/:id/features` `{ ids }` | the exact GeoJSON features |
-| `POST /regions/:id/index` `{ z, offset, limit, label?, exclude? }` | a page of the slice's features |
-| `POST /regions/:id/export` `{ exclude, extra }` | the set as one FeatureCollection, edits applied |
+| Method + path                                                      | Returns                                                    |
+| ------------------------------------------------------------------ | ---------------------------------------------------------- |
+| `GET /regions`                                                     | `{ sets: [{ id, kind: 'file' \| 'folder' }] }`             |
+| `GET /regions/:id/info`                                            | `RegionSourceInfo` (a folder's is read once, file by file) |
+| `GET /regions/:id/tile/:z/:level/:gx/:gy`                          | the tile's features, whole, simplified for the level       |
+| `POST /regions/:id/features` `{ ids }`                             | the exact GeoJSON features                                 |
+| `POST /regions/:id/index` `{ z, offset, limit, label?, exclude? }` | a page of the slice's features                             |
+| `POST /regions/:id/export` `{ exclude, extra }`                    | the set as one FeatureCollection, edits applied            |
 
 Tiles are cut by the library's own `src/lib/region-source/region-tiles.ts`, bundled with esbuild
 on first use; per-slice files are parsed on demand and the last eight kept.
@@ -720,6 +754,7 @@ can flip it public later without a redeploy (see below).
   `/mnt/cogs` (`COG_DIR=/mnt/cogs`). Idle cost ≈ $0; bucket storage ≈ $0.05/mo.
 
 Rebuild / redeploy (from this dir):
+
 ```bash
 # (re)generate + upload COGs
 npm run make-cog -- .cache/CMU-1.svs cmu-1

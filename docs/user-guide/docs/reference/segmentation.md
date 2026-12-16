@@ -112,8 +112,9 @@ downloads on first use.
 <i class="pi pi-sparkles"></i> **micro-sam** opens a dialog over the Image view with micro-sam2 (SAM 2.1
 Hiera models fine-tuned by [micro-sam](https://github.com/computational-cell-analytics/micro-sam)). It
 works on the **view on screen**: the area you see, as displayed (or the drawn rectangles in it, for automatic
-segmentation). For a stack, the same area of every slice is read from the tile server; without one, only
-the slice on screen can be used.
+segmentation), cut out the same way as Cellpose-SAM's rectangles. For a stack, the same area of every
+slice is read from the viewer when it holds every slice, else from the tile server; without either, only the
+slice on screen can be used.
 One run at a time; **Cancel** stops a long one.
 
 | Section | Control | What it does |

@@ -29,9 +29,19 @@ file was added.
     correct and retrain, then apply to every slice;
   - **import and export of classifiers** as `*.forest.json`, the format the JIT micro-sam worker reads and
     writes, so a classifier trained in the browser runs on the server and the other way round.
-    The pixels come from the library's crop engines (the screen readback, and the tile server's crop for
-    the other slices of a stack). A host can hide the tool with `toolbarTools.microSam = false`. The models load through the shared SAM
-    session, so the one-model-per-tab rule holds.
+    The pixels come from the library's crop engines: the browser slide-crop Cellpose-SAM uses, and the
+    tile server's crop for slices the viewer does not hold. A host can hide the tool with
+    `toolbarTools.microSam = false`. The models load through the shared SAM session, so the
+    one-model-per-tab rule holds.
+- **`IVisualizer.cropImageRegion(box, z?)`**: the browser slide-crop (`cropImageRegion`, what Cellpose-SAM's
+  rectangles are cut with) as an API. It returns the cut-out of a box (data coordinates) from the pixels
+  the region tools work on, with its `CropOrigin` `{ x, y, scaleX, scaleY }` (the JIT slide-crop's), or
+  null when the box misses the image or slice `z` is not loaded. Plotly, OpenSeadragon and napari-js
+  implement it; the router forwards it to the backend regions are edited on.
+- **Example tile server**: stacks of plain image files (`$STACK_DIR`, `GET /stacks`) served slice by
+  slice like the slides, and a slide-crop endpoint (`POST /crop`) that returns cut-outs with their
+  `CropOrigin`, carries GeoJSON to each cut-out in its coordinates and places results back as
+  `<stem>.full-image.geojson`, as jit-service does. The example gallery lists the server's stacks.
 
 ## [0.23.0] — 2026-12-04
 

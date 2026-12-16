@@ -69,4 +69,53 @@ describe('stack frames', () => {
     expect(b.lower.length).toBe(3);
     expect(b.upper[0]).toBeGreaterThanOrEqual(b.lower[0]);
   });
+
+  it('with the visualizer slide-crop: the cut-out and its origin, other slices from the cache', async () => {
+    const crops: number[] = [];
+    const v = {
+      ...(viz(3, 32, 32) as object),
+      cropImageRegion: jest.fn(async (box: { x0: number; y0: number }, z?: number) => {
+        crops.push(z ?? -1);
+        if (z === 9) return null;
+        return {
+          data: new Uint8ClampedArray(10 * 5 * 4).fill((z ?? 0) * 10),
+          width: 10,
+          height: 5,
+          origin: { x: box.x0, y: box.y0, scaleX: 2, scaleY: 2 },
+        };
+      }),
+    };
+    const f = (await openStackFrames(v as never, { current: 1, area: { x: 4, y: 6, width: 20, height: 10 } }))!;
+    expect(f).toMatchObject({ depth: 3, current: 1, source: 'cache', width: 10, height: 5 });
+    expect(f.rect).toEqual({ x: 4, y: 6, width: 20, height: 10 });
+    expect((await f.read(2)).data[0]).toBe(20);
+    expect((await f.read(1)).data[0]).toBe(10);
+    expect(v.cropImageRegion).toHaveBeenCalledWith({ x0: 4, y0: 6, x1: 24, y1: 16 }, 1);
+  });
+
+  it('slices the backend does not hold come from the tile server, at the cut-out size', async () => {
+    const tiles = { zoomOnRegion: jest.fn(() => of(new ArrayBuffer(0))) } as unknown as TileAccessPort;
+    const v = {
+      ...(viz(3, 32, 32) as object),
+      cropImageRegion: jest.fn(async (_box: unknown, z?: number) =>
+        z === 0
+          ? {
+              data: new Uint8ClampedArray(20 * 20 * 4),
+              width: 20,
+              height: 20,
+              origin: { x: 0, y: 0, scaleX: 3, scaleY: 3 },
+            }
+          : null,
+      ),
+    };
+    const f = (await openStackFrames(v as never, { current: 0, tiles }))!;
+    expect(f).toMatchObject({ depth: 3, source: 'tiles', width: 20, height: 20 });
+    expect(f.rect).toEqual({ x: 0, y: 0, width: 60, height: 60 });
+    await expect(f.read(1)).rejects.toThrow('slice 2');
+    expect(tiles.zoomOnRegion).toHaveBeenCalledWith(
+      { x: 0, y: 0, width: 60, height: 60 },
+      { x: 0, y: 0, width: 20, height: 20 },
+      1,
+    );
+  });
 });

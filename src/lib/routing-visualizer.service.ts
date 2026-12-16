@@ -32,6 +32,8 @@ import {
   IIntensitySampling,
   IOsdViewOptions,
   IVolumeResolution,
+  CropBox,
+  ImageCrop,
 } from './contracts/visualizer.contract';
 import { SPATIAL_DATA_PORT, SpatialDataPort } from './contracts/ports/spatial-data.port';
 import type { SpatialDataset } from './contracts/spatial-dataset.contract';
@@ -1645,6 +1647,11 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
    *  segment is the slice the regions belong to, not the volume on screen. */
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     return this.regionBackend().segmentViewCellpose(opts);
+  }
+  /** The region backend's browser slide-crop, like Cellpose's rectangles: the pixels the
+   *  regions are edited on (the slice pane while the volume view is split). */
+  cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
+    return this.regionBackend().cropImageRegion?.(box, z) ?? Promise.resolve(null);
   }
   /** The region backend's, like the Cellpose runs: the pixel size of the image they segment. */
   getMicronsPerPixel(): number | null {

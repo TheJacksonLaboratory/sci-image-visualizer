@@ -67,6 +67,7 @@ export type MicroSamTarget = SliceTarget &
     | 'getImageMeta'
     | 'getSelectedShapeIndices$'
     | 'setClassificationColor'
+    | 'cropImageRegion'
   >;
 
 /** A distinct colour per object / track id (cycled). */

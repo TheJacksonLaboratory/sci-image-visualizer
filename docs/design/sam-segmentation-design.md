@@ -316,9 +316,12 @@ upsampling cannot be reproduced.
 **The tool** (`micro-sam/micro-sam-tool.contribution.ts`, a built-in `kind: 'dialog'` tool; logic in
 `micro-sam.service.ts`). It works on the view on screen, or on drawn rectangles for automatic
 segmentation (Cellpose-SAM's region flow: crop, run, place the results by the crop origin, replace the
-rectangle). It does no cropping of its own: `stack-frames.ts` takes the slice on screen from the screen
-readback (`captureView` + `sampleCaptureRect`) and the other slices from the tile server's crop of the
-same area (`fetchCrop` through `TILE_ACCESS_PORT`); `propagation.ts` runs the
+rectangle). It does no cropping of its own: `stack-frames.ts` cuts the slice on screen with the browser
+slide-crop Cellpose-SAM uses (`cropImageRegion`, served as `IVisualizer.cropImageRegion` by each
+backend with cached pixels and forwarded by the router; the cut-out comes with its `CropOrigin`, as the
+JIT slide-crop reports it), falling back to the screen readback (`captureView` + `sampleCaptureRect`).
+Other slices come from the same slide-crop when the backend holds them (Plotly's frames), else from the
+tile server's crop of the same area (`fetchCrop` through `TILE_ACCESS_PORT`); `propagation.ts` runs the
 z (both directions, memory cleared between) and t (forward) loops; `micro-sam-regions.ts` turns masks,
 label images and class maps into regions and commits several slices at once through the stack-mode
 region session. Runs go through `SamSessionService.withSession`, so the model-residency rule holds.

@@ -34,8 +34,9 @@ export interface StackFrames {
   /** Frame size in pixels. */
   width: number;
   height: number;
-  /** Where the slices come from: the screen (the slice on screen only) or server crops. */
-  source: 'screen' | 'tiles';
+  /** Where the other slices come from: none (`screen`: the slice on screen only), the
+   *  backend's loaded slices (`cache`) or the tile server's crops (`tiles`). */
+  source: 'screen' | 'cache' | 'tiles';
   /** Read slice `z` (a fresh buffer: it may be transferred to a worker). */
   read(z: number): Promise<FramePixels>;
 }
@@ -43,20 +44,25 @@ export interface StackFrames {
 /** What a stack read needs from the visualizer. */
 export type StackSource = Pick<
   IVisualizer,
-  'getDisplayedPixelData' | 'getDisplayedSourceRect' | 'getTrueImageSize' | 'getImageMeta'
+  'getDisplayedPixelData' | 'getDisplayedSourceRect' | 'getTrueImageSize' | 'getImageMeta' | 'cropImageRegion'
 >;
 
 /** Most frame pixels: the model reads 1024² anyway, so a larger area is read coarser. */
 export const MAX_FRAME_PIXELS = 2048 * 2048;
 
 /**
- * Open an area of the view as a stack of frames, with the library's crop engines: the
- * slice on screen is cut from the screen readback (`captureView` + `sampleCaptureRect`,
- * as Cellpose-SAM's whole-view run reads it), and a stack's slices are re-cropped on the
- * server at the same area and size (`fetchCrop`, the tile server's crop). Without tile
- * access a stack has the one slice on screen. `area` (image coordinates) is a drawn
- * region: the frames cover its part inside the view. Null when nothing is on screen
- * or the area misses the view.
+ * Open an area of the view as a stack of frames, with the library's crop engines only:
+ *
+ * - the slice on screen is cut with the browser slide-crop, `IVisualizer.cropImageRegion`
+ *   (the crop Cellpose-SAM's rectangles use), or, for a backend without one, from the
+ *   screen readback (`captureView` + `sampleCaptureRect`);
+ * - a stack's other slices come from the same slide-crop when the backend holds them
+ *   (Plotly's frames), else from the tile server's crop of the same area (`fetchCrop`),
+ *   at the frame size, so every slice lines up. With neither, the stack has the one
+ *   slice on screen.
+ *
+ * `area` (image coordinates) is a drawn region: the frames cover its part inside the
+ * view. Null when nothing is on screen or the area misses the view.
  */
 export async function openStackFrames(
   viz: StackSource,
@@ -66,15 +72,62 @@ export async function openStackFrames(
   if (!capture) return null;
   const area = opts.area ? intersect(opts.area, capture.rect) : capture.rect;
   if (!area) return null;
-  // The screen's own scale, or coarser to stay within MAX_FRAME_PIXELS.
-  const screenFactor = capture.rect.width / capture.width;
-  const factor = Math.max(screenFactor, Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS));
-  // No tile access here: the slice on screen is read as displayed.
-  const screen = await sampleCaptureRect(capture, area, factor);
-  const { rect, width, height } = screen;
+  const box = { x0: area.x, y0: area.y, x1: area.x + area.width, y1: area.y + area.height };
   const depth = Math.max(1, currentSliceCount(viz));
-  const copy = async (): Promise<FramePixels> => ({ data: screen.data.slice(), width, height });
-  if (depth > 1 && opts.tiles) {
+
+  // The slice on screen: the slide-crop, else the screen readback.
+  let first: FramePixels;
+  let rect: ImageRect;
+  const crop = viz.cropImageRegion ? await viz.cropImageRegion(box, opts.current) : null;
+  if (crop) {
+    const o = crop.origin;
+    rect = { x: o.x, y: o.y, width: crop.width * o.scaleX, height: crop.height * o.scaleY };
+    first = capFrame(crop);
+  } else {
+    const screenFactor = capture.rect.width / capture.width;
+    const factor = Math.max(screenFactor, Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS));
+    const sample = await sampleCaptureRect(capture, area, factor);
+    rect = sample.rect;
+    first = { data: sample.data, width: sample.width, height: sample.height };
+  }
+  const { width, height } = first;
+  const fit = (p: FramePixels): FramePixels =>
+    p.width === width && p.height === height
+      ? p
+      : { data: downsampleRgba(p.data, p.width, p.height, width, height), width, height };
+  const copy = async (): Promise<FramePixels> => ({ data: first.data.slice(), width, height });
+  const screenOnly: StackFrames = {
+    depth: 1,
+    current: opts.current,
+    rect,
+    width,
+    height,
+    source: 'screen',
+    read: copy,
+  };
+  if (depth < 2) return screenOnly;
+
+  // Other slices: the slide-crop when the backend holds them, else the tile server.
+  const other = (opts.current + 1) % depth;
+  const cached = crop && viz.cropImageRegion ? await viz.cropImageRegion(box, other) : null;
+  if (cached && viz.cropImageRegion) {
+    const cropAt = viz.cropImageRegion.bind(viz);
+    return {
+      depth,
+      current: opts.current,
+      rect,
+      width,
+      height,
+      source: 'cache',
+      read: async (z) => {
+        if (z === opts.current) return copy();
+        const c = await cropAt(box, z);
+        if (!c) throw new Error(`Slice ${z + 1} is not loaded.`);
+        return fit(c);
+      },
+    };
+  }
+  if (opts.tiles) {
     const tiles = opts.tiles;
     return {
       depth,
@@ -84,16 +137,25 @@ export async function openStackFrames(
       height,
       source: 'tiles',
       read: async (z) => {
-        const crop = await fetchCrop(tiles, rect, width, height, z);
-        if (!crop) throw new Error(`Could not read slice ${z + 1} from the server.`);
-        if (crop.width === width && crop.height === height) return crop;
+        const c = await fetchCrop(tiles, rect, width, height, z);
+        if (!c) throw new Error(`Could not read slice ${z + 1} from the server.`);
         // A server rounds the size: bring it to the frame's, so every slice lines up.
-        return { data: downsampleRgba(crop.data, crop.width, crop.height, width, height), width, height };
+        return fit(c);
       },
     };
   }
   // Only the slice on screen can be read: `current` still names it.
-  return { depth: 1, current: opts.current, rect, width, height, source: 'screen', read: copy };
+  return screenOnly;
+}
+
+/** A cut-out within {@link MAX_FRAME_PIXELS} (area-averaged down when larger). */
+function capFrame(p: FramePixels): FramePixels {
+  const n = p.width * p.height;
+  if (n <= MAX_FRAME_PIXELS) return { data: p.data, width: p.width, height: p.height };
+  const k = Math.sqrt(MAX_FRAME_PIXELS / n);
+  const width = Math.max(1, Math.floor(p.width * k));
+  const height = Math.max(1, Math.floor(p.height * k));
+  return { data: downsampleRgba(p.data, p.width, p.height, width, height), width, height };
 }
 
 function intersect(a: ImageRect, b: ImageRect): ImageRect | null {

@@ -46,7 +46,7 @@ export function infoToken(image) {
  */
 export async function startServer(env = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'tile-server-test-'));
-  for (const name of ['cogs', 'spatial', 'stores', 'st', 'abc', 'h5ad', 'regions']) {
+  for (const name of ['cogs', 'spatial', 'stores', 'st', 'abc', 'h5ad', 'regions', 'stacks', 'crops']) {
     await mkdir(path.join(dir, name), { recursive: true });
   }
   const port = await freePort();
@@ -61,6 +61,8 @@ export async function startServer(env = {}) {
       ABC_DIR: path.join(dir, 'abc'),
       H5AD_DIR: path.join(dir, 'h5ad'),
       REGION_DIR: path.join(dir, 'regions'),
+      STACK_DIR: path.join(dir, 'stacks'),
+      CROP_DIR: path.join(dir, 'crops'),
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
