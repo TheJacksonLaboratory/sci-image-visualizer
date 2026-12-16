@@ -32,4 +32,23 @@ export const MODEL_INFO: Record<string, string> = {
     '<b>patho-sam ViT-B (int8)</b><br>Same model, int8-quantized — ~100&nbsp;MB vs ' +
     '~180&nbsp;MB (smaller download). Runs on WASM (slower encode than the fp16 version); ' +
     'masks are near-identical. Pick it on slow connections.',
+  // ── micro-sam2 (SAM 2.1 Hiera; box + point tools, micro-sam tool) ─────────
+  'microsam2-hvit-t-cells':
+    '<b>micro-sam2 Hiera-T (cells)</b><br>micro-sam 2.0, light-microscopy cells. The smallest ' +
+    'SAM 2.1 Hiera encoder, GPU-accelerated. Also propagates a prompt through a z-stack or a ' +
+    'time series, and segments automatically — the default of the micro-sam tool.',
+  'microsam2-hvit-s-cells':
+    '<b>micro-sam2 Hiera-S (cells)</b><br>micro-sam 2.0, light-microscopy cells. A little ' +
+    'larger and more accurate than Hiera-T; propagation and automatic segmentation too.',
+  'microsam2-hvit-b-cells':
+    '<b>micro-sam2 Hiera-B+ (cells)</b><br>micro-sam 2.0, light-microscopy cells. Base-plus ' +
+    'encoder: slower and a larger download, for crowded or low-contrast cells.',
+  'microsam2-hvit-l-cells':
+    '<b>micro-sam2 Hiera-L (cells)</b><br>micro-sam 2.0, light-microscopy cells. The largest ' +
+    'encoder: the most accurate and by far the largest download. Needs WebGPU to be usable.',
+  'microsam2-hvit-s-em-mito':
+    '<b>micro-sam2 Hiera-S (EM mitochondria)</b><br>micro-sam 2.0, electron microscopy, ' +
+    'finetuned for mitochondria — interactive volume-EM segmentation through the z-stack.',
+  'microsam2-hvit-s-em-nuclei':
+    '<b>micro-sam2 Hiera-S (EM nuclei)</b><br>micro-sam 2.0, electron microscopy, finetuned ' + 'for nuclei.',
 };

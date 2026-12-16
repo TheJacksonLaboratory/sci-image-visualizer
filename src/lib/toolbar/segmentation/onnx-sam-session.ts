@@ -1,8 +1,23 @@
 import { LruCache } from 'napari-js';
 import * as ort from 'onnxruntime-web';
 
-import { ISamSession, SamEmbedding, SamMaskResult, SamModelDef, SamPrompt } from '../../contracts/sam.contract';
-import { fetchModel, runEncoder, runDecoder, type CoreEmbedding } from './sam-onnx-core';
+import {
+  ISamStackSession,
+  SamAutoSegmentParams,
+  SamEmbedding,
+  SamFeatureMap,
+  SamFrameReader,
+  SamInputGeometry,
+  SamIntensityBounds,
+  SamLabelImage,
+  SamMaskResult,
+  SamModelDef,
+  SamPrompt,
+  SamTrackMask,
+} from '../../contracts/sam.contract';
+import { fetchModel, runEncoder, runDecoder, sam1FeatureMap, type CoreEmbedding } from './sam-onnx-core';
+import type { Sam2Engine } from './sam2-engine';
+import { sam2Request } from './sam-model-registry';
 import { getOrtWasmBase } from './ort-runtime-config';
 import { PendingCalls, WorkerReply } from './pending-calls';
 
@@ -14,18 +29,22 @@ import { PendingCalls, WorkerReply } from './pending-calls';
  *    (e.g. micro-sam ViT-T). Fast load + inference with no Web Worker spawn /
  *    second ORT runtime / message round-trips; the brief encode runs on the main
  *    thread (fine for a tiny model).
- *  - **worker** — for WebGPU models (e.g. ViT-B, patho-sam fp16) whose heavy
- *    encode would otherwise freeze the tab. Runs in {@link ./onnx-sam.worker} so
- *    the UI stays responsive (the spinner animates).
+ *  - **worker** — for WebGPU models (e.g. ViT-B, patho-sam fp16, micro-sam2) whose
+ *    heavy encode would otherwise freeze the tab. Runs in {@link ./onnx-sam.worker}
+ *    so the UI stays responsive (the spinner animates).
  *
- * Both modes share their inference math via {@link ./sam-onnx-core}. Lazy-imported
- * by the SAM tools so onnxruntime-web / the worker never load in unit tests or
- * the initial bundle.
+ * SAM1 models use the encoder/decoder pair of {@link ./sam-onnx-core}; SAM2-family
+ * models (`variant: 'sam2'`) the four graphs of {@link ./sam2-engine}, which also
+ * propagate prompts through a stack ({@link ISamStackSession}). Both modes share
+ * their inference code. Lazy-imported by the SAM tools so onnxruntime-web / the
+ * worker never load in unit tests or the initial bundle.
  */
-export class OnnxSamSession implements ISamSession {
+export class OnnxSamSession implements ISamStackSession {
   private mode: 'inproc' | 'worker' | null = null;
   private loaded = false;
   private inputSize = 1024;
+  private propagates = false;
+  private segmentsAutomatically = false;
 
   // ── worker mode ──
   private worker: Worker | null = null;
@@ -34,14 +53,16 @@ export class OnnxSamSession implements ISamSession {
   // ── in-process mode ──
   private encoder: ort.InferenceSession | null = null;
   private decoder: ort.InferenceSession | null = null;
+  private sam2: Sam2Engine | null = null;
   private nextToken = 1;
-  /** The few most recently used embeddings, by token (one per recently viewed image). */
+  /** The few most recently used SAM1 embeddings, by token (one per recently viewed image). */
   private readonly embeddings = new LruCache<CoreEmbedding, number>(3);
 
   async loadModel(model: SamModelDef, onProgress?: (fraction: number) => void): Promise<void> {
     if (!model.encoderUrl || !model.decoderUrl) {
       throw new Error(`SAM model "${model.id}" has no ONNX URLs configured.`);
     }
+    const sam2 = sam2Request(model);
     this.inputSize = model.inputSize;
     const hasGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
     const eps: string[] = model.encoderProviders ?? (hasGpu ? ['webgpu', 'wasm'] : ['wasm']);
@@ -52,12 +73,19 @@ export class OnnxSamSession implements ISamSession {
 
     if (this.mode === 'inproc') {
       ort.env.wasm.wasmPaths = getOrtWasmBase();
-      const encBuf = await fetchModel(model.encoderUrl, onProgress, model.revision);
-      const decBuf = await fetchModel(model.decoderUrl, undefined, model.revision);
-      this.encoder = await ort.InferenceSession.create(encBuf, { executionProviders: eps });
-      this.decoder = await ort.InferenceSession.create(decBuf, { executionProviders: ['wasm'] });
+      if (sam2) {
+        const { Sam2Engine } = await import('./sam2-engine');
+        this.sam2 = await Sam2Engine.load({ ...sam2, encoderProviders: eps }, onProgress);
+        this.propagates = !!this.sam2.params;
+        this.segmentsAutomatically = this.sam2.hasAutoHead;
+      } else {
+        const encBuf = await fetchModel(model.encoderUrl, onProgress, model.revision);
+        const decBuf = await fetchModel(model.decoderUrl, undefined, model.revision);
+        this.encoder = await ort.InferenceSession.create(encBuf, { executionProviders: eps });
+        this.decoder = await ort.InferenceSession.create(decBuf, { executionProviders: ['wasm'] });
+      }
     } else {
-      await this.call(
+      const res = await this.call(
         {
           type: 'load',
           encoderUrl: model.encoderUrl,
@@ -66,10 +94,13 @@ export class OnnxSamSession implements ISamSession {
           wasmPaths: getOrtWasmBase(),
           inputSize: model.inputSize,
           encoderProviders: model.encoderProviders,
+          sam2,
         },
         [],
         onProgress,
       );
+      this.propagates = !!res['canPropagate'];
+      this.segmentsAutomatically = !!res['canAuto'];
     }
     this.loaded = true;
   }
@@ -78,8 +109,27 @@ export class OnnxSamSession implements ISamSession {
     return this.loaded;
   }
 
+  canPropagate(): boolean {
+    return this.loaded && this.propagates;
+  }
+
+  canSegmentAutomatically(): boolean {
+    return this.loaded && this.segmentsAutomatically;
+  }
+
   async embed(image: { data: Uint8ClampedArray; width: number; height: number }): Promise<SamEmbedding> {
     if (this.mode === 'inproc') {
+      if (this.sam2) {
+        const { token, geometry } = await this.sam2.embed(image.data, image.width, image.height);
+        return {
+          data: new Float32Array(0),
+          dims: [],
+          scale: geometry.sx,
+          imageWidth: image.width,
+          imageHeight: image.height,
+          token,
+        };
+      }
       const e = await runEncoder(this.encoder!, image.data, image.width, image.height, this.inputSize);
       const token = this.nextToken++;
       this.embeddings.set(token, e);
@@ -107,17 +157,137 @@ export class OnnxSamSession implements ISamSession {
 
   async decode(embedding: SamEmbedding, prompt: SamPrompt): Promise<SamMaskResult> {
     if (this.mode === 'inproc') {
+      if (this.sam2) return this.sam2.decodePrompt(embedding.token as number, prompt);
       const e = this.embeddings.get(embedding.token as number);
       if (!e) throw new Error('SAM embedding expired; re-encode the image.');
       return runDecoder(this.decoder!, e, prompt);
     }
-    const res = await this.call({ type: 'decode', token: embedding.token, prompt });
+    return toMask(await this.call({ type: 'decode', token: embedding.token, prompt }));
+  }
+
+  async featureMap(embedding: SamEmbedding): Promise<SamFeatureMap> {
+    if (this.mode === 'inproc') {
+      if (this.sam2) {
+        const f = this.sam2.featureMap(embedding.token as number);
+        return { data: f.features.data, dims: f.features.dims, geometry: f.geometry };
+      }
+      const e = this.embeddings.get(embedding.token as number);
+      if (!e) throw new Error('SAM embedding expired; re-encode the image.');
+      return sam1FeatureMap(e, this.inputSize);
+    }
+    const res = await this.call({ type: 'features', token: embedding.token });
     return {
-      mask: new Uint8Array(res['buffer'] as ArrayBuffer),
+      data: new Float32Array(res['buffer'] as ArrayBuffer),
+      dims: res['dims'] as number[],
+      geometry: res['geometry'] as SamInputGeometry,
+    };
+  }
+
+  // ── propagation (SAM2) ───────────────────────────────────────────────────
+
+  async openTrack(numFrames: number, bounds?: SamIntensityBounds | null): Promise<number> {
+    if (this.mode === 'inproc') return this.engine().openTrack(numFrames, bounds);
+    return (await this.call({ type: 'track-open', numFrames, bounds: bounds ?? null }))['track'] as number;
+  }
+
+  async encodeTrackFrame(
+    track: number,
+    frame: number,
+    image: { data: Uint8ClampedArray; width: number; height: number },
+  ): Promise<void> {
+    if (this.mode === 'inproc') {
+      await this.engine().encodeTrackFrame(track, frame, image.data, image.width, image.height);
+      return;
+    }
+    const buffer = image.data.buffer;
+    await this.call({ type: 'track-encode', track, frame, width: image.width, height: image.height, buffer }, [
+      buffer,
+    ]);
+  }
+
+  async promptTrack(track: number, objectId: number, frame: number, prompt: SamPrompt): Promise<SamTrackMask> {
+    if (this.mode === 'inproc') return this.engine().promptTrack(track, objectId, frame, prompt);
+    return toMask(await this.call({ type: 'track-prompt', track, objectId, frame, prompt }));
+  }
+
+  async stepTrack(track: number, objectId: number, frame: number, reverse: boolean): Promise<SamTrackMask> {
+    if (this.mode === 'inproc') return this.engine().stepTrack(track, objectId, frame, reverse);
+    return toMask(await this.call({ type: 'track-step', track, objectId, frame, reverse }));
+  }
+
+  async clearTracked(track: number): Promise<void> {
+    if (this.mode === 'inproc') return this.engine().clearTracked(track);
+    await this.call({ type: 'track-clear', track });
+  }
+
+  async closeTrack(track: number): Promise<void> {
+    if (this.mode === 'inproc') return this.sam2?.closeTrack(track);
+    if (this.worker) await this.call({ type: 'track-close', track });
+  }
+
+  // ── automatic segmentation (SAM2 UniSAM2 head) ───────────────────────────
+
+  async autoSegment(embedding: SamEmbedding, params: SamAutoSegmentParams): Promise<SamLabelImage> {
+    if (this.mode === 'inproc') {
+      const r = await this.engine().autoSegment2d(embedding.token as number, params);
+      return { ...r, depth: 1 };
+    }
+    const res = await this.call({ type: 'auto-2d', token: embedding.token, params });
+    return {
+      labels: new Uint32Array(res['buffer'] as ArrayBuffer),
       width: res['width'] as number,
       height: res['height'] as number,
-      iou: res['iou'] as number,
+      depth: 1,
     };
+  }
+
+  async autoSegmentVolume(
+    depth: number,
+    read: SamFrameReader,
+    params: SamAutoSegmentParams,
+    opts: {
+      bounds?: SamIntensityBounds | null;
+      signal?: AbortSignal;
+      onProgress?: (fraction: number) => void;
+    } = {},
+  ): Promise<SamLabelImage> {
+    const first = await read(0);
+    const { width, height } = first;
+    const inproc = this.mode === 'inproc';
+    const volume = inproc
+      ? this.engine().autoVolumeBegin(depth, width, height, opts.bounds ?? null)
+      : ((await this.call({ type: 'auto-volume-begin', depth, width, height, bounds: opts.bounds ?? null }))[
+          'volume'
+        ] as number);
+    try {
+      for (let z = 0; z < depth; z++) {
+        if (opts.signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+        const img = z === 0 ? first : await read(z);
+        if (inproc) await this.engine().autoVolumeAdd(volume, img.data, img.width, img.height);
+        else {
+          const buffer = img.data.buffer;
+          await this.call({ type: 'auto-volume-add', volume, width: img.width, height: img.height, buffer }, [
+            buffer,
+          ]);
+        }
+        opts.onProgress?.((z + 1) / depth);
+      }
+      const labels = inproc
+        ? this.engine().autoVolumeFinish(volume, params)
+        : new Uint32Array(
+            (await this.call({ type: 'auto-volume-finish', volume, params }))['buffer'] as ArrayBuffer,
+          );
+      return { labels, width, height, depth };
+    } catch (err) {
+      if (inproc) this.sam2?.autoVolumeCancel(volume);
+      else if (this.worker) await this.call({ type: 'auto-volume-cancel', volume }).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  private engine(): Sam2Engine {
+    if (!this.sam2) throw new Error('This model cannot propagate through a stack.');
+    return this.sam2;
   }
 
   /** Release the worker / ORT sessions. Calls still in flight reject (RT-8), so
@@ -126,9 +296,13 @@ export class OnnxSamSession implements ISamSession {
     this.dropWorker(new Error('SAM session disposed'));
     this.encoder?.release?.();
     this.decoder?.release?.();
+    this.sam2?.release();
     this.encoder = this.decoder = null;
+    this.sam2 = null;
     this.embeddings.clear();
     this.loaded = false;
+    this.propagates = false;
+    this.segmentsAutomatically = false;
     this.mode = null;
   }
 
@@ -165,4 +339,15 @@ export class OnnxSamSession implements ISamSession {
     worker.postMessage({ ...msg, id }, transfer);
     return promise;
   }
+}
+
+/** A worker mask reply → a mask result. */
+function toMask(res: WorkerReply): SamTrackMask {
+  return {
+    mask: new Uint8Array(res['buffer'] as ArrayBuffer),
+    width: res['width'] as number,
+    height: res['height'] as number,
+    iou: res['iou'] as number,
+    present: res['present'] !== false,
+  };
 }
