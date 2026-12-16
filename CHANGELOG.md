@@ -33,6 +33,10 @@ file was added.
     tile server's crop for slices the viewer does not hold. A host can hide the tool with
     `toolbarTools.microSam = false`. The models load through the shared SAM session, so the
     one-model-per-tab rule holds.
+- **µSAM2 vision encoders load in onnxruntime-web**: the SAM2 engine creates the encoder session with
+  graph optimizations disabled. onnxruntime-web 1.26 refuses every SAM 2.1 / µSAM2 vision encoder
+  otherwise (`[ShapeInferenceError] Can't merge shape info`); with them off it matches Python
+  (browser-onnx-tools #5). The other graphs keep the defaults.
 - **`IVisualizer.cropImageRegion(box, z?)`**: the browser slide-crop (`cropImageRegion`, what Cellpose-SAM's
   rectangles are cut with) as an API. It returns the cut-out of a box (data coordinates) from the pixels
   the region tools work on, with its `CropOrigin` `{ x, y, scaleX, scaleY }` (the JIT slide-crop's), or

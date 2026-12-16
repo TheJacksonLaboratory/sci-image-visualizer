@@ -166,7 +166,13 @@ export class Sam2Engine implements Sam2Graphs {
     onProgress?.(0.9);
     const wasm = { executionProviders: ['wasm'] };
     const s: Sessions = {
-      encoder: await ort.InferenceSession.create(encBuf, { executionProviders: req.encoderProviders }),
+      // onnxruntime-web 1.26 refuses every SAM 2.1 / µSAM2 vision encoder (any precision) with graph
+      // optimizations on: "[ShapeInferenceError] Can't merge shape info … Inferred=4 Declared=5".
+      // With them off it loads and matches Python (browser-onnx-tools #5); the other graphs are fine.
+      encoder: await ort.InferenceSession.create(encBuf, {
+        executionProviders: req.encoderProviders,
+        graphOptimizationLevel: 'disabled',
+      }),
       decoder: await ort.InferenceSession.create(decBuf, wasm),
       decoderSingle: singleBuf ? await ort.InferenceSession.create(singleBuf, wasm) : null,
       memAttention: await ort.InferenceSession.create(attBuf, wasm),
