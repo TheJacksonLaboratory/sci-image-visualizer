@@ -68,8 +68,10 @@ it stays open while you change slices. Choose a model at the top: its features a
 learn from, so a classifier belongs to the model it was trained with.
 
 **Segment every object automatically.** Zoom to the objects, then click **Segment slice**, or **Segment
-stack (3-D)** for every slice of a stack (one object keeps its number from slice to slice). Running again
-replaces the earlier automatic outlines in the view. Open **Parameters** to change the thresholds; **Model
+stack (3-D)** for every slice of a stack (one object keeps its number from slice to slice). To segment
+only some areas, draw rectangles (++r++) around them first: as with Cellpose-SAM, each rectangle is
+segmented and replaced by its objects (a rectangle with none stays). Running again replaces the earlier
+automatic outlines in the same area. Open **Parameters** to change the thresholds; **Model
 defaults** puts back the model's own values.
 
 **Follow objects through a stack.** On one slice, draw a rectangle (++r++) around each object, then click

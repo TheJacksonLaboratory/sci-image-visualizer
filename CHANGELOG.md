@@ -16,9 +16,9 @@ file was added.
   picker, so **Segment** and **SAM point prompts** work with them as with the micro-sam v1 models. The
   v1 models stay, and micro-sam ViT-T stays the default of the SAM tools.
 - **The micro-sam tool** (<i class="pi pi-sparkles"></i>, Image view): a dialog with
-  - **automatic segmentation** of the view, on the slice on screen or through the whole stack in 3-D
-    (micro-sam2's UniSAM2 head, with micro-sam's post-processing ported to JavaScript and each model's
-    default parameters);
+  - **automatic segmentation** of the view, or inside drawn rectangles as with Cellpose-SAM, on the slice
+    on screen or through the whole stack in 3-D (micro-sam2's UniSAM2 head, with micro-sam's
+    post-processing ported to JavaScript and each model's default parameters);
   - **interactive 3-D**: the objects boxed on one slice are segmented on every slice, propagating both
     ways along z with SAM2's memory, with progress and **Cancel**;
   - **interactive tracking**: the boxed objects are followed forward through the frames, each box one
@@ -29,7 +29,8 @@ file was added.
     correct and retrain, then apply to every slice;
   - **import and export of classifiers** as `*.forest.json`, the format the JIT micro-sam worker reads and
     writes, so a classifier trained in the browser runs on the server and the other way round.
-    A host can hide the tool with `toolbarTools.microSam = false`. The models load through the shared SAM
+    The pixels come from the library's crop engines (the screen readback, and the tile server's crop for
+    the other slices of a stack). A host can hide the tool with `toolbarTools.microSam = false`. The models load through the shared SAM
     session, so the one-model-per-tab rule holds.
 
 ## [0.23.0] — 2026-12-04

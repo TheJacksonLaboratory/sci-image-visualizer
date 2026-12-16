@@ -1,7 +1,6 @@
 import { Inject, Injectable, Optional } from '@angular/core';
 import { BehaviorSubject, Subject } from 'rxjs';
 
-import type { IImageInfo } from '../../contracts/image.contract';
 import { TILE_ACCESS_PORT, type TileAccessPort } from '../../contracts/ports/tile-access.port';
 import {
   canSegmentAutomatically,
@@ -16,6 +15,7 @@ import {
 import type { IVisualizer } from '../../contracts/visualizer.contract';
 import { Rectangle, Region } from '../../models/region';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
+import type { ImageRect } from '../segmentation/view-at-scale';
 import { DEFAULT_SAM2_MODEL_ID, getSamModel, sam2Models } from '../segmentation/sam-model-registry';
 import { SamSessionService } from '../segmentation/sam-session.service';
 import {
@@ -184,13 +184,18 @@ export class MicroSamService {
   // ── automatic segmentation ────────────────────────────────────────────────
 
   /**
-   * Segment every object in the view automatically, on the slice on screen (`2d`) or
-   * through the stack (`3d`: one object keeps its id from slice to slice). Replaces the
-   * earlier automatic results inside the view. Resolves with the regions added.
+   * Segment every object automatically, on the slice on screen (`2d`) or through the
+   * stack (`3d`: one object keeps its id from slice to slice).
+   *
+   * Like Cellpose-SAM: with rectangles drawn on the slice on screen, each rectangle's
+   * area is cropped (with the library's crop engines, see {@link openStackFrames}),
+   * segmented, and its objects placed back by the crop's origin; a rectangle that
+   * produced objects is replaced by them. With none, the whole view is segmented.
+   * Earlier automatic results inside a segmented area are replaced. Resolves with the
+   * regions added.
    */
   segmentAutomatically(
     viz: MicroSamTarget,
-    ctx: { imageInfo?: IImageInfo | null },
     dims: '2d' | '3d',
     params: SamAutoSegmentParams,
   ): Promise<number | undefined> {
@@ -198,55 +203,67 @@ export class MicroSamService {
       if (!canSegmentAutomatically(session)) {
         throw new Error(`${this.getModel().label} has no automatic-segmentation head.`);
       }
-      const frames = this.frames(viz, ctx.imageInfo);
-      const fm: FrameMap = frames;
+      const boxes = promptBoxes(viz);
+      const areas: (Region | null)[] = boxes.length ? boxes : [null];
       const added = new Map<number, Region[]>();
-      const runId = Date.now();
-      const style = (z: number) => (label: number) => ({
-        label: `Object ${label}`,
-        color: OBJECT_COLORS[(label - 1) % OBJECT_COLORS.length],
-        source: MICRO_SAM_SOURCE,
-        properties: { microSamRun: 'auto', objectId: label, runId, ...(dims === '3d' ? { z } : {}) },
-      });
-      if (dims === '2d' || frames.depth === 1) {
-        const frame = await frames.read(frames.current);
-        const embedding = await session.embed(frame);
+      const segmented: { frames: StackFrames; box: Region | null }[] = [];
+      let nextId = nextObjectId(viz);
+      for (const [i, box] of areas.entries()) {
         signal.throwIfAborted();
-        const out = await session.autoSegment(embedding, params);
-        added.set(
-          frames.current,
-          labelRegions(
-            out.labels,
-            { ...fm, width: out.width, height: out.height },
-            style(frames.current),
-            params.minSize,
-          ),
-        );
-      } else {
-        this.status.status$.next('Reading the stack…');
-        const bounds = await stackBounds(frames, 8, signal);
-        this.status.status$.next(`Segmenting ${frames.depth} slices…`);
-        const out = await session.autoSegmentVolume(frames.depth, frames.read, params, {
-          bounds,
-          signal,
-          onProgress: (f) => this.runProgress$.next(f),
+        const prefix = areas.length > 1 ? `Region ${i + 1}/${areas.length}: ` : '';
+        const area = box ? (box.bounds as Rectangle) : null;
+        const frames = await this.frames(viz, area);
+        const firstId = nextId;
+        const style = (z: number) => (label: number) => ({
+          label: `Object ${firstId + label - 1}`,
+          color: OBJECT_COLORS[(firstId + label - 2) % OBJECT_COLORS.length],
+          source: MICRO_SAM_SOURCE,
+          properties: { microSamRun: 'auto', objectId: firstId + label - 1, ...(dims === '3d' ? { z } : {}) },
         });
-        const plane = out.width * out.height;
-        for (let z = 0; z < out.depth; z++) {
-          const labels = out.labels.subarray(z * plane, (z + 1) * plane);
-          added.set(
-            z,
-            labelRegions(labels, { ...fm, width: out.width, height: out.height }, style(z), params.minSize),
-          );
+        let maxLabel = 0;
+        const put = (z: number, labels: Uint32Array, width: number, height: number) => {
+          for (const l of labels) if (l > maxLabel) maxLabel = l;
+          const regions = labelRegions(labels, { rect: frames.rect, width, height }, style(z), params.minSize);
+          if (regions.length) added.set(z, (added.get(z) ?? []).concat(regions));
+          return regions.length;
+        };
+        let n = 0;
+        if (dims === '2d' || frames.depth === 1) {
+          this.status.status$.next(`${prefix}Segmenting…`);
+          const embedding = await session.embed(await frames.read(frames.current));
+          signal.throwIfAborted();
+          const out = await session.autoSegment(embedding, params);
+          n = put(frames.current, out.labels, out.width, out.height);
+        } else {
+          this.status.status$.next(`${prefix}Reading the stack…`);
+          const bounds = await stackBounds(frames, 8, signal);
+          this.status.status$.next(`${prefix}Segmenting ${frames.depth} slices…`);
+          const out = await session.autoSegmentVolume(frames.depth, frames.read, params, {
+            bounds,
+            signal,
+            onProgress: (f) => this.runProgress$.next((i + f) / areas.length),
+          });
+          const plane = out.width * out.height;
+          for (let z = 0; z < out.depth; z++) {
+            n += put(z, out.labels.subarray(z * plane, (z + 1) * plane), out.width, out.height);
+          }
         }
+        nextId += maxLabel;
+        // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
+        if (!box || n > 0) segmented.push({ frames, box });
       }
-      const inside = (r: Region) => insideRect(r, frames);
+      const current = displaySlice(viz);
+      const consumed = new Set(segmented.map((s) => s.box).filter((b): b is Region => !!b));
       commitSlices(
         viz,
-        frames.current,
+        current,
         added,
         (r, z) =>
-          added.has(z) && r.source === MICRO_SAM_SOURCE && r.properties?.['microSamRun'] === 'auto' && inside(r),
+          (z === current && consumed.has(r)) ||
+          (added.has(z) &&
+            r.source === MICRO_SAM_SOURCE &&
+            r.properties?.['microSamRun'] === 'auto' &&
+            segmented.some((s) => insideRect(r, s.frames))),
       );
       return countRegions(added);
     });
@@ -261,18 +278,14 @@ export class MicroSamService {
    * the slice on screen) are replaced by the objects' outlines. Resolves with the
    * regions added.
    */
-  propagate(
-    viz: MicroSamTarget,
-    ctx: { imageInfo?: IImageInfo | null },
-    mode: 'z' | 't',
-  ): Promise<number | undefined> {
+  propagate(viz: MicroSamTarget, mode: 'z' | 't'): Promise<number | undefined> {
     return this.run(mode === 'z' ? 'Propagating…' : 'Tracking…', async (session, signal) => {
       if (!isStackSession(session)) {
         throw new Error(`${this.getModel().label} cannot propagate (its memory graphs are missing).`);
       }
-      const frames = this.frames(viz, ctx.imageInfo);
+      const frames = await this.frames(viz);
       if (frames.depth < 2) throw new Error('Propagation needs a stack: this image has one plane.');
-      const boxes = viz.getRegions().filter((r) => r.bounds instanceof Rectangle && !r.isProfile?.());
+      const boxes = promptBoxes(viz);
       if (!boxes.length) throw new Error('Draw a rectangle around each object to follow, on this slice.');
       const firstId = nextObjectId(viz);
       const prompts = boxes.map((r, k) => ({
@@ -370,9 +383,9 @@ export class MicroSamService {
    * with those gathered on other views before, then classify the view. Resolves with
    * the class regions added.
    */
-  trainPixels(viz: MicroSamTarget, ctx: { imageInfo?: IImageInfo | null }): Promise<number | undefined> {
+  trainPixels(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run('Training the pixel classifier…', async (session, signal) => {
-      const view = await this.viewEmbedding(viz, ctx.imageInfo, session);
+      const view = await this.viewEmbedding(viz, session);
       const classes = this.classes.pixel;
       const scribbles = sliceRegions(viz, view.current, view.current)
         .filter((r) => isScribble(r, classes))
@@ -387,10 +400,10 @@ export class MicroSamService {
   }
 
   /** Classify the view with the current pixel classifier (trained or imported). */
-  predictPixels(viz: MicroSamTarget, ctx: { imageInfo?: IImageInfo | null }): Promise<number | undefined> {
+  predictPixels(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run('Classifying pixels…', async (session) => {
       const forest = this.requireForest('pixel');
-      const view = await this.viewEmbedding(viz, ctx.imageInfo, session);
+      const view = await this.viewEmbedding(viz, session);
       const { features, gh, gw } = pixelFeatures(view.image);
       return this.writePixelClasses(viz, view.current, view.frame, features, gh, gw, forest);
     });
@@ -457,9 +470,9 @@ export class MicroSamService {
    * on other views before), then classify the view's other objects. Resolves with the
    * number of objects classified.
    */
-  trainObjects(viz: MicroSamTarget, ctx: { imageInfo?: IImageInfo | null }): Promise<number | undefined> {
+  trainObjects(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run('Training the object classifier…', async (session, signal) => {
-      const view = await this.viewEmbedding(viz, ctx.imageInfo, session);
+      const view = await this.viewEmbedding(viz, session);
       const classes = this.classes.object;
       const objects = sliceRegions(viz, view.current, view.current).filter(
         (r) => isObject(r, this.classes.pixel) && insideRect(r, view.frame),
@@ -495,11 +508,11 @@ export class MicroSamService {
    * object classifier; labelled objects keep their label. Resolves with the number
    * of objects classified.
    */
-  applyObjectsToAll(viz: MicroSamTarget, ctx: { imageInfo?: IImageInfo | null }): Promise<number | undefined> {
+  applyObjectsToAll(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run('Classifying objects on every slice…', async (session, signal) => {
       const forest = this.requireForest('object');
       const featureMap = requireFeatureMap(session);
-      const frames = this.frames(viz, ctx.imageInfo);
+      const frames = await this.frames(viz);
       // Every slice's regions, classified in place and written back together.
       const stack = viz.isStackMode();
       const slices = new Map<number, Region[]>();
@@ -644,20 +657,20 @@ export class MicroSamService {
     });
   }
 
-  private frames(viz: MicroSamTarget, imageInfo?: IImageInfo | null): StackFrames {
-    const frames = openStackFrames(viz, { current: displaySlice(viz), imageInfo, tiles: this.tiles });
-    if (!frames) throw new Error('Nothing on screen to work on.');
+  /** The view (or the drawn `area` of it) as a stack of frames, from the library's crop engines. */
+  private async frames(viz: MicroSamTarget, area?: ImageRect | null): Promise<StackFrames> {
+    const frames = await openStackFrames(viz, { current: displaySlice(viz), tiles: this.tiles, area });
+    if (!frames) throw new Error(area ? 'The rectangle is outside the view.' : 'Nothing on screen to work on.');
     return frames;
   }
 
   /** The slice on screen encoded, with its feature map (reused while the view is unchanged). */
   private async viewEmbedding(
     viz: MicroSamTarget,
-    imageInfo: IImageInfo | null | undefined,
     session: ISamSession,
   ): Promise<{ key: string; current: number; frame: FrameMap; image: EmbeddingImage }> {
     const featureMap = requireFeatureMap(session);
-    const frames = this.frames(viz, imageInfo);
+    const frames = await this.frames(viz);
     const pixels = await frames.read(frames.current);
     const r = frames.rect;
     const key = [
@@ -787,6 +800,11 @@ export function boxPrompt(b: Rectangle, f: FrameMap): SamPrompt {
       y1: clampY((b.y + b.height - f.rect.y) * ky),
     },
   };
+}
+
+/** The rectangles on the slice on screen: prompts (propagation) or areas (automatic segmentation). */
+function promptBoxes(viz: SliceTarget): Region[] {
+  return viz.getRegions().filter((r) => r.bounds instanceof Rectangle && !r.isProfile?.());
 }
 
 /** The next free object / track id among the regions (they number from 1). */

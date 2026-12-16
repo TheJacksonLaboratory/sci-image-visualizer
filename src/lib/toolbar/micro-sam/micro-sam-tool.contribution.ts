@@ -1,7 +1,6 @@
 import { Injectable } from '@angular/core';
 import type { Subscription } from 'rxjs';
 
-import type { IImageInfo } from '../../contracts/image.contract';
 import type { SamAutoSegmentParams } from '../../contracts/sam.contract';
 import type {
   ToolDialogContext,
@@ -74,7 +73,6 @@ export class MicroSamToolContribution implements ToolbarDialogToolContribution {
 /** The dialog body. */
 class MicroSamDialog {
   private readonly subs: Subscription[] = [];
-  private imageInfo: IImageInfo | null = null;
   private buttons: HTMLButtonElement[] = [];
   private readonly params: Record<'2d' | '3d', SamAutoSegmentParams>;
   private message!: HTMLElement;
@@ -103,7 +101,6 @@ class MicroSamDialog {
       this.statusSection(),
     );
     this.subs.push(
-      ctx.imageInfo$.subscribe((i) => (this.imageInfo = i)),
       service.status.busy$.subscribe((busy) => this.setBusy(busy)),
       service.status.status$.subscribe((s) => (this.statusLine.textContent = s)),
       service.runProgress$.subscribe(() => this.showProgress()),
@@ -120,10 +117,6 @@ class MicroSamDialog {
 
   private get viz(): MicroSamTarget {
     return this.ctx.visualizer;
-  }
-
-  private get runCtx() {
-    return { imageInfo: this.imageInfo };
   }
 
   // ── sections ──────────────────────────────────────────────────────────────
@@ -156,18 +149,21 @@ class MicroSamDialog {
   }
 
   private autoSection(): HTMLElement {
-    const run2d = this.button('Segment slice', 'Segment every object in the view, on this slice', () =>
-      this.act(
-        () => this.service.segmentAutomatically(this.viz, this.runCtx, '2d', this.readParams('2d')),
-        (n) => `${n} objects segmented.`,
-      ),
+    const run2d = this.button(
+      'Segment slice',
+      'Segment every object in the view (or in the drawn rectangles), on this slice',
+      () =>
+        this.act(
+          () => this.service.segmentAutomatically(this.viz, '2d', this.readParams('2d')),
+          (n) => `${n} objects segmented.`,
+        ),
     );
     const run3d = this.button(
       'Segment stack (3-D)',
-      'Segment every object in the view through the whole stack',
+      'Segment every object in the view (or in the drawn rectangles) through the whole stack',
       () =>
         this.act(
-          () => this.service.segmentAutomatically(this.viz, this.runCtx, '3d', this.readParams('3d')),
+          () => this.service.segmentAutomatically(this.viz, '3d', this.readParams('3d')),
           (n) => `${n} outlines segmented through the stack.`,
         ),
     );
@@ -225,7 +221,7 @@ class MicroSamDialog {
   private propagateSection(): HTMLElement {
     const z = this.button('Propagate through z', 'Segment the boxed objects on every slice of the volume', () =>
       this.act(
-        () => this.service.propagate(this.viz, this.runCtx, 'z'),
+        () => this.service.propagate(this.viz, 'z'),
         (n) => `${n} outlines on the slices.`,
       ),
     );
@@ -234,7 +230,7 @@ class MicroSamDialog {
       'Track the boxed objects forward through the frames, one track per box',
       () =>
         this.act(
-          () => this.service.propagate(this.viz, this.runCtx, 't'),
+          () => this.service.propagate(this.viz, 't'),
           (n) => `${n} outlines along the tracks.`,
         ),
     );
@@ -262,13 +258,13 @@ class MicroSamDialog {
     if (task === 'pixel') {
       const train = this.button('Train & classify', 'Train on the scribbles, then classify the view', () =>
         this.act(
-          () => this.service.trainPixels(this.viz, this.runCtx),
+          () => this.service.trainPixels(this.viz),
           (n) => `${n} class regions.`,
         ),
       );
       const predict = this.button('Classify view', 'Classify the view with the current classifier', () =>
         this.act(
-          () => this.service.predictPixels(this.viz, this.runCtx),
+          () => this.service.predictPixels(this.viz),
           (n) => `${n} class regions.`,
         ),
       );
@@ -281,13 +277,13 @@ class MicroSamDialog {
       'Train on the labelled objects, then classify the others in the view',
       () =>
         this.act(
-          () => this.service.trainObjects(this.viz, this.runCtx),
+          () => this.service.trainObjects(this.viz),
           (n) => `${n} objects classified.`,
         ),
     );
     const all = this.button('Apply to all slices', 'Classify the objects of every slice', () =>
       this.act(
-        () => this.service.applyObjectsToAll(this.viz, this.runCtx),
+        () => this.service.applyObjectsToAll(this.viz),
         (n) => `${n} objects classified.`,
       ),
     );

@@ -1,8 +1,9 @@
 import { of } from 'rxjs';
 
 import type { TileAccessPort } from '../../contracts/ports/tile-access.port';
-import { boxResize, openStackFrames, stackBounds } from './stack-frames';
+import { openStackFrames, stackBounds } from './stack-frames';
 
+/** A w×h readback over an image twice its size (2 image px per screen px). */
 function viz(depth: number, w = 4, h = 4) {
   const data = new Uint8ClampedArray(w * h * 4);
   for (let i = 0; i < w * h; i++) data.set([i * 10, i * 10, i * 10, 255], i * 4);
@@ -15,8 +16,8 @@ function viz(depth: number, w = 4, h = 4) {
 }
 
 describe('stack frames', () => {
-  it('a plain image is one frame: the screen pixels over the image area', async () => {
-    const f = openStackFrames(viz(1), { current: 0 })!;
+  it('a plain image is one frame: the screen readback over the image area', async () => {
+    const f = (await openStackFrames(viz(1), { current: 0 }))!;
     expect(f).toMatchObject({ depth: 1, current: 0, width: 4, height: 4, source: 'screen' });
     expect(f.rect).toEqual({ x: 0, y: 0, width: 8, height: 8 });
     const a = await f.read(0);
@@ -25,22 +26,36 @@ describe('stack frames', () => {
     expect(a.data[4]).toBe(10);
   });
 
-  it('a stack without tiles or URLs falls back to the slice on screen', () => {
-    expect(openStackFrames(viz(5), { current: 2 })).toMatchObject({ depth: 1, current: 0, source: 'screen' });
+  it('a drawn area is cut from the readback by the crop engine, at the crop origin', async () => {
+    const f = (await openStackFrames(viz(1), { current: 0, area: { x: 2, y: 4, width: 4, height: 2 } }))!;
+    expect(f.rect).toEqual({ x: 2, y: 4, width: 4, height: 2 });
+    expect([f.width, f.height]).toEqual([2, 1]);
+    // Screen pixel (1, 2) = index 9 → value 90.
+    expect((await f.read(0)).data[0]).toBe(90);
   });
 
-  it('a stack with tile access reads every slice from the server', async () => {
+  it('an area outside the view gives no frames', async () => {
+    expect(await openStackFrames(viz(1), { current: 0, area: { x: 20, y: 20, width: 4, height: 4 } })).toBeNull();
+  });
+
+  it('a stack without tile access has only the slice on screen, still named current', async () => {
+    expect(await openStackFrames(viz(5), { current: 2 })).toMatchObject({
+      depth: 1,
+      current: 2,
+      source: 'screen',
+    });
+  });
+
+  it('a stack with tile access re-crops every slice on the server at the same area and size', async () => {
     const tiles = { zoomOnRegion: jest.fn(() => of(new ArrayBuffer(0))) } as unknown as TileAccessPort;
-    const f = openStackFrames(viz(5, 32, 32), { current: 2, tiles })!;
-    expect(f).toMatchObject({ depth: 5, current: 2, source: 'tiles' });
+    const f = (await openStackFrames(viz(5, 32, 32), { current: 2, tiles }))!;
+    expect(f).toMatchObject({ depth: 5, current: 2, source: 'tiles', width: 32, height: 32 });
     await expect(f.read(3)).rejects.toThrow('slice 4');
-    expect(tiles.zoomOnRegion).toHaveBeenCalledWith(expect.anything(), expect.anything(), 3);
-  });
-
-  it('boxResize averages when shrinking and repeats when enlarging', () => {
-    const src = new Uint8ClampedArray([0, 0, 0, 255, 100, 100, 100, 255, 50, 50, 50, 255, 150, 150, 150, 255]);
-    expect(Array.from(boxResize(src, 2, 2, 1, 1))).toEqual([75, 75, 75, 255]);
-    expect(Array.from(boxResize(src, 2, 2, 4, 4).subarray(0, 8))).toEqual([0, 0, 0, 255, 0, 0, 0, 255]);
+    expect(tiles.zoomOnRegion).toHaveBeenCalledWith(
+      { x: 0, y: 0, width: 64, height: 64 },
+      { x: 0, y: 0, width: 32, height: 32 },
+      3,
+    );
   });
 
   it('stackBounds samples at most maxSlices slices, evenly, including both ends', async () => {

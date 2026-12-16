@@ -16,8 +16,12 @@ import type { StackFrames } from './stack-frames';
 
 // The frames come from a fake stack: jsdom cannot decode server crops.
 let frames: StackFrames | null = null;
+const openStackFrames = jest.fn(
+  async (_viz: unknown, opts: { area?: { x: number; y: number; width: number; height: number } | null }) =>
+    frames && opts.area ? { ...frames, rect: { ...opts.area } } : frames,
+);
 jest.mock('./stack-frames', () => ({
-  openStackFrames: () => frames,
+  openStackFrames: (viz: unknown, opts: never) => openStackFrames(viz, opts),
   stackBounds: async () => ({ lower: [0, 0, 0], upper: [255, 255, 255] }),
 }));
 
@@ -181,7 +185,7 @@ describe('MicroSamService', () => {
     expect(service.getModelId()).toBe(DEFAULT_SAM2_MODEL_ID);
     frames = stack(1);
     const { viz } = fakeViz();
-    await service.segmentAutomatically(viz, {}, '2d', params);
+    await service.segmentAutomatically(viz, '2d', params);
     expect(sam.getModel().id).toBe(DEFAULT_SAM2_MODEL_ID);
     expect(service.autoDefaults('2d').foregroundThreshold).toBeGreaterThan(0);
   });
@@ -191,20 +195,63 @@ describe('MicroSamService', () => {
     frames = stack(1);
     const keep = square(1, 1, 3, 3);
     const { viz, live } = fakeViz([keep]);
-    expect(await service.segmentAutomatically(viz, {}, '2d', params)).toBe(2);
+    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(2);
     expect(live()).toHaveLength(3);
-    expect(await service.segmentAutomatically(viz, {}, '2d', params)).toBe(2);
+    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(2);
     const auto = live().filter((r) => r.source === MICRO_SAM_SOURCE);
     expect(auto).toHaveLength(2);
-    expect(auto.map((r) => r.properties?.['objectId']).sort()).toEqual([1, 2]);
+    // Object ids stay unique in the image: the second run numbers on from the first.
+    expect(auto.map((r) => r.properties?.['objectId']).sort()).toEqual([3, 4]);
     expect(live()).toContain(keep);
+  });
+
+  it('automatic 2-D in drawn rectangles: each cropped, objects placed by the crop origin, rectangles consumed', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const box = rect(100, 200, 32, 32);
+    const { viz, live } = fakeViz([box]);
+    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(2);
+    expect(openStackFrames).toHaveBeenLastCalledWith(viz, expect.objectContaining({ area: box.bounds }));
+    expect(live()).not.toContain(box);
+    const auto = live().filter((r) => r.source === MICRO_SAM_SOURCE);
+    expect(auto).toHaveLength(2);
+    // The label image's objects (x 2–12 and 20–30, y 8–20 of the 32² crop) land inside the rectangle.
+    const xs = auto.flatMap((r) => (r.bounds as Polygon).xpoints);
+    const ys = auto.flatMap((r) => (r.bounds as Polygon).ypoints);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(100);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(132);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(206);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(222);
+    // Two rectangles: object ids continue from one to the next.
+    const { viz: viz2, live: live2 } = fakeViz([rect(0, 0, 32, 32), rect(40, 0, 32, 32)]);
+    expect(await service.segmentAutomatically(viz2, '2d', params)).toBe(4);
+    expect(
+      live2()
+        .map((r) => r.properties?.['objectId'])
+        .sort(),
+    ).toEqual([1, 2, 3, 4]);
+  });
+
+  it('a rectangle in which nothing is found stays', async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    (session.autoSegment as jest.Mock).mockResolvedValueOnce({
+      labels: new Uint32Array(S * S),
+      width: S,
+      height: S,
+      depth: 1,
+    });
+    const box = rect(0, 0, 32, 32);
+    const { viz, live } = fakeViz([box]);
+    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(0);
+    expect(live()).toContain(box);
   });
 
   it('automatic 3-D: each slice gets the instances, with the object id kept across slices', async () => {
     const { service, session } = setup();
     frames = stack(3, 1);
     const { viz, slices } = fakeViz();
-    expect(await service.segmentAutomatically(viz, {}, '3d', params)).toBe(6);
+    expect(await service.segmentAutomatically(viz, '3d', params)).toBe(6);
     expect(session.autoSegmentVolume).toHaveBeenCalledWith(3, expect.any(Function), params, expect.anything());
     const s = slices()!;
     expect([...s.keys()].sort()).toEqual([0, 1, 2]);
@@ -222,7 +269,7 @@ describe('MicroSamService', () => {
     frames = stack(3, 1);
     const box = rect(4, 4, 8, 8);
     const { viz, slices } = fakeViz([box]);
-    expect(await service.propagate(viz, {}, 'z')).toBe(3);
+    expect(await service.propagate(viz, 'z')).toBe(3);
     const s = slices()!;
     for (const z of [0, 1, 2]) {
       expect(s.get(z)).toHaveLength(1);
@@ -235,7 +282,7 @@ describe('MicroSamService', () => {
     const { service } = setup();
     frames = stack(4, 1);
     const { viz, slices } = fakeViz([rect(2, 2, 6, 6), rect(20, 20, 6, 6)]);
-    expect(await service.propagate(viz, {}, 't')).toBe(6);
+    expect(await service.propagate(viz, 't')).toBe(6);
     const s = slices()!;
     expect(s.get(0) ?? []).toHaveLength(0);
     const tracks = s
@@ -249,9 +296,9 @@ describe('MicroSamService', () => {
   it('refuses to propagate without boxes or on a single plane', async () => {
     const { service } = setup();
     frames = stack(1);
-    await expect(service.propagate(fakeViz([rect(1, 1, 4, 4)]).viz, {}, 'z')).rejects.toThrow('stack');
+    await expect(service.propagate(fakeViz([rect(1, 1, 4, 4)]).viz, 'z')).rejects.toThrow('stack');
     frames = stack(3);
-    await expect(service.propagate(fakeViz().viz, {}, 'z')).rejects.toThrow('rectangle');
+    await expect(service.propagate(fakeViz().viz, 'z')).rejects.toThrow('rectangle');
   });
 
   it('pixel classification: scribbles of two classes train a forest that splits the view', async () => {
@@ -259,13 +306,13 @@ describe('MicroSamService', () => {
     frames = stack(1);
     const [a, b] = service.getClasses('pixel');
     const { viz, live } = fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]);
-    const n = await service.trainPixels(viz, {});
+    const n = await service.trainPixels(viz);
     expect(n).toBeGreaterThanOrEqual(2);
     const classRegions = live().filter((r) => r.source === MICRO_SAM_PIXEL_SOURCE);
     expect(new Set(classRegions.map((r) => r.label))).toEqual(new Set([a.name, b.name]));
     expect(service.hasClassifier('pixel')).toBe(true);
     // Classifying again replaces the class regions.
-    await service.predictPixels(viz, {});
+    await service.predictPixels(viz);
     expect(live().filter((r) => r.source === MICRO_SAM_PIXEL_SOURCE)).toHaveLength(classRegions.length);
   });
 
@@ -273,9 +320,7 @@ describe('MicroSamService', () => {
     const { service } = setup();
     frames = stack(1);
     const [a] = service.getClasses('pixel');
-    await expect(service.trainPixels(fakeViz([square(2, 2, 6, 6, a.name)]).viz, {})).rejects.toThrow(
-      'two classes',
-    );
+    await expect(service.trainPixels(fakeViz([square(2, 2, 6, 6, a.name)]).viz)).rejects.toThrow('two classes');
   });
 
   it('object classification: label, train, predict, correct, retrain', async () => {
@@ -289,7 +334,7 @@ describe('MicroSamService', () => {
     (viz as unknown as { getSelectedShapeIndices$: () => unknown }).getSelectedShapeIndices$ = () => of([1]);
     expect(service.labelSelected(viz, b.id)).toBe(1);
     expect(live()[0].properties?.['microSam']).toBe(LABELLED);
-    expect(await service.trainObjects(viz, {})).toBe(2);
+    expect(await service.trainObjects(viz)).toBe(2);
     const [, , left, right] = live();
     expect(left.label).toBe(a.name);
     expect(right.label).toBe(b.name);
@@ -300,7 +345,7 @@ describe('MicroSamService', () => {
     service.labelSelected(viz, a.id);
     expect(live()[3].properties?.['microSam']).toBe(LABELLED);
     expect(live()[3].properties?.['confidence']).toBeUndefined();
-    expect(await service.trainObjects(viz, {})).toBe(1);
+    expect(await service.trainObjects(viz)).toBe(1);
   });
 
   it('applies the object classifier to every slice of a stack', async () => {
@@ -311,7 +356,7 @@ describe('MicroSamService', () => {
     service.labelSelected(viz, a.id);
     (viz as unknown as { getSelectedShapeIndices$: () => unknown }).getSelectedShapeIndices$ = () => of([1]);
     service.labelSelected(viz, b.id);
-    await service.trainObjects(viz, {});
+    await service.trainObjects(viz);
     // Slice 1 holds two unlabelled objects.
     viz.enterStackMode(
       new Map([
@@ -320,7 +365,7 @@ describe('MicroSamService', () => {
       ]),
       0,
     );
-    expect(await service.applyObjectsToAll(viz, {})).toBe(2);
+    expect(await service.applyObjectsToAll(viz)).toBe(2);
     const s1 = slices()!.get(1)!;
     expect(s1.map((r) => r.label)).toEqual([a.name, b.name]);
   });
@@ -329,7 +374,7 @@ describe('MicroSamService', () => {
     const { service } = setup();
     frames = stack(1);
     const [a, b] = service.getClasses('pixel');
-    await service.trainPixels(fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]).viz, {});
+    await service.trainPixels(fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]).viz);
     const text = service.exportForest('pixel');
     const json = JSON.parse(text);
     expect(json.format).toBe('jit-forest');
@@ -353,7 +398,7 @@ describe('MicroSamService', () => {
     const { service } = setup();
     frames = stack(1);
     const [a, b] = service.getClasses('pixel');
-    await service.trainPixels(fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]).viz, {});
+    await service.trainPixels(fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]).viz);
     service.setModel('microsam2-hvit-s-cells');
     expect(service.hasClassifier('pixel')).toBe(false);
     const c = service.addClass('pixel', 'Third');
@@ -372,7 +417,7 @@ describe('MicroSamService', () => {
       (_d: number, _r: unknown, _p: unknown, o: { signal: AbortSignal }) =>
         new Promise((_res, rej) => o.signal.addEventListener('abort', () => rej(o.signal.reason))),
     );
-    const run = service.segmentAutomatically(fakeViz().viz, {}, '3d', params);
+    const run = service.segmentAutomatically(fakeViz().viz, '3d', params);
     await new Promise((r) => setTimeout(r, 0));
     service.cancel();
     await expect(run).rejects.toMatchObject({ name: 'AbortError' });

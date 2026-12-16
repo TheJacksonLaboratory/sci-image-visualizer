@@ -94,29 +94,23 @@ describe('MicroSamToolContribution', () => {
     await flush();
     expect(service.segmentAutomatically).toHaveBeenCalledWith(
       expect.anything(),
-      { imageInfo: { urls: ['a.png'] } },
       '2d',
       expect.objectContaining({ minSize: 80 }),
     );
     expect(message()).toBe('4 objects segmented.');
     button('Segment stack (3-D)').click();
     await flush();
-    expect(service.segmentAutomatically).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.anything(),
-      '3d',
-      DEFAULTS,
-    );
+    expect(service.segmentAutomatically).toHaveBeenLastCalledWith(expect.anything(), '3d', DEFAULTS);
   });
 
   it('propagates through z and tracks through t', async () => {
     const { service, button, message } = mount();
     button('Propagate through z').click();
     await flush();
-    expect(service.propagate).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'z');
+    expect(service.propagate).toHaveBeenCalledWith(expect.anything(), 'z');
     button('Track through t').click();
     await flush();
-    expect(service.propagate).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 't');
+    expect(service.propagate).toHaveBeenLastCalledWith(expect.anything(), 't');
     expect(message()).toContain('9');
   });
 

@@ -1,9 +1,15 @@
-import type { IImageInfo } from '../../contracts/image.contract';
 import type { TileAccessPort } from '../../contracts/ports/tile-access.port';
 import type { SamIntensityBounds } from '../../contracts/sam.contract';
 import type { IVisualizer } from '../../contracts/visualizer.contract';
 import { boundsFromHistograms, channelHistograms } from '../segmentation/sam2-onnx-core';
-import { ImageRect, ViewCapture, captureView, currentSliceCount, fetchCrop } from '../segmentation/view-at-scale';
+import {
+  ImageRect,
+  captureView,
+  currentSliceCount,
+  downsampleRgba,
+  fetchCrop,
+  sampleCaptureRect,
+} from '../segmentation/view-at-scale';
 
 /** RGBA pixels of one frame. */
 export interface FramePixels {
@@ -13,12 +19,13 @@ export interface FramePixels {
 }
 
 /**
- * The view on screen, slice by slice: the area the user sees (clipped to the image),
- * at the size it is displayed, read from every slice of a stack the same way, so the
- * slices of a propagation or a 3-D run line up and are rendered alike.
+ * An area of the image, slice by slice: the view on screen (clipped to the image) or a
+ * drawn region inside it, read from every slice of a stack the same way, so the slices
+ * of a propagation or a 3-D run line up and are rendered alike. A frame pixel maps to
+ * the image as `rect.x + px · rect.width / width` (the crop origin and scale).
  */
 export interface StackFrames {
-  /** Number of slices (1 for a plain image). */
+  /** Number of slices: 1 for a plain image, or when only the slice on screen can be read. */
   depth: number;
   /** The slice on screen. */
   current: number;
@@ -27,8 +34,8 @@ export interface StackFrames {
   /** Frame size in pixels. */
   width: number;
   height: number;
-  /** Where the slices other than the one on screen come from (`screen`: only the one on screen). */
-  source: 'screen' | 'tiles' | 'urls';
+  /** Where the slices come from: the screen (the slice on screen only) or server crops. */
+  source: 'screen' | 'tiles';
   /** Read slice `z` (a fresh buffer: it may be transferred to a worker). */
   read(z: number): Promise<FramePixels>;
 }
@@ -39,31 +46,35 @@ export type StackSource = Pick<
   'getDisplayedPixelData' | 'getDisplayedSourceRect' | 'getTrueImageSize' | 'getImageMeta'
 >;
 
-/** Most frame pixels: the model reads 1024² anyway, so a larger screen is shrunk to this. */
+/** Most frame pixels: the model reads 1024² anyway, so a larger area is read coarser. */
 export const MAX_FRAME_PIXELS = 2048 * 2048;
 
 /**
- * Open the view as a stack of frames. Slices other than the one on screen are read
- * through the host's tile access (a server-side crop of the same area) or, for an
- * image without a tile server, from the slice's own image URL; when there is neither,
- * the stack has the one slice on screen. With a stack source, every slice — the one
- * on screen too — comes from it, so they all have the same rendering.
+ * Open an area of the view as a stack of frames, with the library's crop engines: the
+ * slice on screen is cut from the screen readback (`captureView` + `sampleCaptureRect`,
+ * as Cellpose-SAM's whole-view run reads it), and a stack's slices are re-cropped on the
+ * server at the same area and size (`fetchCrop`, the tile server's crop). Without tile
+ * access a stack has the one slice on screen. `area` (image coordinates) is a drawn
+ * region: the frames cover its part inside the view. Null when nothing is on screen
+ * or the area misses the view.
  */
-export function openStackFrames(
+export async function openStackFrames(
   viz: StackSource,
-  opts: { current: number; imageInfo?: IImageInfo | null; tiles?: TileAccessPort | null },
-): StackFrames | null {
+  opts: { current: number; tiles?: TileAccessPort | null; area?: ImageRect | null },
+): Promise<StackFrames | null> {
   const capture = captureView(viz);
   if (!capture) return null;
+  const area = opts.area ? intersect(opts.area, capture.rect) : capture.rect;
+  if (!area) return null;
+  // The screen's own scale, or coarser to stay within MAX_FRAME_PIXELS.
+  const screenFactor = capture.rect.width / capture.width;
+  const factor = Math.max(screenFactor, Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS));
+  // No tile access here: the slice on screen is read as displayed.
+  const screen = await sampleCaptureRect(capture, area, factor);
+  const { rect, width, height } = screen;
   const depth = Math.max(1, currentSliceCount(viz));
-  const { width, height } = frameSize(capture);
-  const rect = capture.rect;
-  const urls = opts.imageInfo?.urls ?? [];
-  const screen = (): FramePixels => ({ ...shrink(capture, width, height) });
-  if (depth === 1) {
-    return { depth, current: 0, rect, width, height, source: 'screen', read: async () => screen() };
-  }
-  if (opts.tiles) {
+  const copy = async (): Promise<FramePixels> => ({ data: screen.data.slice(), width, height });
+  if (depth > 1 && opts.tiles) {
     const tiles = opts.tiles;
     return {
       depth,
@@ -75,85 +86,22 @@ export function openStackFrames(
       read: async (z) => {
         const crop = await fetchCrop(tiles, rect, width, height, z);
         if (!crop) throw new Error(`Could not read slice ${z + 1} from the server.`);
-        return fitTo(crop, width, height);
+        if (crop.width === width && crop.height === height) return crop;
+        // A server rounds the size: bring it to the frame's, so every slice lines up.
+        return { data: downsampleRgba(crop.data, crop.width, crop.height, width, height), width, height };
       },
     };
   }
-  if (urls.length >= depth) {
-    const decoded = new UrlImageCache(2);
-    const trueSize = viz.getTrueImageSize?.() ?? null;
-    return {
-      depth,
-      current: opts.current,
-      rect,
-      width,
-      height,
-      source: 'urls',
-      read: async (z) => decoded.crop(urls[z], rect, width, height, trueSize),
-    };
-  }
-  return { depth: 1, current: 0, rect, width, height, source: 'screen', read: async () => screen() };
+  // Only the slice on screen can be read: `current` still names it.
+  return { depth: 1, current: opts.current, rect, width, height, source: 'screen', read: copy };
 }
 
-/** The frame size: the capture's, shrunk to {@link MAX_FRAME_PIXELS}. */
-function frameSize(capture: ViewCapture): { width: number; height: number } {
-  const n = capture.width * capture.height;
-  if (n <= MAX_FRAME_PIXELS) return { width: capture.width, height: capture.height };
-  const k = Math.sqrt(MAX_FRAME_PIXELS / n);
-  return {
-    width: Math.max(1, Math.floor(capture.width * k)),
-    height: Math.max(1, Math.floor(capture.height * k)),
-  };
-}
-
-/** The capture's pixels at `width × height` (box-averaged when smaller; a copy). */
-function shrink(capture: ViewCapture, width: number, height: number): FramePixels {
-  if (width === capture.width && height === capture.height) {
-    return { data: capture.screen.slice(), width, height };
-  }
-  return { data: boxResize(capture.screen, capture.width, capture.height, width, height), width, height };
-}
-
-/** A crop that came back at another size (a server rounds) brought to `width × height`. */
-function fitTo(p: FramePixels, width: number, height: number): FramePixels {
-  if (p.width === width && p.height === height) return p;
-  return { data: boxResize(p.data, p.width, p.height, width, height), width, height };
-}
-
-/** Area-average (shrinking) / nearest (enlarging) RGBA resize. */
-export function boxResize(
-  src: Uint8ClampedArray,
-  sw: number,
-  sh: number,
-  dw: number,
-  dh: number,
-): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(dw * dh * 4);
-  const fx = sw / dw;
-  const fy = sh / dh;
-  for (let y = 0; y < dh; y++) {
-    const y0 = Math.floor(y * fy);
-    const y1 = Math.max(y0 + 1, Math.min(sh, Math.floor((y + 1) * fy)));
-    for (let x = 0; x < dw; x++) {
-      const x0 = Math.floor(x * fx);
-      const x1 = Math.max(x0 + 1, Math.min(sw, Math.floor((x + 1) * fx)));
-      const acc = [0, 0, 0, 0];
-      let n = 0;
-      for (let yy = y0; yy < y1; yy++) {
-        for (let xx = x0; xx < x1; xx++) {
-          const i = (yy * sw + xx) * 4;
-          acc[0] += src[i];
-          acc[1] += src[i + 1];
-          acc[2] += src[i + 2];
-          acc[3] += src[i + 3];
-          n++;
-        }
-      }
-      const o = (y * dw + x) * 4;
-      for (let c = 0; c < 4; c++) out[o + c] = acc[c] / n;
-    }
-  }
-  return out;
+function intersect(a: ImageRect, b: ImageRect): ImageRect | null {
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.width, b.x + b.width);
+  const y1 = Math.min(a.y + a.height, b.y + b.height);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
 }
 
 /**
@@ -175,56 +123,4 @@ export async function stackBounds(
     hists = channelHistograms(f.data, f.width, f.height, hists);
   }
   return boundsFromHistograms(hists as Float64Array[]);
-}
-
-/** Decoded slice images by URL (a couple at a time), cropped to the view on demand. */
-class UrlImageCache {
-  private readonly cache = new Map<string, Promise<ImageBitmap>>();
-  constructor(private readonly size: number) {}
-
-  async crop(
-    url: string,
-    rect: ImageRect,
-    width: number,
-    height: number,
-    trueSize: { width: number; height: number } | null,
-  ): Promise<FramePixels> {
-    const bitmap = await this.get(url);
-    // The URL may be a downsample of the full-resolution image.
-    const sx = trueSize ? bitmap.width / trueSize.width : 1;
-    const sy = trueSize ? bitmap.height / trueSize.height : 1;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('No 2-D canvas to read the slice with.');
-    ctx.drawImage(bitmap, rect.x * sx, rect.y * sy, rect.width * sx, rect.height * sy, 0, 0, width, height);
-    return { data: ctx.getImageData(0, 0, width, height).data, width, height };
-  }
-
-  private get(url: string): Promise<ImageBitmap> {
-    let p = this.cache.get(url);
-    if (p) {
-      this.cache.delete(url);
-      this.cache.set(url, p);
-      return p;
-    }
-    p = fetch(url)
-      .then((r) => {
-        if (!r.ok) throw new Error(`Could not read ${url}: HTTP ${r.status}`);
-        return r.blob();
-      })
-      .then((b) => createImageBitmap(b));
-    this.cache.set(url, p);
-    p.catch(() => this.cache.delete(url));
-    while (this.cache.size > this.size) {
-      const oldest = this.cache.keys().next().value as string;
-      this.cache
-        .get(oldest)
-        ?.then((b) => b.close?.())
-        .catch(() => undefined);
-      this.cache.delete(oldest);
-    }
-    return p;
-  }
 }

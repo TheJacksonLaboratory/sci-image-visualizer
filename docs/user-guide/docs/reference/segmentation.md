@@ -111,14 +111,15 @@ downloads on first use.
 
 <i class="pi pi-sparkles"></i> **micro-sam** opens a dialog over the Image view with micro-sam2 (SAM 2.1
 Hiera models fine-tuned by [micro-sam](https://github.com/computational-cell-analytics/micro-sam)). It
-works on the **view on screen**: the area you see, as displayed. For a stack, the same area of every slice
-is read from the server (or from each slice's image); without either, only the slice on screen can be used.
+works on the **view on screen**: the area you see, as displayed (or the drawn rectangles in it, for automatic
+segmentation). For a stack, the same area of every slice is read from the tile server; without one, only
+the slice on screen can be used.
 One run at a time; **Cancel** stops a long one.
 
 | Section | Control | What it does |
 | --- | --- | --- |
 | Model | model list | The micro-sam2 model for every section. Changing it drops the trained classifiers. |
-| Automatic segmentation | **Segment slice** | Every object in the view, on this slice. Replaces earlier automatic outlines in the view. |
+| Automatic segmentation | **Segment slice** | Every object in the view, on this slice; with rectangles drawn, inside each rectangle, which its objects replace (as Cellpose-SAM does). Replaces earlier automatic outlines in the same area. |
 | | **Segment stack (3-D)** | Every object through the stack, in 3-D: an object keeps its `objectId` on every slice. |
 | | **Parameters** | Foreground threshold, seed density, minimum size (pixels of the view), smoothing, foreground weight, separately for 2-D and 3-D. **Model defaults** resets them. |
 | Interactive 3-D and tracking | **Propagate through z** | The objects in the rectangles on this slice, on every slice of the volume (both directions). |
