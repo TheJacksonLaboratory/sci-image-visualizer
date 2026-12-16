@@ -1,5 +1,13 @@
 import { predictClasses, predictProba, seededRandom, trainRandomForest } from './random-forest';
-import { applyPca, forestCompatibility, fromJitForest, toJitForest, type LoadedForest } from './forest-json';
+import {
+  applyPca,
+  forestCompatibility,
+  fromJitForest,
+  recipeFamily,
+  toJitForest,
+  transformFeatures,
+  type LoadedForest,
+} from './forest-json';
 
 /** Two Gaussian-ish blobs in `d` dims, separable on feature 0, noise elsewhere. */
 function blobs(n: number, d: number, seed = 1): { X: Float32Array; y: Int32Array } {
@@ -194,5 +202,39 @@ describe('forest-json', () => {
     };
     expect(Array.from(applyPca(feats, [3, 5]))).toEqual([2]);
     expect(Array.from(applyPca({ ...feats, pca: null }, [3, 5]))).toEqual([3, 5]);
+  });
+
+  it('transformFeatures standardises (scaler) before the PCA', () => {
+    const feats = {
+      recipe: 'r',
+      embedding: true,
+      classical: [],
+      dim: 1,
+      pca: { mean: [0, 0], components: [[1, 1]] },
+      scaler: { mean: [1, 2], scale: [2, 4] },
+    };
+    // (3-1)/2 + (10-2)/4 = 1 + 2
+    expect(Array.from(transformFeatures(feats, [3, 10]))).toEqual([3]);
+    expect(Array.from(transformFeatures({ ...feats, scaler: null, pca: null }, [3, 10]))).toEqual([3, 10]);
+  });
+
+  it('accepts any micro-sam 2.0.x recipe, and refuses classical or AnyUp features', () => {
+    expect(recipeFamily('micro-sam-2.0.5/pixel')).toBe(recipeFamily('micro-sam-2.0.2/pixel'));
+    expect(recipeFamily('micro-sam-2.1.0/pixel')).not.toBe(recipeFamily('micro-sam-2.0.2/pixel'));
+    const base = {
+      task: 'pixel' as const,
+      model: 'm',
+      classes: [],
+      forest: { nFeatures: 1, nClasses: 2, trees: [] },
+      features: { recipe: 'micro-sam-2.0.7/pixel', embedding: true, classical: [] as string[], dim: 1, pca: null },
+    };
+    const expectation = { task: 'pixel' as const, model: 'm', recipes: ['micro-sam-2.0.2/pixel'] };
+    expect(forestCompatibility(base, expectation)).toBeNull();
+    expect(
+      forestCompatibility({ ...base, features: { ...base.features, classical: ['gaussian'] } }, expectation),
+    ).toMatch(/classical/);
+    expect(
+      forestCompatibility({ ...base, features: { ...base.features, upsampling: 'anyup' as const } }, expectation),
+    ).toMatch(/AnyUp/);
   });
 });

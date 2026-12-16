@@ -344,9 +344,9 @@ export function downsampleRgba(
   return out;
 }
 
-/** Re-crop `rect` on the server at `w`×`h`. Null on any failure, so the caller falls back
+/** Re-crop `rect` of slice `zIndex` on the server at `w`×`h`. Null on any failure, so the caller falls back
  *  to the screen pixels — a coarser view beats a failed run. */
-async function fetchCrop(
+export async function fetchCrop(
   tiles: TileAccessPort,
   rect: ImageRect,
   w: number,

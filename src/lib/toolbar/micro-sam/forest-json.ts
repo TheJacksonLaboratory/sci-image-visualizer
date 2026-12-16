@@ -29,6 +29,12 @@ export interface JitForestFeatures {
   dim: number;
   /** Optional PCA applied before the trees: `x' = (x - mean) · componentsᵀ`. */
   pca: { mean: number[]; components: number[][] } | null;
+  /** Optional standardisation applied before `pca`: `x' = (x - mean) / scale` (the worker
+   *  writes it when micro-sam standardised the features). */
+  scaler?: { mean: number[]; scale: number[] } | null;
+  /** How the embedding was brought to pixel resolution: `interpolation` (this viewer's
+   *  only way) or `anyup`. Absent means interpolation. */
+  upsampling?: 'interpolation' | 'anyup';
 }
 
 export interface JitForestClass {
@@ -65,7 +71,7 @@ export function toJitForest(f: LoadedForest): JitForestFile {
     version: 1,
     task: f.task,
     model: f.model,
-    features: f.features,
+    features: portableFeatures(f.features),
     classes: f.classes.map((c) => ({ id: c.id, name: c.name, color: c.color })),
     trees: f.forest.trees.map((t) => {
       const nodes = t.feature.length;
@@ -103,6 +109,10 @@ export function fromJitForest(json: unknown): LoadedForest {
   if (!Array.isArray(f.trees) || f.trees.length === 0) throw new Error('Classifier has no trees.');
   const k = f.classes.length;
   const pca = feats.pca ?? null;
+  const scaler = feats.scaler ?? null;
+  if (scaler && (!Array.isArray(scaler.mean) || scaler.scale?.length !== scaler.mean.length)) {
+    throw new Error('Classifier "scaler" needs "mean" and "scale" of the same length.');
+  }
   if (pca) {
     if (!Array.isArray(pca.components) || pca.components.length !== feats.dim) {
       throw new Error(`Classifier PCA has ${pca.components?.length} components, features say dim ${feats.dim}.`);
@@ -149,7 +159,7 @@ export function fromJitForest(json: unknown): LoadedForest {
   return {
     task: f.task,
     model: f.model,
-    features: { ...feats, classical: feats.classical ?? [], pca },
+    features: { ...feats, classical: feats.classical ?? [], pca, scaler },
     classes: f.classes.map((c) => ({ id: Number(c.id), name: String(c.name), color: String(c.color) })),
     forest: { nFeatures: feats.dim, nClasses: k, trees },
   };
@@ -168,10 +178,36 @@ export function forestCompatibility(
   if (f.model !== expect.model) {
     return `This classifier was trained on ${f.model} features; select that model (current: ${expect.model}).`;
   }
-  if (!expect.recipes.includes(f.features.recipe)) {
-    return `This classifier uses the feature recipe "${f.features.recipe}", which this viewer cannot compute (it computes ${expect.recipes.join(', ')}).`;
+  if (!expect.recipes.some((r) => recipeFamily(r) === recipeFamily(f.features.recipe))) {
+    return (
+      `This classifier uses the feature recipe "${f.features.recipe}", which this viewer cannot ` +
+      `compute (it computes ${expect.recipes.join(', ')}).`
+    );
+  }
+  if (f.features.classical.length > 0) {
+    return `This classifier also uses classical features (${f.features.classical.join(', ')}), which this viewer cannot compute.`;
+  }
+  if (f.features.upsampling === 'anyup') {
+    return 'This classifier was trained on AnyUp-upsampled features, which this viewer cannot compute.';
   }
   return null;
+}
+
+/**
+ * A recipe without its micro-sam patch version: `micro-sam-2.0.<n>/<task>` all compute
+ * the same features (the worker accepts any of them too).
+ */
+export function recipeFamily(recipe: string): string {
+  return recipe.replace(/^micro-sam-2\.0\.\d+\//, 'micro-sam-2.0/');
+}
+
+/** A raw feature vector as the trees see it: standardised (`scaler`), then projected (`pca`). */
+export function transformFeatures(features: JitForestFeatures, x: ArrayLike<number>): Float32Array {
+  const s = features.scaler;
+  if (!s) return applyPca(features, x);
+  const z = new Float32Array(x.length);
+  for (let i = 0; i < x.length; i++) z[i] = (x[i] - (s.mean[i] ?? 0)) / (s.scale[i] || 1);
+  return applyPca(features, z);
 }
 
 /** Apply a classifier's PCA (if any) to a raw feature vector. */
@@ -190,6 +226,12 @@ export function applyPca(features: JitForestFeatures, x: ArrayLike<number>, out?
     o[j] = s;
   }
   return o;
+}
+
+/** The features header as written: `scaler` only when the features are standardised. */
+function portableFeatures(f: JitForestFeatures): JitForestFeatures {
+  const { scaler, upsampling, ...rest } = f;
+  return { ...rest, ...(scaler ? { scaler } : {}), ...(upsampling ? { upsampling } : {}) };
 }
 
 function round6(v: number): number {

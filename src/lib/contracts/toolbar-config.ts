@@ -23,6 +23,9 @@ export interface ToolbarToolVisibility {
   regionTools?: boolean;
   /** The Help button, which opens the user guide (`VizConfig.docsUrl`). */
   help?: boolean;
+  /** The built-in micro-sam dialog tool (automatic segmentation, propagation, tracking and
+   *  the classifiers on the micro-sam2 models, Image view only). */
+  microSam?: boolean;
 }
 
 /** Full toolbar — the default when no `toolbarTools` is supplied. */
@@ -32,4 +35,5 @@ export const ALL_TOOLBAR_TOOLS: Required<ToolbarToolVisibility> = {
   zoomTools: true,
   regionTools: true,
   help: true,
+  microSam: true,
 };

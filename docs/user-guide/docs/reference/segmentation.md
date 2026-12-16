@@ -107,6 +107,42 @@ field, in the unit the image supports:
 A diameter of 0 segments the pixels as displayed. The Cellpose-SAM model is large (about 588 MB) and
 downloads on first use.
 
+## micro-sam
+
+<i class="pi pi-sparkles"></i> **micro-sam** opens a dialog over the Image view with micro-sam2 (SAM 2.1
+Hiera models fine-tuned by [micro-sam](https://github.com/computational-cell-analytics/micro-sam)). It
+works on the **view on screen**: the area you see, as displayed. For a stack, the same area of every slice
+is read from the server (or from each slice's image); without either, only the slice on screen can be used.
+One run at a time; **Cancel** stops a long one.
+
+| Section | Control | What it does |
+| --- | --- | --- |
+| Model | model list | The micro-sam2 model for every section. Changing it drops the trained classifiers. |
+| Automatic segmentation | **Segment slice** | Every object in the view, on this slice. Replaces earlier automatic outlines in the view. |
+| | **Segment stack (3-D)** | Every object through the stack, in 3-D: an object keeps its `objectId` on every slice. |
+| | **Parameters** | Foreground threshold, seed density, minimum size (pixels of the view), smoothing, foreground weight, separately for 2-D and 3-D. **Model defaults** resets them. |
+| Interactive 3-D and tracking | **Propagate through z** | The objects in the rectangles on this slice, on every slice of the volume (both directions). |
+| | **Track through t** | The same objects followed forward from this frame; each rectangle is one track (`trackId`, `t`). The stack axis is the time axis. |
+| Pixel classification | **Paint** | Arms the brush with that class: scribbles are regions with the class's name. |
+| | **Train & classify** | Trains a random forest (200 trees, depth 10) on the scribbles, then splits the view into class regions. |
+| | **Classify view** | Classifies the view with the current classifier. |
+| Object classification | **Label** | Gives the selected outlines that class, as training labels (`properties.microSam = "labelled"`). |
+| | **Train & predict** | Trains on the labelled outlines, then classifies the others in the view (`"predicted"`, with `confidence`). |
+| | **Apply to all slices** | Classifies the unlabelled outlines of every slice. |
+| Both classifiers | **Export** / **Import** | Saves or loads a `.forest.json` classifier (shared with the JIT micro-sam worker). |
+
+Regions it adds are in source `micro-sam` (class regions: `micro-sam-pixel`). The micro-sam2 models are
+also in the SAM model picker, for **Segment** and **SAM point prompts**.
+
+| Message | Meaning |
+| --- | --- |
+| Draw a rectangle around each object to follow, on this slice. | Propagation needs rectangles on the slice on screen. |
+| Propagation needs a stack: this image has one plane. | The image has one plane, or its other slices cannot be read. |
+| Paint scribbles of at least two classes … | The pixel classifier needs examples of two classes or more. |
+| Label objects of at least two classes … | The object classifier needs labelled outlines of two classes or more. |
+| This classifier was trained on … features; select that model | The file belongs to another model: select it, then import. |
+| … classical features … / … AnyUp … | The file was trained on features the browser cannot compute. |
+
 ## Progress and results
 
 ![Segmentation progress toast](../assets/screenshots/seg-progress-toast.png){ width="360" }

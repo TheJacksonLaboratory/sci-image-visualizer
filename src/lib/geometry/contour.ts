@@ -88,3 +88,23 @@ export function labelsToPolygons(
     .sort((a, b) => a.value - b.value) // stable: largest first within a label
     .map(toPolygon);
 }
+
+/**
+ * {@link labelsToPolygons}, keeping each polygon's label: for callers that style an
+ * instance by its id (e.g. a track's colour across slices).
+ */
+export function labelsToLabelledPolygons(
+  labels: Uint32Array,
+  w: number,
+  h: number,
+  originX: number,
+  originY: number,
+  minSize = 10,
+): { label: number; polygon: Polygon }[] {
+  return traceContours(
+    { data: labels, width: w, height: h },
+    { minSize, minHoleSize: minSize, origin: [originX, originY] },
+  )
+    .sort((a, b) => a.value - b.value)
+    .map((c) => ({ label: c.value, polygon: toPolygon(c) }));
+}

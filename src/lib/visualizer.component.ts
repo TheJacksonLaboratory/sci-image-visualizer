@@ -74,6 +74,7 @@ import { SAM_MODELS, getDefaultSamModelId, isSamModelReady } from './toolbar/seg
 import { SamToolService } from './toolbar/segmentation/sam-tool.service';
 import { SamPointToolService } from './toolbar/segmentation/sam-point-tool.service';
 import { CellposeToolContribution } from './toolbar/segmentation/cellpose-tool.contribution';
+import { MICRO_SAM_TOOL_ID, MicroSamToolContribution } from './toolbar/micro-sam/micro-sam-tool.contribution';
 import { SegmentationRunner } from './toolbar/segmentation/segmentation-runner';
 import {
   TOOLBAR_TOOLS,
@@ -325,7 +326,8 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
   readonly contributions: ContributionHost;
   /** Dialog tools registered through {@link TOOLBAR_TOOLS} (`kind: 'dialog'`). */
   protected get dialogTools(): ToolbarDialogToolContribution[] {
-    return this.contributions.dialogTools;
+    const tools = this.contributions.dialogTools;
+    return this.toolbarTools.microSam ? tools : tools.filter((t) => t.id !== MICRO_SAM_TOOL_ID);
   }
   /** The dialog tool the user has open (its session may be between renders). */
   protected get openDialogToolId(): string | null {
@@ -646,7 +648,12 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     // `order` keeps it ahead of the host's tools.
     this.contributedTools = visibleToolContributions([cellposeTool, ...(toolContributions ?? [])]);
     this.toolParams = new ToolParamsModel(this.contributedTools);
-    this.contributions = new ContributionHost(plotTypeContributions, toolContributions, {
+    // The built-in micro-sam dialog tool (#137), ahead of the host's dialog tools. Resolved
+    // through the injector, not a constructor parameter: the specs construct this
+    // component with `new` and no injector, and then simply have no micro-sam tool.
+    const microSam = this.injector?.get(MicroSamToolContribution, null) ?? null;
+    const dialogContributions = microSam ? [microSam, ...(toolContributions ?? [])] : toolContributions;
+    this.contributions = new ContributionHost(plotTypeContributions, dialogContributions, {
       visualizer: this.plotService,
       zone: this.ngZone,
       tools: this.tools.plotModeTools,

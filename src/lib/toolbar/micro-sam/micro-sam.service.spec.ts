@@ -1,0 +1,402 @@
+import { of } from 'rxjs';
+
+import type {
+  ISamStackSession,
+  SamAutoSegmentParams,
+  SamEmbedding,
+  SamPrompt,
+  SamTrackMask,
+} from '../../contracts/sam.contract';
+import { Polygon, Rectangle, Region } from '../../models/region';
+import { SamSessionService } from '../segmentation/sam-session.service';
+import { DEFAULT_SAM2_MODEL_ID } from '../segmentation/sam-model-registry';
+import { LABELLED, MICRO_SAM_PIXEL_SOURCE, MICRO_SAM_SOURCE, PREDICTED } from './micro-sam-regions';
+import { MicroSamService, MicroSamTarget, boxPrompt, isObject, isScribble } from './micro-sam.service';
+import type { StackFrames } from './stack-frames';
+
+// The frames come from a fake stack: jsdom cannot decode server crops.
+let frames: StackFrames | null = null;
+jest.mock('./stack-frames', () => ({
+  openStackFrames: () => frames,
+  stackBounds: async () => ({ lower: [0, 0, 0], upper: [255, 255, 255] }),
+}));
+
+const S = 32; // view side, in pixels (= image pixels)
+const G = 8; // feature grid side
+
+function stack(depth: number, current = 0): StackFrames {
+  return {
+    depth,
+    current,
+    rect: { x: 0, y: 0, width: S, height: S },
+    width: S,
+    height: S,
+    source: depth > 1 ? 'tiles' : 'screen',
+    read: async () => ({ data: new Uint8ClampedArray(S * S * 4), width: S, height: S }),
+  };
+}
+
+/** A square mask of the box prompt. */
+function boxMask(p: SamPrompt): SamTrackMask {
+  const mask = new Uint8Array(S * S);
+  const b = p.box!;
+  for (let y = Math.floor(b.y0); y < Math.ceil(b.y1); y++)
+    for (let x = Math.floor(b.x0); x < Math.ceil(b.x1); x++) mask[y * S + x] = 1;
+  return { mask, width: S, height: S, iou: 1, present: true };
+}
+
+/** Two square objects: label 1 on the left, label 2 on the right. */
+function twoObjects(depth = 1): Uint32Array {
+  const labels = new Uint32Array(S * S * depth);
+  for (let z = 0; z < depth; z++)
+    for (let y = 8; y < 20; y++)
+      for (let x = 0; x < S; x++) {
+        if (x >= 2 && x < 12) labels[z * S * S + y * S + x] = 1;
+        if (x >= 20 && x < 30) labels[z * S * S + y * S + x] = 2;
+      }
+  return labels;
+}
+
+function fakeSession(): ISamStackSession {
+  const prompts = new Map<number, SamPrompt>();
+  const embedding: SamEmbedding = {
+    data: new Float32Array(1),
+    dims: [1, 1, 1, 1],
+    scale: 1,
+    imageWidth: S,
+    imageHeight: S,
+  };
+  return {
+    loadModel: async () => undefined,
+    isLoaded: () => true,
+    dispose: () => undefined,
+    embed: jest.fn(async () => embedding),
+    decode: async (_e, p) => boxMask(p),
+    // Feature 0 is 1 on the left half of the image, 0 on the right; feature 1 is constant.
+    featureMap: async () => {
+      const data = new Float32Array(2 * G * G);
+      for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) data[y * G + x] = x < G / 2 ? 1 : 0;
+      data.fill(0.5, G * G);
+      return { data, dims: [1, 2, G, G], geometry: {} as never };
+    },
+    canPropagate: () => true,
+    openTrack: async () => 1,
+    encodeTrackFrame: async () => undefined,
+    promptTrack: async (_t, id, _f, p) => {
+      prompts.set(id, p);
+      return boxMask(p);
+    },
+    stepTrack: async (_t, id) => boxMask(prompts.get(id)!),
+    clearTracked: async () => undefined,
+    closeTrack: async () => undefined,
+    canSegmentAutomatically: () => true,
+    autoSegment: jest.fn(async () => ({ labels: twoObjects(), width: S, height: S, depth: 1 })),
+    autoSegmentVolume: jest.fn(async (depth: number) => ({
+      labels: twoObjects(depth),
+      width: S,
+      height: S,
+      depth,
+    })),
+  };
+}
+
+function rect(x: number, y: number, w: number, h: number): Region {
+  const r = new Region();
+  r.bounds = Object.assign(new Rectangle(), { x, y, width: w, height: h });
+  return r;
+}
+
+function poly(xs: number[], ys: number[], label?: string): Region {
+  const r = new Region();
+  const p = new Polygon();
+  p.xpoints = xs;
+  p.ypoints = ys;
+  p.npoints = xs.length;
+  r.bounds = p;
+  if (label) r.label = label;
+  return r;
+}
+
+const square = (x: number, y: number, w: number, h: number, label?: string) =>
+  poly([x, x + w, x + w, x], [y, y, y + h, y + h], label);
+
+/** A visualizer holding regions, optionally per slice (stack mode). */
+function fakeViz(regions: Region[] = [], opts: { selected?: number[] } = {}) {
+  let live = regions;
+  let stackSlices: Map<number, Region[]> | null = null;
+  let shown = 0;
+  const viz = {
+    getRegions: () => live.slice(),
+    setRegions: jest.fn((r: Region[]) => (live = r.slice())),
+    isStackMode: () => stackSlices !== null,
+    getSliceRegions: () => {
+      if (!stackSlices) return live.slice();
+      stackSlices.set(shown, live);
+      return [...stackSlices].flatMap(([z, list]) => list.map((r) => Object.assign(r, { z })));
+    },
+    enterStackMode: jest.fn((slices: Map<number, Region[]>, z: number) => {
+      stackSlices = new Map(slices);
+      shown = z;
+      live = (slices.get(z) ?? []).slice();
+    }),
+    getStackSaveLayout: () => 'combined' as const,
+    getDisplayedPixelData: () => null,
+    getDisplayedSourceRect: () => null,
+    getTrueImageSize: () => ({ width: S, height: S }),
+    getImageMeta: () => of([]),
+    getSelectedShapeIndices$: () => of(opts.selected ?? []),
+    setClassificationColor: jest.fn(),
+    getDisplaySlice: () => shown,
+  };
+  return {
+    viz: viz as unknown as MicroSamTarget & typeof viz,
+    slices: () => stackSlices,
+    live: () => live,
+  };
+}
+
+function setup() {
+  const sam = new SamSessionService();
+  const session = fakeSession();
+  sam.useSessionFactory(async () => session);
+  const service = new MicroSamService(sam);
+  return { sam, service, session };
+}
+
+const params: SamAutoSegmentParams = {
+  foregroundThreshold: 0.5,
+  densityThreshold: 0.2,
+  minSize: 5,
+  sigma: 1,
+  nIter: 10,
+  dt: 0.1,
+  foregroundWeight: 0.5,
+};
+
+describe('MicroSamService', () => {
+  afterEach(() => (frames = null));
+
+  it('uses the micro-sam2 default model and switches the shared SAM session to it for a run', async () => {
+    const { sam, service } = setup();
+    expect(service.getModelId()).toBe(DEFAULT_SAM2_MODEL_ID);
+    frames = stack(1);
+    const { viz } = fakeViz();
+    await service.segmentAutomatically(viz, {}, '2d', params);
+    expect(sam.getModel().id).toBe(DEFAULT_SAM2_MODEL_ID);
+    expect(service.autoDefaults('2d').foregroundThreshold).toBeGreaterThan(0);
+  });
+
+  it('automatic 2-D: one region per instance, replacing the earlier automatic ones', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const keep = square(1, 1, 3, 3);
+    const { viz, live } = fakeViz([keep]);
+    expect(await service.segmentAutomatically(viz, {}, '2d', params)).toBe(2);
+    expect(live()).toHaveLength(3);
+    expect(await service.segmentAutomatically(viz, {}, '2d', params)).toBe(2);
+    const auto = live().filter((r) => r.source === MICRO_SAM_SOURCE);
+    expect(auto).toHaveLength(2);
+    expect(auto.map((r) => r.properties?.['objectId']).sort()).toEqual([1, 2]);
+    expect(live()).toContain(keep);
+  });
+
+  it('automatic 3-D: each slice gets the instances, with the object id kept across slices', async () => {
+    const { service, session } = setup();
+    frames = stack(3, 1);
+    const { viz, slices } = fakeViz();
+    expect(await service.segmentAutomatically(viz, {}, '3d', params)).toBe(6);
+    expect(session.autoSegmentVolume).toHaveBeenCalledWith(3, expect.any(Function), params, expect.anything());
+    const s = slices()!;
+    expect([...s.keys()].sort()).toEqual([0, 1, 2]);
+    for (const z of [0, 1, 2])
+      expect(
+        s
+          .get(z)!
+          .map((r) => r.properties?.['objectId'])
+          .sort(),
+      ).toEqual([1, 2]);
+  });
+
+  it('propagates boxes through z: outlines on every slice, boxes consumed', async () => {
+    const { service } = setup();
+    frames = stack(3, 1);
+    const box = rect(4, 4, 8, 8);
+    const { viz, slices } = fakeViz([box]);
+    expect(await service.propagate(viz, {}, 'z')).toBe(3);
+    const s = slices()!;
+    for (const z of [0, 1, 2]) {
+      expect(s.get(z)).toHaveLength(1);
+      expect(s.get(z)![0].properties?.['objectId']).toBe(1);
+    }
+    expect([...s.values()].flat()).not.toContain(box);
+  });
+
+  it('tracks boxes forward through t: each box one track, frames before the seed untouched', async () => {
+    const { service } = setup();
+    frames = stack(4, 1);
+    const { viz, slices } = fakeViz([rect(2, 2, 6, 6), rect(20, 20, 6, 6)]);
+    expect(await service.propagate(viz, {}, 't')).toBe(6);
+    const s = slices()!;
+    expect(s.get(0) ?? []).toHaveLength(0);
+    const tracks = s
+      .get(3)!
+      .map((r) => r.properties?.['trackId'])
+      .sort();
+    expect(tracks).toEqual([1, 2]);
+    expect(s.get(2)![0].properties?.['t']).toBe(2);
+  });
+
+  it('refuses to propagate without boxes or on a single plane', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    await expect(service.propagate(fakeViz([rect(1, 1, 4, 4)]).viz, {}, 'z')).rejects.toThrow('stack');
+    frames = stack(3);
+    await expect(service.propagate(fakeViz().viz, {}, 'z')).rejects.toThrow('rectangle');
+  });
+
+  it('pixel classification: scribbles of two classes train a forest that splits the view', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const [a, b] = service.getClasses('pixel');
+    const { viz, live } = fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]);
+    const n = await service.trainPixels(viz, {});
+    expect(n).toBeGreaterThanOrEqual(2);
+    const classRegions = live().filter((r) => r.source === MICRO_SAM_PIXEL_SOURCE);
+    expect(new Set(classRegions.map((r) => r.label))).toEqual(new Set([a.name, b.name]));
+    expect(service.hasClassifier('pixel')).toBe(true);
+    // Classifying again replaces the class regions.
+    await service.predictPixels(viz, {});
+    expect(live().filter((r) => r.source === MICRO_SAM_PIXEL_SOURCE)).toHaveLength(classRegions.length);
+  });
+
+  it('pixel classification needs scribbles of two classes', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const [a] = service.getClasses('pixel');
+    await expect(service.trainPixels(fakeViz([square(2, 2, 6, 6, a.name)]).viz, {})).rejects.toThrow(
+      'two classes',
+    );
+  });
+
+  it('object classification: label, train, predict, correct, retrain', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const objs = [square(1, 4, 6, 6), square(25, 4, 6, 6), square(1, 20, 6, 6), square(25, 20, 6, 6)];
+    const { viz, live } = fakeViz(objs, { selected: [0] });
+    const [a, b] = service.getClasses('object');
+    expect(service.labelSelected(viz, a.id)).toBe(1);
+    // Select the second object and label it b.
+    (viz as unknown as { getSelectedShapeIndices$: () => unknown }).getSelectedShapeIndices$ = () => of([1]);
+    expect(service.labelSelected(viz, b.id)).toBe(1);
+    expect(live()[0].properties?.['microSam']).toBe(LABELLED);
+    expect(await service.trainObjects(viz, {})).toBe(2);
+    const [, , left, right] = live();
+    expect(left.label).toBe(a.name);
+    expect(right.label).toBe(b.name);
+    expect(left.properties?.['microSam']).toBe(PREDICTED);
+    expect(typeof left.properties?.['confidence']).toBe('number');
+    // Correct a prediction: it becomes a label and keeps no confidence.
+    (viz as unknown as { getSelectedShapeIndices$: () => unknown }).getSelectedShapeIndices$ = () => of([3]);
+    service.labelSelected(viz, a.id);
+    expect(live()[3].properties?.['microSam']).toBe(LABELLED);
+    expect(live()[3].properties?.['confidence']).toBeUndefined();
+    expect(await service.trainObjects(viz, {})).toBe(1);
+  });
+
+  it('applies the object classifier to every slice of a stack', async () => {
+    const { service } = setup();
+    frames = stack(2, 0);
+    const { viz, slices } = fakeViz([square(1, 4, 6, 6), square(25, 4, 6, 6)], { selected: [0] });
+    const [a, b] = service.getClasses('object');
+    service.labelSelected(viz, a.id);
+    (viz as unknown as { getSelectedShapeIndices$: () => unknown }).getSelectedShapeIndices$ = () => of([1]);
+    service.labelSelected(viz, b.id);
+    await service.trainObjects(viz, {});
+    // Slice 1 holds two unlabelled objects.
+    viz.enterStackMode(
+      new Map([
+        [0, viz.getRegions()],
+        [1, [square(2, 4, 6, 6), square(24, 4, 6, 6)]],
+      ]),
+      0,
+    );
+    expect(await service.applyObjectsToAll(viz, {})).toBe(2);
+    const s1 = slices()!.get(1)!;
+    expect(s1.map((r) => r.label)).toEqual([a.name, b.name]);
+  });
+
+  it('exports and re-imports a classifier; refuses one for another model', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const [a, b] = service.getClasses('pixel');
+    await service.trainPixels(fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]).viz, {});
+    const text = service.exportForest('pixel');
+    const json = JSON.parse(text);
+    expect(json.format).toBe('jit-forest');
+    expect(json.model).toBe('hvit_t_cells');
+    expect(json.features.recipe).toBe('micro-sam-2.0.2/pixel');
+    expect('scaler' in json.features).toBe(false);
+
+    const other = setup().service;
+    other.updateClass('pixel', 1, { name: 'renamed' });
+    const loaded = other.importForest('pixel', text);
+    expect(loaded.forest.trees.length).toBe(json.trees.length);
+    expect(other.getClasses('pixel').map((c) => c.name)).toEqual([a.name, b.name]);
+    expect(other.hasClassifier('pixel')).toBe(true);
+
+    expect(() => other.importForest('object', text)).toThrow('pixel classifier');
+    expect(() => other.importForest('pixel', JSON.stringify({ ...json, model: 'vit_b_lm' }))).toThrow('vit_b_lm');
+    expect(() => other.importForest('pixel', '{')).toThrow('not JSON');
+  });
+
+  it('a model switch drops the classifiers; classes can be added and removed (two stay)', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const [a, b] = service.getClasses('pixel');
+    await service.trainPixels(fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]).viz, {});
+    service.setModel('microsam2-hvit-s-cells');
+    expect(service.hasClassifier('pixel')).toBe(false);
+    const c = service.addClass('pixel', 'Third');
+    expect(service.getClasses('pixel').map((k) => k.name)).toContain('Third');
+    service.removeClass('pixel', c.id);
+    service.removeClass('pixel', a.id);
+    expect(service.getClasses('pixel')).toHaveLength(1 + 1);
+    service.removeClass('pixel', b.id);
+    expect(service.getClasses('pixel')).toHaveLength(2);
+  });
+
+  it('cancel rejects the run with an AbortError', async () => {
+    const { service, session } = setup();
+    frames = stack(3, 0);
+    (session.autoSegmentVolume as jest.Mock).mockImplementation(
+      (_d: number, _r: unknown, _p: unknown, o: { signal: AbortSignal }) =>
+        new Promise((_res, rej) => o.signal.addEventListener('abort', () => rej(o.signal.reason))),
+    );
+    const run = service.segmentAutomatically(fakeViz().viz, {}, '3d', params);
+    await new Promise((r) => setTimeout(r, 0));
+    service.cancel();
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(service.status.busy).toBe(false);
+  });
+});
+
+describe('micro-sam helpers', () => {
+  it('boxPrompt maps image coordinates to frame pixels, clamped', () => {
+    const box = Object.assign(new Rectangle(), { x: 10, y: 20, width: 40, height: 400 });
+    expect(boxPrompt(box, { rect: { x: 0, y: 0, width: 100, height: 100 }, width: 50, height: 50 })).toEqual({
+      box: { x0: 5, y0: 10, x1: 25, y1: 50 },
+    });
+  });
+
+  it('tells scribbles from objects', () => {
+    const classes = [{ id: 1, name: 'Tumor', color: '#f00' }];
+    const scribble = square(0, 0, 2, 2, 'Tumor');
+    const object = square(0, 0, 2, 2, 'Cell');
+    const classRegion = Object.assign(square(0, 0, 2, 2, 'Tumor'), { source: MICRO_SAM_PIXEL_SOURCE });
+    expect(isScribble(scribble, classes)).toBe(true);
+    expect(isObject(scribble, classes)).toBe(false);
+    expect(isObject(object, classes)).toBe(true);
+    expect(isObject(classRegion, classes)).toBe(false);
+    expect(isObject(rect(0, 0, 2, 2), classes)).toBe(false);
+  });
+});

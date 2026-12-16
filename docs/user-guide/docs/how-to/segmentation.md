@@ -61,6 +61,35 @@ Set the diameter to 0 to segment the pixels as displayed.
     view was too large to read at the cells' best scale: zoom in, or draw rectangles. A run can be undone
     in one step with ++ctrl+z++.
 
+## Segment, follow and classify with micro-sam
+
+Click <i class="pi pi-sparkles"></i> **micro-sam** at the start of the toolbar (Image view). A dialog opens;
+it stays open while you change slices. Choose a model at the top: its features are what the classifiers
+learn from, so a classifier belongs to the model it was trained with.
+
+**Segment every object automatically.** Zoom to the objects, then click **Segment slice**, or **Segment
+stack (3-D)** for every slice of a stack (one object keeps its number from slice to slice). Running again
+replaces the earlier automatic outlines in the view. Open **Parameters** to change the thresholds; **Model
+defaults** puts back the model's own values.
+
+**Follow objects through a stack.** On one slice, draw a rectangle (++r++) around each object, then click
+**Propagate through z** (a volume: every slice, both directions) or **Track through t** (a time series:
+forward from this frame, each rectangle one track). The rectangles are replaced by the outlines. A long run
+shows its progress; **Cancel** stops it.
+
+**Classify pixels.** Name the classes (two to start, **+ Class** for more), click **Paint** beside a class
+and paint scribbles on the image with the brush, a few on each class. Click **Train & classify**: the view
+is split into class regions. Paint more where it is wrong and train again; scribbles on other slices or
+views add to the training. **Classify view** applies the classifier to a new view without training.
+
+**Classify objects.** Segment objects first (automatically, with Cellpose-SAM, or by hand). Select a few
+outlines of one class and click **Label** beside it; do the same for each class. Click **Train & predict**:
+the other outlines in the view get a class and a confidence. To correct one, select it and click **Label**
+beside the right class, then train again. **Apply to all slices** classifies every slice's outlines.
+
+**Keep a classifier.** **Export** saves it as a `.forest.json` file; **Import** loads one, trained here or
+by the micro-sam step of a JAX Image Tools pipeline. Select the model it was trained with first.
+
 ## Pick the right SAM model
 
 1. Click the <i class="pi pi-chevron-down"></i> next to **Segment**.
@@ -73,6 +102,8 @@ Set the diameter to 0 to segment the pixels as displayed.
 | Microscopy, accuracy matters | micro-sam ViT-B |
 | H&E or other stained histology | patho-sam ViT-B |
 | Histology on a slow connection | patho-sam ViT-B (int8) |
+| Cells, with the newer SAM 2.1 models | micro-sam2 Hiera-T (cells), or Hiera-B+ / Hiera-L for accuracy |
+| Electron microscopy: mitochondria or nuclei | micro-sam2 Hiera-S (EM mitochondria / EM nuclei) |
 
 The choice applies to both SAM tools. It is not remembered after a reload.
 

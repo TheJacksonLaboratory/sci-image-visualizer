@@ -280,6 +280,49 @@ full-resolution image and caches one embedding per image/slice regardless of zoo
 - Toolbar `@Output` → `VisualizationComponent` → host-bound tool service — the wand/brush precedent.
 - `RegionStore` (rectangles in, contour regions out) + coordinate transform.
 
+## 7. micro-sam2 (SAM 2.1) and the micro-sam tool (#137)
+
+The six micro-sam2 models are `SamModelDef`s with `sam2` files (`microSam2()` in
+`sam-model-registry.ts`): `vision_encoder`, `mask_decoder` (3 masks) and `mask_decoder_single`,
+`memory_attention`, `memory_encoder`, `unisam2_decoder`, `constants.json` and
+`bank_constants.json`, fp16 weights by default, from `jax-image-tools/microsam2-<id>-onnx`. The
+graph I/O is the ONNX contract of the browser-onnx-tools export.
+
+**Preprocessing** (micro-sam2, not stock SAM2): 2nd/98th percentiles per channel → [0, 1], truncated
+to uint8 for a 2-D image; longest side → 1024 with torch's antialiased bilinear; zero padding
+bottom/right; ImageNet mean/std. A volume uses bounds pooled over the stack and no uint8 step
+(`sam2-onnx-core.ts`).
+
+**Engine** (`sam2-engine.ts`, in the SAM worker): `embed` + `decodePrompt` for 2-D prompts (single
+decoder, no-memory embedding added to the 64² features), `featureMap` for the classifiers, a
+`Sam2Tracker` per propagation (`sam2-tracker.ts`: conditioning + 6 recent memories, temporal
+positional encodings, object pointers through `Linear(256→64)`), and the UniSAM2 head for automatic
+segmentation (2-D: one plane; 3-D: blocks of 4 slices with a halo of 2). Everything but the encoder
+and the head runs on WASM.
+
+**Post-processing** (`micro-sam/unisam2-postprocess.ts`): micro-sam 2.0.2's sparse flow mode —
+flow density (RK2 particle tracking in the foreground), Gaussian smoothing, seeds, height map from
+foreground and distances, marker watershed, small-object removal — with each model's defaults
+(`AUTO_SEGMENT_DEFAULTS`).
+
+**Classifiers** (`micro-sam/features.ts`, `random-forest.ts`, `forest-json.ts`): micro-sam's feature
+recipes without AnyUp or classical features (pixel: the embedding cropped to the image and resized to
+a 256-cell grid; object: area + the embedding's mean over the object on an r×r grid), a random forest
+with quantile split candidates (200 trees, depth 10), and the portable `*.forest.json` shared with the
+jit-micro-sam worker (sklearn `tree_` layout; optional `scaler` → `pca` before the trees). A file is
+refused when its model, recipe family (`micro-sam-2.0.x/<task>`), classical features or AnyUp
+upsampling cannot be reproduced.
+
+**The tool** (`micro-sam/micro-sam-tool.contribution.ts`, a built-in `kind: 'dialog'` tool; logic in
+`micro-sam.service.ts`). It works on the view on screen. `stack-frames.ts` reads the same area of every
+slice (server crop through `TILE_ACCESS_PORT`, else each slice's image URL); `propagation.ts` runs the
+z (both directions, memory cleared between) and t (forward) loops; `micro-sam-regions.ts` turns masks,
+label images and class maps into regions and commits several slices at once through the stack-mode
+region session. Runs go through `SamSessionService.withSession`, so the model-residency rule holds.
+
+Not done in the browser: AnyUp and classical features, tiling (a view is read at up to 2048² pixels and
+the model sees 1024²), a T axis distinct from z (tracking uses the stack axis), lineage (divisions).
+
 ## References
 
 - Issue: <https://github.com/TheJacksonLaboratory/jit-ui/issues/90>
