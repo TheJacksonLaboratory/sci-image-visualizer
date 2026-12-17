@@ -8,8 +8,7 @@ jest.mock('onnxruntime-web', () => ({
 }));
 jest.mock('./sam-onnx-core', () => ({
   ...jest.requireActual('./sam-onnx-core'),
-  fetchModel: jest.fn(async (url: string) =>
-    new TextEncoder().encode(url.endsWith('.json') ? '{}' : url).buffer),
+  fetchModel: jest.fn(async (url: string) => new TextEncoder().encode(url.endsWith('.json') ? '{}' : url).buffer),
 }));
 
 import * as ort from 'onnxruntime-web';
@@ -35,7 +34,10 @@ describe('Sam2Engine.load', () => {
     const calls = (ort.InferenceSession.create as unknown as jest.Mock).mock.calls;
     const options = (name: string) =>
       calls.find(([buf]) => new TextDecoder().decode(buf as ArrayBuffer).includes(name))?.[1];
-    expect(options('vision_encoder')).toEqual({ executionProviders: ['webgpu', 'wasm'], graphOptimizationLevel: 'disabled' });
+    expect(options('vision_encoder')).toEqual({
+      executionProviders: ['webgpu', 'wasm'],
+      graphOptimizationLevel: 'disabled',
+    });
     expect(options('mask_decoder')).toEqual({ executionProviders: ['wasm'] });
     expect(options('memory_attention')).toEqual({ executionProviders: ['wasm'] });
     expect(options('unisam2_decoder')).toEqual({ executionProviders: ['webgpu', 'wasm'] });

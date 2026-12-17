@@ -1,6 +1,11 @@
 import { Observable } from 'rxjs';
 
-import { IDisplayOptions, IRegionStore, RegionPolygons, RegionPolygonsOptions } from '../contracts/visualizer.contract';
+import {
+  IDisplayOptions,
+  IRegionStore,
+  RegionPolygons,
+  RegionPolygonsOptions,
+} from '../contracts/visualizer.contract';
 import { Region } from '../models/region';
 import {
   CanvasToolId,
