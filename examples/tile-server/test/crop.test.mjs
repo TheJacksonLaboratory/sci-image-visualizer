@@ -176,3 +176,46 @@ test('toCutout is the exact inverse of place, and clips lines into the cut-out',
   assert.deepEqual(line.geometry.coordinates, [[0, 10], [10, 10]]);
   assert.equal(carriedSuffix('a/b/slide.microsam-prompts.geojson'), 'microsam-prompts.geojson');
 });
+
+test('toCutout clips a polygon as a whole: a cut-out in its hole carries nothing, a concave one splits', () => {
+  const at = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
+  const feature = (geometry) => ({ type: 'Feature', properties: { objectId: 1 }, geometry });
+  // A 0–100 square with a 20–80 hole; the 40–60 cut-out lies inside the hole.
+  const holed = feature({
+    type: 'Polygon',
+    coordinates: [
+      [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]],
+      [[20, 20], [20, 80], [80, 80], [80, 20], [20, 20]],
+    ],
+  });
+  assert.equal(toCutout(holed, { x: 40, y: 40, scaleX: 1, scaleY: 1 }, 20, 20), null);
+  const fc = toCutout({ type: 'FeatureCollection', features: [holed] }, { x: 40, y: 40, scaleX: 1, scaleY: 1 }, 20, 20);
+  assert.equal(fc.features.length, 0);
+  // A cut-out across the hole's edge keeps only the ring around the hole: 10–30 × 10–30 minus 20–30 × 20–30.
+  const corner = toCutout(holed, { x: 10, y: 10, scaleX: 1, scaleY: 1 }, 20, 20);
+  assert.equal(corner.geometry.type, 'Polygon');
+  assert.equal(corner.geometry.coordinates.length, 1);
+  assert.equal(area(corner.geometry.coordinates[0]), 300);
+
+  // A U shape (0–30 wide, notch 10–20 from y 0 to 20) cut across its arms (y 0–10): two parts.
+  const u = feature({ type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 20], [20, 20], [20, 0], [30, 0], [30, 30], [0, 30], [0, 0]]] });
+  const arms = toCutout(u, at, 30, 10);
+  assert.equal(arms.geometry.type, 'MultiPolygon');
+  assert.equal(arms.geometry.coordinates.length, 2);
+  assert.deepEqual(arms.geometry.coordinates.map((p) => area(p[0])), [100, 100]);
+  // A third coordinate is kept, the new corners taking the polygon's.
+  const z = toCutout(
+    feature({ type: 'Polygon', coordinates: [[[0, 0, 4], [30, 0, 4], [30, 30, 4], [0, 30, 4], [0, 0, 4]]] }),
+    at,
+    10,
+    10,
+  );
+  assert.ok(z.geometry.coordinates[0].every((p) => p.length === 3 && p[2] === 4));
+});
+
+/** Unsigned area of a closed ring. */
+function area(ring) {
+  let s = 0;
+  for (let i = 0; i + 1 < ring.length; i++) s += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+  return Math.abs(s) / 2;
+}

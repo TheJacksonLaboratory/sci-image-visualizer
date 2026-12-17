@@ -8,8 +8,10 @@
 //   place(fc, origin)           one cut-out → the whole image (CropGeoJson.place): what a step found
 //                               in the cut-out, in the source's coordinates.
 //
-// A third coordinate (z) is kept. `bbox` members are dropped by toCutout (the clip changes them)
-// and placed by place.
+// A third coordinate (z) is kept (a polygon's new corners take the z of its first position).
+// `bbox` members are dropped by toCutout (the clip changes them) and placed by place.
+
+import polygonClipping from 'polygon-clipping';
 
 /** @typedef {{ x: number, y: number, scaleX: number, scaleY: number }} CropOrigin */
 
@@ -109,11 +111,14 @@ export function clipGeometry(g, b) {
       return parts.length ? { ...rest, coordinates: parts } : null;
     }
     case 'Polygon': {
-      const poly = clipPolygon(g.coordinates, b);
-      return poly ? { ...rest, coordinates: poly } : null;
+      const polys = clipPolygons([g.coordinates], b);
+      if (!polys.length) return null;
+      return polys.length === 1
+        ? { ...rest, coordinates: polys[0] }
+        : { ...rest, type: 'MultiPolygon', coordinates: polys };
     }
     case 'MultiPolygon': {
-      const polys = g.coordinates.map((p) => clipPolygon(p, b)).filter(Boolean);
+      const polys = clipPolygons(g.coordinates, b);
       return polys.length ? { ...rest, coordinates: polys } : null;
     }
     case 'GeometryCollection': {
@@ -125,52 +130,40 @@ export function clipGeometry(g, b) {
   }
 }
 
-/** A polygon's rings clipped to the box (Sutherland–Hodgman per ring); null when the outer ring goes. */
-function clipPolygon(rings, b) {
-  const out = [];
-  for (const [i, ring] of rings.entries()) {
-    const clipped = clipRing(ring, b);
-    if (!clipped) {
-      if (i === 0) return null;
-      continue;
-    }
-    out.push(clipped);
-  }
-  return out;
-}
-
-function clipRing(ring, b) {
-  let pts = ring.slice();
-  if (pts.length > 1 && samePoint(pts[0], pts[pts.length - 1])) pts.pop();
-  const edges = [
-    (p) => p[0] >= b.x0,
-    (p) => p[0] <= b.x1,
-    (p) => p[1] >= b.y0,
-    (p) => p[1] <= b.y1,
+/**
+ * Polygons (each its outer ring and holes) intersected with the box as whole polygons, as
+ * the parts of them inside it: a concave polygon can split into several, a hole stays a
+ * hole (or cuts the part's edge), and a box inside a hole gives nothing. Clipping each ring
+ * on its own would keep the outer ring across a hole and advertise an area the polygon
+ * excludes.
+ */
+function clipPolygons(polys, b) {
+  const box = [
+    [
+      [b.x0, b.y0],
+      [b.x1, b.y0],
+      [b.x1, b.y1],
+      [b.x0, b.y1],
+      [b.x0, b.y0],
+    ],
   ];
-  const cut = [
-    (p, q) => lerpAt(p, q, 0, b.x0),
-    (p, q) => lerpAt(p, q, 0, b.x1),
-    (p, q) => lerpAt(p, q, 1, b.y0),
-    (p, q) => lerpAt(p, q, 1, b.y1),
-  ];
-  for (let e = 0; e < 4 && pts.length; e++) {
-    const keep = edges[e];
-    const next = [];
-    for (let i = 0; i < pts.length; i++) {
-      const cur = pts[i];
-      const prev = pts[(i + pts.length - 1) % pts.length];
-      if (keep(cur)) {
-        if (!keep(prev)) next.push(cut[e](prev, cur));
-        next.push(cur);
-      } else if (keep(prev)) {
-        next.push(cut[e](prev, cur));
-      }
-    }
-    pts = next;
+  const flat = polys
+    .map((rings) => rings.filter((r) => r.length >= 3).map((r) => r.map((p) => [p[0], p[1]])))
+    .filter((rings) => rings.length > 0);
+  if (!flat.length) return [];
+  let out;
+  try {
+    out = polygonClipping.intersection(flat, box);
+  } catch {
+    return []; // a polygon too degenerate to intersect: nothing of it is carried
   }
-  if (pts.length < 3) return null;
-  return [...pts, pts[0]];
+  // Keep a third coordinate: the polygon's own corners keep theirs, the new ones (on the
+  // box's edges) take the z of the polygon's first position.
+  const extra = new Map();
+  for (const rings of polys) for (const r of rings) for (const p of r) if (p.length > 2) extra.set(`${p[0]},${p[1]}`, p.slice(2));
+  if (!extra.size) return out;
+  const first = polys.flat(2).find((p) => p.length > 2)?.slice(2) ?? [];
+  return out.map((rings) => rings.map((r) => r.map((p) => [p[0], p[1], ...(extra.get(`${p[0]},${p[1]}`) ?? first)])));
 }
 
 /** A line clipped to the box (Liang–Barsky per segment), as the runs of it that are inside. */
@@ -214,13 +207,6 @@ function clipSegment(p, q, b) {
   if (t0 > t1) return null;
   const at = (t) => (t === 0 ? p : t === 1 ? q : [p[0] + t * dx, p[1] + t * dy, ...p.slice(2)]);
   return [at(t0), at(t1)];
-}
-
-function lerpAt(p, q, axis, value) {
-  const t = (value - p[axis]) / (q[axis] - p[axis]);
-  const out = [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), ...p.slice(2)];
-  out[axis] = value;
-  return out;
 }
 
 function samePoint(a, b) {

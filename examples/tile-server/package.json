@@ -32,6 +32,7 @@
     "express": "^4.21.2",
     "h5wasm": "^0.10.3",
     "hyparquet": "^1.29.2",
+    "polygon-clipping": "^0.15.7",
     "sharp": "^0.33.5",
     "umap-js": "^1.4.0"
   }
