@@ -1,0 +1,341 @@
+<div class="ms-body">
+  <!-- Model -->
+  <div class="sc-section">
+    <span class="sc-lbl">Model</span>
+    <p-select
+      class="sc-full"
+      [options]="models"
+      optionLabel="label"
+      optionValue="id"
+      [ngModel]="modelId()"
+      (ngModelChange)="setModel($event)"
+      [disabled]="busy()"
+      appendTo="body"
+      ariaLabel="micro-sam model"
+      size="small"
+    ></p-select>
+    @if (modelInfo) {
+      <small class="sc-hint ms-model-info" [innerHTML]="modelInfo"></small>
+    }
+  </div>
+
+  <!-- Automatic segmentation -->
+  <div class="sc-panel" [class.open]="open().auto">
+    <div class="sc-panel-head" (click)="toggle('auto')">
+      <i class="pi pi-th-large"></i>
+      <span class="sc-panel-title">Automatic segmentation</span>
+      <i class="pi" [class.pi-chevron-down]="open().auto" [class.pi-chevron-right]="!open().auto"></i>
+    </div>
+    @if (open().auto) {
+      <div class="sc-panel-body">
+        <small class="sc-hint">Every object in the view, or only inside the rectangles you draw.</small>
+        <div class="ms-buttons">
+          <p-button
+            label="Segment slice"
+            icon="pi pi-stop"
+            size="small"
+            [disabled]="busy()"
+            pTooltip="Segment every object in the view (or in the drawn rectangles), on this slice"
+            tooltipPosition="bottom"
+            (onClick)="segment('2d')"
+          ></p-button>
+          <p-button
+            label="Segment stack (3-D)"
+            icon="pi pi-clone"
+            size="small"
+            [disabled]="busy()"
+            pTooltip="Segment every object in the view (or in the drawn rectangles) through the whole stack"
+            tooltipPosition="bottom"
+            (onClick)="segment('3d')"
+          ></p-button>
+        </div>
+        <button
+          type="button"
+          class="sc-disclosure"
+          [attr.aria-expanded]="showParams()"
+          (click)="showParams.set(!showParams())"
+        >
+          <i class="pi" [class.pi-chevron-down]="showParams()" [class.pi-chevron-right]="!showParams()"></i>
+          Parameters
+          <small>model defaults unless changed</small>
+        </button>
+        @if (showParams()) {
+          <div class="ms-params">
+            <div class="sc-row">
+              <span class="sc-lbl">For</span>
+              <p-selectButton
+                [options]="dimsOptions"
+                optionLabel="label"
+                optionValue="value"
+                [(ngModel)]="dims"
+                [allowEmpty]="false"
+                size="small"
+                ariaLabel="Parameters for"
+              ></p-selectButton>
+            </div>
+            @for (f of fields; track f.key) {
+              <div class="sc-row">
+                <span class="sc-lbl" [pTooltip]="f.help" tooltipPosition="left">{{ f.label }}</span>
+                <p-inputNumber
+                  [ngModel]="params[dims][f.key]"
+                  (ngModelChange)="setParam(f.key, $event)"
+                  [min]="0"
+                  [step]="f.step"
+                  [minFractionDigits]="f.digits"
+                  [maxFractionDigits]="f.digits"
+                  [showButtons]="true"
+                  buttonLayout="horizontal"
+                  incrementButtonIcon="pi pi-plus"
+                  decrementButtonIcon="pi pi-minus"
+                  [ariaLabel]="f.label"
+                  [pTooltip]="f.help"
+                  tooltipPosition="left"
+                  size="small"
+                  class="ms-number"
+                ></p-inputNumber>
+              </div>
+            }
+            <p-button
+              label="Model defaults"
+              icon="pi pi-refresh"
+              size="small"
+              [text]="true"
+              pTooltip="Reset the parameters to the model's defaults"
+              tooltipPosition="bottom"
+              (onClick)="resetParams()"
+            ></p-button>
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  <!-- Interactive 3-D and tracking -->
+  <div class="sc-panel" [class.open]="open().propagate">
+    <div class="sc-panel-head" (click)="toggle('propagate')">
+      <i class="pi pi-sort-alt"></i>
+      <span class="sc-panel-title">Interactive 3-D and tracking</span>
+      <i class="pi" [class.pi-chevron-down]="open().propagate" [class.pi-chevron-right]="!open().propagate"></i>
+    </div>
+    @if (open().propagate) {
+      <div class="sc-panel-body">
+        <small class="sc-hint">
+          Draw a rectangle around each object on this slice, then follow them through the stack. Tracking runs
+          forward from this frame; the stack axis is the time axis.
+        </small>
+        <div class="ms-buttons">
+          <p-button
+            label="Propagate through z"
+            icon="pi pi-arrows-v"
+            size="small"
+            [disabled]="busy()"
+            pTooltip="Segment the boxed objects on every slice of the volume"
+            tooltipPosition="bottom"
+            (onClick)="propagate('z')"
+          ></p-button>
+          <p-button
+            label="Track through t"
+            icon="pi pi-arrow-right"
+            size="small"
+            [disabled]="busy()"
+            pTooltip="Track the boxed objects forward through the frames, one track per box"
+            tooltipPosition="bottom"
+            (onClick)="propagate('t')"
+          ></p-button>
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Pixel classification -->
+  <div class="sc-panel" [class.open]="open().pixel">
+    <div class="sc-panel-head" (click)="toggle('pixel')">
+      <i class="pi pi-palette"></i>
+      <span class="sc-panel-title">Pixel classification</span>
+      <i class="pi" [class.pi-chevron-down]="open().pixel" [class.pi-chevron-right]="!open().pixel"></i>
+    </div>
+    @if (open().pixel) {
+      <div class="sc-panel-body">
+        <small class="sc-hint">Pick a class's brush and paint scribbles on the image, then train.</small>
+        <ng-container [ngTemplateOutlet]="classList" [ngTemplateOutletContext]="{ task: 'pixel' }"></ng-container>
+        <div class="ms-buttons">
+          <p-button
+            label="Train & classify"
+            icon="pi pi-play"
+            size="small"
+            [disabled]="busy()"
+            pTooltip="Train on the scribbles, then classify the view"
+            tooltipPosition="bottom"
+            (onClick)="trainPixels()"
+          ></p-button>
+          <p-button
+            label="Classify view"
+            icon="pi pi-eye"
+            size="small"
+            severity="secondary"
+            [disabled]="busy()"
+            pTooltip="Classify the view with the current classifier"
+            tooltipPosition="bottom"
+            (onClick)="predictPixels()"
+          ></p-button>
+        </div>
+        <ng-container [ngTemplateOutlet]="forestIo" [ngTemplateOutletContext]="{ task: 'pixel' }"></ng-container>
+      </div>
+    }
+  </div>
+
+  <!-- Object classification -->
+  <div class="sc-panel" [class.open]="open().object">
+    <div class="sc-panel-head" (click)="toggle('object')">
+      <i class="pi pi-tags"></i>
+      <span class="sc-panel-title">Object classification</span>
+      <i class="pi" [class.pi-chevron-down]="open().object" [class.pi-chevron-right]="!open().object"></i>
+    </div>
+    @if (open().object) {
+      <div class="sc-panel-body">
+        <small class="sc-hint">
+          Select objects (outlines) and press their class to label them, then train. Correct a prediction the same
+          way and train again.
+        </small>
+        <ng-container [ngTemplateOutlet]="classList" [ngTemplateOutletContext]="{ task: 'object' }"></ng-container>
+        <div class="ms-buttons">
+          <p-button
+            label="Train & predict"
+            icon="pi pi-play"
+            size="small"
+            [disabled]="busy()"
+            pTooltip="Train on the labelled objects, then classify the others in the view"
+            tooltipPosition="bottom"
+            (onClick)="trainObjects()"
+          ></p-button>
+          <p-button
+            label="Apply to all slices"
+            icon="pi pi-clone"
+            size="small"
+            severity="secondary"
+            [disabled]="busy()"
+            pTooltip="Classify the objects of every slice"
+            tooltipPosition="bottom"
+            (onClick)="applyObjectsToAll()"
+          ></p-button>
+        </div>
+        <ng-container [ngTemplateOutlet]="forestIo" [ngTemplateOutletContext]="{ task: 'object' }"></ng-container>
+      </div>
+    }
+  </div>
+
+  <!-- Status -->
+  <div class="ms-status">
+    @if (busy()) {
+      <div class="sc-row">
+        @if (progress() >= 0) {
+          <p-progressBar class="ms-progress" [value]="progress() * 100" [showValue]="false"></p-progressBar>
+        } @else {
+          <p-progressBar class="ms-progress" mode="indeterminate"></p-progressBar>
+        }
+        <p-button
+          label="Cancel"
+          icon="pi pi-times"
+          size="small"
+          severity="secondary"
+          [outlined]="true"
+          (onClick)="cancel()"
+        ></p-button>
+      </div>
+    }
+    @if (status()) {
+      <small class="sc-hint">{{ status() }}</small>
+    }
+    <div class="ms-message" role="status" [class.sc-error]="message().error">{{ message().text }}</div>
+  </div>
+</div>
+
+<!-- A classifier's classes: colour, name, its action (paint or label) and remove. -->
+<ng-template #classList let-task="task">
+  <div class="ms-classes">
+    @for (c of classes(task); track c.id) {
+      <div class="ms-class">
+        <hex-color-picker [color]="c.color" (colorChange)="recolorClass(task, c, $event)"></hex-color-picker>
+        <input
+          type="text"
+          pInputText
+          pSize="small"
+          class="ms-class-name"
+          [value]="c.name"
+          (change)="renameClass(task, c, $any($event.target).value)"
+          aria-label="Class name"
+        />
+        @if (task === 'pixel') {
+          <p-button
+            label="Paint"
+            icon="pi pi-pencil"
+            size="small"
+            [outlined]="true"
+            [disabled]="busy()"
+            [pTooltip]="'Paint ' + c.name + ' scribbles with the brush'"
+            tooltipPosition="bottom"
+            (onClick)="paint(c)"
+          ></p-button>
+        } @else {
+          <p-button
+            label="Label"
+            icon="pi pi-tag"
+            size="small"
+            [outlined]="true"
+            [disabled]="busy()"
+            [pTooltip]="'Give the selected objects the class ' + c.name"
+            tooltipPosition="bottom"
+            (onClick)="label(c)"
+          ></p-button>
+        }
+        <p-button
+          icon="pi pi-trash"
+          size="small"
+          severity="warn"
+          [text]="true"
+          [disabled]="busy() || classes(task).length <= 2"
+          [pTooltip]="'Remove ' + c.name"
+          tooltipPosition="bottom"
+          [ariaLabel]="'Remove ' + c.name"
+          (onClick)="removeClass(task, c)"
+        ></p-button>
+      </div>
+    }
+    <p-button
+      label="Add class"
+      icon="pi pi-plus"
+      size="small"
+      [text]="true"
+      [disabled]="busy()"
+      class="ms-add"
+      (onClick)="addClass(task)"
+    ></p-button>
+  </div>
+</ng-template>
+
+<!-- A classifier's .forest.json export and import. -->
+<ng-template #forestIo let-task="task">
+  <div class="ms-io">
+    <p-button
+      label="Export"
+      icon="pi pi-download"
+      size="small"
+      [text]="true"
+      [disabled]="busy()"
+      pTooltip="Save the classifier as a .forest.json file"
+      tooltipPosition="bottom"
+      (onClick)="exportForest(task)"
+    ></p-button>
+    <p-button
+      label="Import"
+      icon="pi pi-upload"
+      size="small"
+      [text]="true"
+      [disabled]="busy()"
+      pTooltip="Use a .forest.json classifier (trained here or on the server)"
+      tooltipPosition="bottom"
+      (onClick)="file.click()"
+    ></p-button>
+    <input #file type="file" accept=".json,application/json" hidden (change)="importForest(task, file)" />
+  </div>
+</ng-template>

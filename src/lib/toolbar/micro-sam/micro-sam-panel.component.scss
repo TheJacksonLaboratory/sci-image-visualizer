@@ -1,0 +1,142 @@
+// The look of the spatial-omics dialog: its collapsible sections, rows, labels and hints.
+@use '../../spatial-controls/spatial-panel';
+
+:host {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.ms-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+// The sections keep their own spacing from .ms-body's gap.
+.sc-panel {
+  margin-bottom: 0;
+}
+
+.sc-panel-head > .pi:first-child {
+  font-size: 0.85rem;
+}
+
+.ms-model-info {
+  line-height: 1.35;
+}
+
+.ms-buttons,
+.ms-io {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.ms-io {
+  gap: 0;
+  margin-top: -0.2rem;
+}
+
+.ms-params {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-left: 1.1rem;
+
+  p-button {
+    align-self: flex-start;
+  }
+}
+
+:host ::ng-deep .ms-number {
+  flex: 1 1 0;
+  min-width: 0;
+
+  .p-inputnumber {
+    width: 100%;
+  }
+
+  input {
+    width: 100%;
+    min-width: 0;
+    text-align: center;
+  }
+}
+
+.ms-classes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+
+  .ms-add {
+    align-self: flex-start;
+  }
+}
+
+.ms-class {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ms-class-name {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ms-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--p-content-border-color, #dee2e6);
+}
+
+.ms-progress {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+:host ::ng-deep .ms-progress .p-progressbar {
+  height: 6px;
+}
+
+.ms-message {
+  min-height: 1.2em;
+  font-size: 0.82rem;
+}
+
+// The spatial-omics dialog's disclosure row (its own stylesheet, not the shared partial).
+.sc-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.2rem 0;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+
+  i {
+    font-size: 0.7rem;
+    color: var(--p-text-muted-color, #6c757d);
+  }
+
+  small {
+    font-weight: 400;
+    color: var(--p-text-muted-color, #6c757d);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover {
+    color: var(--p-primary-color, #3b82f6);
+  }
+}

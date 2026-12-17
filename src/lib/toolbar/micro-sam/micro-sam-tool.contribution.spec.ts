@@ -1,3 +1,6 @@
+import { ApplicationRef, Injector } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { BehaviorSubject, Subject, of } from 'rxjs';
 
 import { dialogToolContributions } from '../../contracts/toolbar-tool.contract';
@@ -5,6 +8,7 @@ import type { ToolDialogContext } from '../../contracts/toolbar-tool.contract';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
 import { MICRO_SAM_TOOL_ID, MicroSamToolContribution } from './micro-sam-tool.contribution';
 import type { MicroSamService } from './micro-sam.service';
+import { MicroSamPanelComponent } from './micro-sam-panel.component';
 
 const DEFAULTS = {
   foregroundThreshold: 0.5,
@@ -57,7 +61,9 @@ function fakeService() {
 
 function mount() {
   const service = fakeService();
-  const tool = new MicroSamToolContribution(service as unknown as MicroSamService);
+  TestBed.configureTestingModule({ imports: [NoopAnimationsModule] });
+  const injector = TestBed.inject(Injector);
+  const tool = new MicroSamToolContribution(service as unknown as MicroSamService, injector);
   const armBrush = jest.fn();
   const ctx = {
     visualizer: {},
@@ -70,27 +76,63 @@ function mount() {
   const session = tool.activate(ctx);
   const teardown = tool.mount(host, ctx);
   void session;
-  const button = (label: string, n = 0) =>
-    Array.from(host.querySelectorAll('button')).filter((b) => b.textContent === label)[n] as HTMLButtonElement;
-  const message = () => host.querySelector('[role=status]')!.textContent;
-  return { service, host, button, message, armBrush, teardown, tool };
+  const appRef = TestBed.inject(ApplicationRef);
+  const render = () => appRef.tick();
+  /** A button by its label (PrimeNG renders the label in a span inside the button). */
+  const button = (label: string, n = 0) => {
+    render();
+    return Array.from(host.querySelectorAll('button')).filter((b) => b.textContent?.trim() === label)[n] as
+      HTMLButtonElement | undefined;
+  };
+  const click = (label: string, n = 0) => {
+    const b = button(label, n);
+    if (!b) throw new Error(`no button ${label}`);
+    b.click();
+  };
+  /** Open a collapsed section by its title. */
+  const openSection = (title: string) => {
+    render();
+    const head = Array.from(host.querySelectorAll('.sc-panel-head')).find((h) => h.textContent?.includes(title));
+    (head as HTMLElement).click();
+    render();
+  };
+  const message = () => {
+    render();
+    return host.querySelector('[role=status]')!.textContent?.trim();
+  };
+  return { service, host, button, click, openSection, message, armBrush, teardown, tool, render };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('MicroSamToolContribution', () => {
+  afterEach(() => document.body.replaceChildren());
+
   it('is a valid dialog tool', () => {
     const { tool } = mount();
     expect(dialogToolContributions([tool])).toEqual([tool]);
     expect(tool.id).toBe(MICRO_SAM_TOOL_ID);
   });
 
+  it('renders PrimeNG controls in the collapsible sections', () => {
+    const { host, render } = mount();
+    render();
+    expect(host.querySelector('siv-micro-sam-panel')).not.toBeNull();
+    expect(host.querySelector('p-select')).not.toBeNull();
+    expect(host.querySelectorAll('.sc-panel').length).toBe(4);
+    expect(host.querySelectorAll('p-button').length).toBeGreaterThan(3);
+  });
+
   it('runs automatic segmentation with the parameters shown', async () => {
-    const { service, host, button, message } = mount();
-    const minSize = host.querySelector('input[aria-label="Minimum size (px)"]') as HTMLInputElement;
-    expect(minSize.value).toBe('50');
-    minSize.value = '80';
-    button('Segment slice').click();
+    const { service, click, button, message, render, host } = mount();
+    render();
+    (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
+    render();
+    expect(host.querySelectorAll('p-inputnumber').length).toBe(5);
+    const panel = TestBedPanel();
+    panel.setParam('minSize', 80);
+    render();
+    click('Segment slice');
     await flush();
     expect(service.segmentAutomatically).toHaveBeenCalledWith(
       expect.anything(),
@@ -98,73 +140,95 @@ describe('MicroSamToolContribution', () => {
       expect.objectContaining({ minSize: 80 }),
     );
     expect(message()).toBe('4 objects segmented.');
-    button('Segment stack (3-D)').click();
+    click('Segment stack (3-D)');
     await flush();
     expect(service.segmentAutomatically).toHaveBeenLastCalledWith(expect.anything(), '3d', DEFAULTS);
+    // An emptied or negative field keeps the value.
+    panel.setParam('minSize', null);
+    panel.setParam('minSize', -3);
+    expect(panel.params['2d'].minSize).toBe(80);
+    expect(button('Model defaults')).toBeDefined();
+    click('Model defaults');
+    expect(panel.params['2d'].minSize).toBe(50);
   });
 
   it('propagates through z and tracks through t', async () => {
-    const { service, button, message } = mount();
-    button('Propagate through z').click();
+    const { service, click, message } = mount();
+    click('Propagate through z');
     await flush();
     expect(service.propagate).toHaveBeenCalledWith(expect.anything(), 'z');
-    button('Track through t').click();
+    click('Track through t');
     await flush();
     expect(service.propagate).toHaveBeenLastCalledWith(expect.anything(), 't');
     expect(message()).toContain('9');
   });
 
   it('paints a pixel class with the brush, and trains the classifiers', async () => {
-    const { service, button, armBrush, message } = mount();
-    button('Paint').click();
+    const { service, click, openSection, armBrush, message } = mount();
+    openSection('Pixel classification');
+    click('Paint');
     expect(armBrush).toHaveBeenCalledWith({ label: 'Tumor', color: '#ff0000' });
-    button('Train & classify').click();
+    click('Train & classify');
     await flush();
     expect(service.trainPixels).toHaveBeenCalled();
-    button('Label', 1).click();
+    openSection('Object classification');
+    click('Label', 1);
     expect(service.labelSelected).toHaveBeenCalledWith(expect.anything(), 2);
     expect(message()).toBe('2 labelled B.');
-    button('Train & predict').click();
+    click('Train & predict');
     await flush();
     expect(service.trainObjects).toHaveBeenCalled();
-    button('Apply to all slices').click();
+    click('Apply to all slices');
     await flush();
     expect(message()).toBe('7 objects classified.');
   });
 
+  it('keeps at least two classes', () => {
+    const { host, openSection } = mount();
+    openSection('Pixel classification');
+    const remove = host.querySelector('button[aria-label="Remove Tumor"]') as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+  });
+
   it('shows errors, and a cancelled run as cancelled', async () => {
-    const { service, button, message } = mount();
+    const { service, click, message, host } = mount();
     service.propagate.mockRejectedValueOnce(new Error('Draw a rectangle'));
-    button('Propagate through z').click();
+    click('Propagate through z');
     await flush();
     expect(message()).toBe('Draw a rectangle');
+    expect(host.querySelector('[role=status]')!.classList).toContain('sc-error');
     service.propagate.mockRejectedValueOnce(new DOMException('x', 'AbortError'));
-    button('Propagate through z').click();
+    click('Propagate through z');
     await flush();
     expect(message()).toBe('Cancelled.');
   });
 
   it('disables the buttons while busy and offers Cancel', () => {
-    const { service, button } = mount();
-    const cancel = button('Cancel');
-    expect(cancel.style.display).toBe('none');
+    const { service, button, click } = mount();
+    expect(button('Cancel')).toBeUndefined();
     service.status.busy$.next(true);
-    expect(button('Segment slice').disabled).toBe(true);
-    expect(cancel.style.display).toBe('');
-    cancel.click();
+    expect(button('Segment slice')!.disabled).toBe(true);
+    click('Cancel');
     expect(service.cancel).toHaveBeenCalled();
     service.status.busy$.next(false);
-    expect(button('Segment slice').disabled).toBe(false);
+    expect(button('Segment slice')!.disabled).toBe(false);
+    expect(button('Cancel')).toBeUndefined();
   });
 
   it('switches the model and reloads its defaults; the teardown empties the dialog', () => {
     const { service, host, teardown } = mount();
-    const select = host.querySelector('select[aria-label="micro-sam model"]') as HTMLSelectElement;
-    select.value = 'microsam2-hvit-s-cells';
-    select.dispatchEvent(new Event('change'));
+    TestBedPanel().setModel('microsam2-hvit-s-cells');
     expect(service.setModel).toHaveBeenCalledWith('microsam2-hvit-s-cells');
     expect(service.autoDefaults).toHaveBeenCalledTimes(4);
     teardown();
     expect(host.childElementCount).toBe(0);
   });
 });
+
+/** The mounted panel's component instance (the last one mounted). */
+function TestBedPanel(): MicroSamPanelComponent {
+  const el = Array.from(document.querySelectorAll('siv-micro-sam-panel')).pop()!;
+  return (window as unknown as { ng: { getComponent: (e: Element) => MicroSamPanelComponent } }).ng.getComponent(
+    el,
+  );
+}
