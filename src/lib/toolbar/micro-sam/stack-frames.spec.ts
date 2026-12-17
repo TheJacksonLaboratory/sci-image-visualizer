@@ -93,6 +93,34 @@ describe('stack frames', () => {
     expect(v.cropImageRegion).toHaveBeenCalledWith({ x0: 4, y0: 6, x1: 24, y1: 16 }, 1);
   });
 
+  it('a slice missing from the cache falls back to the tile server, slice by slice', async () => {
+    const tiles = { zoomOnRegion: jest.fn(() => of(new ArrayBuffer(0))) } as unknown as TileAccessPort;
+    const v = {
+      ...(viz(4, 32, 32) as object),
+      // Slices 0–2 are held by the backend; slice 3 is not.
+      cropImageRegion: jest.fn(async (box: { x0: number; y0: number }, z?: number) =>
+        z === 3
+          ? null
+          : {
+              data: new Uint8ClampedArray(20 * 20 * 4).fill((z ?? 0) * 10),
+              width: 20,
+              height: 20,
+              origin: { x: box.x0, y: box.y0, scaleX: 2, scaleY: 2 },
+            },
+      ),
+    };
+    const f = (await openStackFrames(v as never, { current: 1, tiles }))!;
+    expect(f).toMatchObject({ depth: 4, source: 'cache' });
+    expect((await f.read(2)).data[0]).toBe(20);
+    expect(tiles.zoomOnRegion).not.toHaveBeenCalled();
+    // jsdom cannot decode the server's image, so the read fails, but only after asking the server.
+    await expect(f.read(3)).rejects.toThrow('from the server');
+    expect(tiles.zoomOnRegion).toHaveBeenCalledWith(expect.anything(), { x: 0, y: 0, width: 20, height: 20 }, 3);
+    // Without tile access, a missing slice is reported as not loaded.
+    const g = (await openStackFrames(v as never, { current: 1 }))!;
+    await expect(g.read(3)).rejects.toThrow('not loaded');
+  });
+
   it('slices the backend does not hold come from the tile server, at the cut-out size', async () => {
     const tiles = { zoomOnRegion: jest.fn(() => of(new ArrayBuffer(0))) } as unknown as TileAccessPort;
     const v = {

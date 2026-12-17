@@ -56,10 +56,10 @@ export const MAX_FRAME_PIXELS = 2048 * 2048;
  * - the slice on screen is cut with the browser slide-crop, `IVisualizer.cropImageRegion`
  *   (the crop Cellpose-SAM's rectangles use), or, for a backend without one, from the
  *   screen readback (`captureView` + `sampleCaptureRect`);
- * - a stack's other slices come from the same slide-crop when the backend holds them
- *   (Plotly's frames), else from the tile server's crop of the same area (`fetchCrop`),
- *   at the frame size, so every slice lines up. With neither, the stack has the one
- *   slice on screen.
+ * - a stack's other slices come, slice by slice, from the same slide-crop when the
+ *   backend holds that slice (Plotly's frames), else from the tile server's crop of the
+ *   same area (`fetchCrop`), at the frame size, so every slice lines up. With neither,
+ *   the stack has the one slice on screen.
  *
  * `area` (image coordinates) is a drawn region: the frames cover its part inside the
  * view. Null when nothing is on screen or the area misses the view.
@@ -107,40 +107,30 @@ export async function openStackFrames(
   };
   if (depth < 2) return screenOnly;
 
-  // Other slices: the slide-crop when the backend holds them, else the tile server.
+  // Other slices, each on its own: the slide-crop when the backend holds that slice,
+  // else the tile server's crop of the same area. `source` names what the slice after
+  // the one on screen comes from.
+  const cropAt = crop && viz.cropImageRegion ? viz.cropImageRegion.bind(viz) : null;
+  const tiles = opts.tiles ?? null;
   const other = (opts.current + 1) % depth;
-  const cached = crop && viz.cropImageRegion ? await viz.cropImageRegion(box, other) : null;
-  if (cached && viz.cropImageRegion) {
-    const cropAt = viz.cropImageRegion.bind(viz);
+  const cached = cropAt ? await cropAt(box, other) : null;
+  if (cached || tiles) {
     return {
       depth,
       current: opts.current,
       rect,
       width,
       height,
-      source: 'cache',
+      source: cached ? 'cache' : 'tiles',
       read: async (z) => {
         if (z === opts.current) return copy();
-        const c = await cropAt(box, z);
-        if (!c) throw new Error(`Slice ${z + 1} is not loaded.`);
-        return fit(c);
-      },
-    };
-  }
-  if (opts.tiles) {
-    const tiles = opts.tiles;
-    return {
-      depth,
-      current: opts.current,
-      rect,
-      width,
-      height,
-      source: 'tiles',
-      read: async (z) => {
-        const c = await fetchCrop(tiles, rect, width, height, z);
-        if (!c) throw new Error(`Could not read slice ${z + 1} from the server.`);
+        const c = cropAt ? await cropAt(box, z) : null;
+        if (c) return fit(c);
+        if (!tiles) throw new Error(`Slice ${z + 1} is not loaded.`);
+        const t = await fetchCrop(tiles, rect, width, height, z);
+        if (!t) throw new Error(`Could not read slice ${z + 1} from the server.`);
         // A server rounds the size: bring it to the frame's, so every slice lines up.
-        return fit(c);
+        return fit(t);
       },
     };
   }
