@@ -320,11 +320,15 @@ rectangle). It does no cropping of its own: `stack-frames.ts` cuts the slice on 
 slide-crop Cellpose-SAM uses (`cropImageRegion`, served as `IVisualizer.cropImageRegion` by each
 backend with cached pixels and forwarded by the router; the cut-out comes with its `CropOrigin`, as the
 JIT slide-crop reports it), falling back to the screen readback (`captureView` + `sampleCaptureRect`).
-Other slices come from the same slide-crop when the backend holds them (Plotly's frames), else from the
-tile server's crop of the same area (`fetchCrop` through `TILE_ACCESS_PORT`); `propagation.ts` runs the
-z (both directions, memory cleared between) and t (forward) loops; `micro-sam-regions.ts` turns masks,
-label images and class maps into regions and commits several slices at once through the stack-mode
-region session. Runs go through `SamSessionService.withSession`, so the model-residency rule holds.
+Other slices come, slice by slice, from the same slide-crop when the backend holds that slice (Plotly's
+frames), else from the tile server's crop of the same area (`fetchCrop` through `TILE_ACCESS_PORT`);
+`propagation.ts` runs the z (both directions, memory cleared between) and t (forward) loops, handing each
+mask over as it is computed so it is contoured at once; `micro-sam-regions.ts` turns masks, label images
+and class maps into regions and commits several slices at once through the stack-mode region session.
+Runs go through `SamSessionService.withModelSession`: the dialog's model is used for the run without
+becoming the Segment toolbar's model, and the model-residency rule holds. A cancelled run writes nothing:
+each run checks its signal right before it commits, and classifying every slice stages its labels until
+then.
 
 Not done in the browser: AnyUp and classical features, tiling (a view is read at up to 2048² pixels and
 the model sees 1024²), a T axis distinct from z (tracking uses the stack axis), lineage (divisions).

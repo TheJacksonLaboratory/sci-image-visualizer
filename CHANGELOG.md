@@ -32,7 +32,8 @@ file was added.
     The pixels come from the library's crop engines: the browser slide-crop Cellpose-SAM uses, and the
     tile server's crop for slices the viewer does not hold. A host can hide the tool with
     `toolbarTools.microSam = false`. The models load through the shared SAM session, so the
-    one-model-per-tab rule holds.
+    one-model-per-tab rule holds, without changing the model the Segment toolbar uses. Cancel stops a
+    run without changing any region.
 - **µSAM2 vision encoders load in onnxruntime-web**: the SAM2 engine creates the encoder session with
   graph optimizations disabled. onnxruntime-web 1.26 refuses every SAM 2.1 / µSAM2 vision encoder
   otherwise (`[ShapeInferenceError] Can't merge shape info`); with them off it matches Python
