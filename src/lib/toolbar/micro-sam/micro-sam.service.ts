@@ -110,8 +110,11 @@ interface Samples {
  * Provided in root and, like the other tool services, per viewer by
  * `provideVisualization()`: the classes, training samples and forests survive the
  * tool dialog closing and the view being re-rendered on a slice change. The model
- * session is the shared root {@link SamSessionService}, so its residency holds
- * (one model per tab). One run at a time; {@link cancel} stops it.
+ * session comes from the shared root {@link SamSessionService}
+ * ({@link SamSessionService.withModelSession}): the dialog's model is used for the run
+ * without becoming the Segment toolbar's model, and its residency holds (one model per
+ * tab). One run at a time; {@link cancel} stops it, and a cancelled run changes no
+ * region (every run checks its signal right before it writes).
  *
  * Everything works on the view on screen (the area the user sees, at the resolution
  * it is displayed or read back from the tile server), slice by slice: a 3-D run and a
@@ -641,8 +644,8 @@ export class MicroSamService {
       const abort = (this.abort = new AbortController());
       this.runProgress$.next(-1);
       try {
-        if (this.sam.getModel().id !== this.modelId) this.sam.setModel(this.modelId);
-        return await this.sam.withSession(async (acquire) => {
+        // The dialog's model, used for this run only: the Segment toolbar keeps its own.
+        return await this.sam.withModelSession(this.modelId, async (acquire) => {
           this.status.status$.next(`Loading ${this.getModel().label}…`);
           const session = await acquire((f) => this.status.progress$.next(f));
           this.status.progress$.next(-1);

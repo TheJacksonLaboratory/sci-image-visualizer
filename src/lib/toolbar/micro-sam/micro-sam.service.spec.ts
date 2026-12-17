@@ -162,9 +162,14 @@ function fakeViz(regions: Region[] = [], opts: { selected?: number[] } = {}) {
 function setup() {
   const sam = new SamSessionService();
   const session = fakeSession();
-  sam.useSessionFactory(async () => session);
+  // The model each session load was for.
+  const loads: string[] = [];
+  sam.useSessionFactory(async () => ({
+    ...session,
+    loadModel: async (m: { id: string }) => void loads.push(m.id),
+  }));
   const service = new MicroSamService(sam);
-  return { sam, service, session };
+  return { sam, service, session, loads };
 }
 
 const params: SamAutoSegmentParams = {
@@ -180,14 +185,32 @@ const params: SamAutoSegmentParams = {
 describe('MicroSamService', () => {
   afterEach(() => (frames = null));
 
-  it('uses the micro-sam2 default model and switches the shared SAM session to it for a run', async () => {
-    const { sam, service } = setup();
+  it("runs on the dialog's model without changing the Segment toolbar's model", async () => {
+    const { sam, service, loads } = setup();
+    sam.setModel('microsam-vit-t-lm');
     expect(service.getModelId()).toBe(DEFAULT_SAM2_MODEL_ID);
     frames = stack(1);
     const { viz } = fakeViz();
     await service.segmentAutomatically(viz, '2d', params);
-    expect(sam.getModel().id).toBe(DEFAULT_SAM2_MODEL_ID);
+    expect(loads).toEqual([DEFAULT_SAM2_MODEL_ID]);
+    // The toolbar's box and point tools still use (and show) their own model …
+    expect(sam.getModel().id).toBe('microsam-vit-t-lm');
+    // … and an ordinary Segment action after the dialog run loads that model.
+    await sam.withSession((acquire) => acquire());
+    expect(loads).toEqual([DEFAULT_SAM2_MODEL_ID, 'microsam-vit-t-lm']);
+    // The dialog's next run reuses nothing stale: it loads its model again.
+    await service.segmentAutomatically(viz, '2d', params);
+    expect(loads).toEqual([DEFAULT_SAM2_MODEL_ID, 'microsam-vit-t-lm', DEFAULT_SAM2_MODEL_ID]);
     expect(service.autoDefaults('2d').foregroundThreshold).toBeGreaterThan(0);
+  });
+
+  it('when the toolbar already uses the dialog model, the run shares its session', async () => {
+    const { sam, service, loads } = setup();
+    sam.setModel(DEFAULT_SAM2_MODEL_ID);
+    frames = stack(1);
+    await service.segmentAutomatically(fakeViz().viz, '2d', params);
+    await sam.withSession((acquire) => acquire());
+    expect(loads).toEqual([DEFAULT_SAM2_MODEL_ID]);
   });
 
   it('automatic 2-D: one region per instance, replacing the earlier automatic ones', async () => {
