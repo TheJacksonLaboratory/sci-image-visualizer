@@ -3,6 +3,7 @@ import {
   autoSegmentDefaults,
   flowDensity,
   flowInstanceSegmentation,
+  flowInstanceSegmentationAsync,
   gaussianSmooth,
   heightMap,
   labelComponents,
@@ -124,6 +125,25 @@ describe('unisam2-postprocess', () => {
     expect(ids.size).toBe(2);
     // The same object across slices.
     expect(seg[0 * 800 + 10 * 40 + 10]).toBe(seg[2 * 800 + 10 * 40 + 10]);
+  });
+
+  it('the async version gives the same labels and stops at a checkpoint once cancelled', async () => {
+    const f = discs(30, 50, [
+      { cy: 15, cx: 15, r: 10 },
+      { cy: 15, cx: 38, r: 9 },
+    ]);
+    const params = { ...PARAMS, densityThreshold: 3 };
+    let steps = 0;
+    const seg = await flowInstanceSegmentationAsync(f, params, async () => {
+      steps++;
+    });
+    expect(Array.from(seg)).toEqual(Array.from(flowInstanceSegmentation(f, params)));
+    expect(steps).toBeGreaterThan(3);
+    let n = 0;
+    const cancelled = flowInstanceSegmentationAsync(f, params, async () => {
+      if (++n === 2) throw new DOMException('Cancelled', 'AbortError');
+    });
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('gaussianSmooth preserves the sum away from the borders and mirrors at them', () => {

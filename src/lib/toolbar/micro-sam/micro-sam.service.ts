@@ -19,33 +19,27 @@ import { AsyncToolStatus } from '../tool-kit/async-tool-status';
 import type { ImageRect } from '../segmentation/view-at-scale';
 import { DEFAULT_SAM2_MODEL_ID, getSamModel, sam2Models } from '../segmentation/sam-model-registry';
 import { SamSessionService } from '../segmentation/sam-session.service';
-import {
-  EmbeddingImage,
-  OBJECT_RECIPE,
-  PIXEL_RECIPE,
-  gridLabels,
-  gridToImage,
-  objectFeatures,
-  pixelFeatures,
-} from './features';
-import { LoadedForest, forestCompatibility, fromJitForest, toJitForest, transformFeatures } from './forest-json';
+import { EmbeddingImage, OBJECT_RECIPE, PIXEL_RECIPE } from './features';
+import { LoadedForest, forestCompatibility, fromJitForest, toJitForest } from './forest-json';
+import { MicroSamComputeClient, ownBuffer } from './micro-sam-compute';
+import type { ClassifierSamples } from './micro-sam-compute-ops';
 import {
   FrameMap,
   LABELLED,
   MICRO_SAM_PIXEL_SOURCE,
   MICRO_SAM_SOURCE,
   PREDICTED,
+  RegionStyle,
   SliceTarget,
-  classMapRegions,
+  buildInSlices,
+  classStyle,
   commitSlices,
-  labelRegions,
-  maskRegion,
+  outlineRegion,
   regionBox,
   regionFrameRings,
   sliceRegions,
 } from './micro-sam-regions';
 import { propagatePrompts } from './propagation';
-import { RandomForest, predictProba, trainRandomForest } from './random-forest';
 import { FramePixels, StackFrames, openStackFrames, stackBounds } from './stack-frames';
 import { autoSegmentDefaults } from './unisam2-postprocess';
 
@@ -97,11 +91,7 @@ const DEFAULT_CLASSES: MicroSamClass[] = [
 ];
 
 /** Training samples gathered on one view (slice + area), replaced when re-gathered there. */
-interface Samples {
-  X: Float32Array;
-  y: Int32Array;
-  dim: number;
-}
+type Samples = ClassifierSamples;
 
 /**
  * The micro-sam tools: automatic segmentation (2-D and 3-D), prompt propagation
@@ -116,6 +106,11 @@ interface Samples {
  * without becoming the Segment toolbar's model, and its residency holds (one model per
  * tab). One run at a time; {@link cancel} stops it, and a cancelled run changes no
  * region (every run checks its signal right before it writes).
+ *
+ * Nothing heavy runs on the page's thread: the model runs in the SAM worker (which a
+ * cancel stops at its next step), and the outlines and the classifiers in the micro-sam
+ * compute worker ({@link MicroSamComputeClient}, terminated on cancel); the regions are
+ * then built a few milliseconds at a time.
  *
  * Everything works on the view on screen (the area the user sees, at the resolution
  * it is displayed or read back from the tile server), slice by slice: a 3-D run and a
@@ -140,6 +135,8 @@ export class MicroSamService {
   private abort: AbortController | null = null;
   /** The last embedding computed for classification, and the view it was for. */
   private embedding: { key: string; embedding: SamEmbedding; image: EmbeddingImage } | null = null;
+  /** The outlines and the classifiers, off the main thread. */
+  private readonly compute = new MicroSamComputeClient();
 
   constructor(
     private readonly sam: SamSessionService,
@@ -219,45 +216,52 @@ export class MicroSamService {
         const area = box ? (box.bounds as Rectangle) : null;
         const frames = await this.frames(viz, area);
         const firstId = nextId;
-        const style = (z: number) => (label: number) => ({
+        const style = (z: number, label: number): RegionStyle => ({
           label: `Object ${firstId + label - 1}`,
           color: OBJECT_COLORS[(firstId + label - 2) % OBJECT_COLORS.length],
           source: MICRO_SAM_SOURCE,
           properties: { microSamRun: 'auto', objectId: firstId + label - 1, ...(dims === '3d' ? { z } : {}) },
         });
-        let maxLabel = 0;
-        const put = (z: number, labels: Uint32Array, width: number, height: number) => {
-          for (const l of labels) if (l > maxLabel) maxLabel = l;
-          const regions = labelRegions(labels, { rect: frames.rect, width, height }, style(z), params.minSize);
-          if (regions.length) added.set(z, (added.get(z) ?? []).concat(regions));
-          return regions.length;
-        };
-        let n = 0;
+        let out;
+        let base = 0; // the slice the label image starts at
         if (dims === '2d' || frames.depth === 1) {
           this.status.status$.next(`${prefix}Segmenting…`);
-          const embedding = await session.embed(await frames.read(frames.current));
-          signal.throwIfAborted();
-          const out = await session.autoSegment(embedding, params);
-          signal.throwIfAborted();
-          n = put(frames.current, out.labels, out.width, out.height);
+          const embedding = await session.embed(await frames.read(frames.current), { signal });
+          out = await session.autoSegment(embedding, params, { signal });
+          base = frames.current;
         } else {
           this.status.status$.next(`${prefix}Reading the stack…`);
           const bounds = await stackBounds(frames, 8, signal);
           this.status.status$.next(`${prefix}Segmenting ${frames.depth} slices…`);
-          const out = await session.autoSegmentVolume(frames.depth, frames.read, params, {
+          out = await session.autoSegmentVolume(frames.depth, frames.read, params, {
             bounds,
             signal,
             onProgress: (f) => this.runProgress$.next((i + f) / areas.length),
           });
-          signal.throwIfAborted();
-          const plane = out.width * out.height;
-          for (let z = 0; z < out.depth; z++) {
-            n += put(z, out.labels.subarray(z * plane, (z + 1) * plane), out.width, out.height);
-          }
         }
+        signal.throwIfAborted();
+        this.status.status$.next(`${prefix}Outlining…`);
+        const { outlines, maxLabel } = await this.compute.run(
+          {
+            op: 'labelOutlines',
+            labels: out.labels,
+            depth: out.depth,
+            frame: { rect: frames.rect, width: out.width, height: out.height },
+            minSize: params.minSize,
+          },
+          { signal, transfer: ownBuffer(out.labels) },
+        );
+        await buildInSlices(
+          outlines,
+          (o) => {
+            const z = base + o.z;
+            addTo(added, z, outlineRegion(o, style(z, o.label)));
+          },
+          signal,
+        );
         nextId += maxLabel;
         // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
-        if (!box || n > 0) segmented.push({ frames, box });
+        if (!box || outlines.length > 0) segmented.push({ frames, box });
       }
       signal.throwIfAborted(); // a cancelled run writes nothing
       const current = displaySlice(viz);
@@ -305,34 +309,45 @@ export class MicroSamService {
       // Each mask becomes a region as it arrives, so the masks are not all held at once;
       // the regions are written together at the end.
       const added = new Map<number, Region[]>();
+      // Each mask is outlined in the compute worker while the model goes on with the next.
+      const outlining: Promise<void>[] = [];
       const toRegion = (frame: number, id: number, m: SamTrackMask) => {
-        const r = maskRegion(
-          m.mask,
-          { rect: frames.rect, width: m.width, height: m.height },
-          {
-            label: mode === 't' ? `Track ${id}` : `Object ${id}`,
-            color: OBJECT_COLORS[(id - 1) % OBJECT_COLORS.length],
-            source: MICRO_SAM_SOURCE,
-            properties:
-              mode === 't'
-                ? { microSamRun: 'track', objectId: id, trackId: id, t: frame }
-                : { microSamRun: 'propagate', objectId: id },
-          },
+        const style: RegionStyle = {
+          label: mode === 't' ? `Track ${id}` : `Object ${id}`,
+          color: OBJECT_COLORS[(id - 1) % OBJECT_COLORS.length],
+          source: MICRO_SAM_SOURCE,
+          properties:
+            mode === 't'
+              ? { microSamRun: 'track', objectId: id, trackId: id, t: frame }
+              : { microSamRun: 'propagate', objectId: id },
+        };
+        const frameMap = { rect: frames.rect, width: m.width, height: m.height };
+        outlining.push(
+          this.compute
+            .run({ op: 'maskOutline', mask: m.mask, frame: frameMap }, { signal, transfer: ownBuffer(m.mask) })
+            .then((o) => {
+              if (o) addTo(added, frame, outlineRegion(o, style));
+            }),
         );
-        if (r) added.set(frame, (added.get(frame) ?? []).concat(r));
       };
-      await propagatePrompts(session as ISamStackSession, frames.read, prompts, {
-        mode,
-        seed: frames.current,
-        depth: frames.depth,
-        bounds,
-        signal,
-        onMask: toRegion,
-        onProgress: (done, total) => {
-          this.runProgress$.next(done / total);
-          this.status.status$.next(`${mode === 'z' ? 'Propagating' : 'Tracking'}… ${done}/${total}`);
-        },
-      });
+      try {
+        await propagatePrompts(session as ISamStackSession, frames.read, prompts, {
+          mode,
+          seed: frames.current,
+          depth: frames.depth,
+          bounds,
+          signal,
+          onMask: toRegion,
+          onProgress: (done, total) => {
+            this.runProgress$.next(done / total);
+            this.status.status$.next(`${mode === 'z' ? 'Propagating' : 'Tracking'}… ${done}/${total}`);
+          },
+        });
+        await Promise.all(outlining);
+      } finally {
+        // A failed or cancelled run leaves outlines unawaited: settle them quietly.
+        for (const p of outlining) p.catch(() => undefined);
+      }
       signal.throwIfAborted(); // a cancelled run writes nothing
       const used = new Set(boxes);
       commitSlices(viz, frames.current, added, (r, z) => z === frames.current && used.has(r));
@@ -393,18 +408,18 @@ export class MicroSamService {
    */
   trainPixels(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run('Training the pixel classifier…', async (session, signal) => {
-      const view = await this.viewEmbedding(viz, session);
+      const view = await this.viewEmbedding(viz, session, signal);
       const classes = this.classes.pixel;
       const scribbles = sliceRegions(viz, view.current, view.current)
         .filter((r) => isScribble(r, classes))
         .map((r) => ({ rings: regionFrameRings(r, view.frame), classIndex: classIndexOf(classes, r.label) + 1 }));
-      const { features, gh, gw } = pixelFeatures(view.image);
-      const labels = gridLabels(scribbles, view.frame.width, view.frame.height, gh, gw, classes.length);
-      const dim = view.image.channels;
-      this.samples.pixel.set(view.key, pickLabelled(features, labels, dim));
-      const forest = await this.train('pixel', dim, signal);
-      signal.throwIfAborted(); // a cancelled run writes nothing
-      return this.writePixelClasses(viz, view.current, view.frame, features, gh, gw, forest);
+      const samples = await this.compute.run(
+        { op: 'pixelSamples', image: view.image, scribbles, nClasses: classes.length },
+        { signal },
+      );
+      this.samples.pixel.set(view.key, samples);
+      const forest = await this.train('pixel', samples.dim, signal);
+      return this.writePixelClasses(viz, view, forest, signal);
     });
   }
 
@@ -412,32 +427,31 @@ export class MicroSamService {
   predictPixels(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run('Classifying pixels…', async (session, signal) => {
       const forest = this.requireForest('pixel');
-      const view = await this.viewEmbedding(viz, session);
-      const { features, gh, gw } = pixelFeatures(view.image);
-      signal.throwIfAborted(); // a cancelled run writes nothing
-      return this.writePixelClasses(viz, view.current, view.frame, features, gh, gw, forest);
+      const view = await this.viewEmbedding(viz, session, signal);
+      return this.writePixelClasses(viz, view, forest, signal);
     });
   }
 
-  private writePixelClasses(
+  private async writePixelClasses(
     viz: MicroSamTarget,
-    z: number,
-    frame: FrameMap,
-    features: Float32Array,
-    gh: number,
-    gw: number,
+    view: { current: number; frame: FrameMap; image: EmbeddingImage },
     forest: LoadedForest,
-  ): number {
-    const dim = features.length / (gh * gw);
-    const grid = new Uint8Array(gh * gw);
-    const p = new Float32Array(forest.forest.nClasses);
-    for (let i = 0; i < gh * gw; i++) {
-      const x = transformFeatures(forest.features, features.subarray(i * dim, (i + 1) * dim));
-      predictProba(forest.forest, x, p);
-      grid[i] = argmax(p) + 1;
-    }
-    const classMap = gridToImage(grid, gh, gw, frame.width, frame.height);
-    const regions = classMapRegions(classMap, frame, forest.classes);
+    signal: AbortSignal,
+  ): Promise<number> {
+    this.status.status$.next('Classifying pixels…');
+    const outlines = await this.compute.run(
+      { op: 'pixelClassify', image: view.image, forest, frame: view.frame },
+      { signal },
+    );
+    const regions: Region[] = [];
+    await buildInSlices(
+      outlines,
+      (o) => regions.push(outlineRegion(o, classStyle(forest.classes[o.classIndex]))),
+      signal,
+    );
+    signal.throwIfAborted(); // a cancelled run writes nothing
+    const z = view.current;
+    const frame = view.frame;
     for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
     commitSlices(
       viz,
@@ -482,7 +496,7 @@ export class MicroSamService {
    */
   trainObjects(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run('Training the object classifier…', async (session, signal) => {
-      const view = await this.viewEmbedding(viz, session);
+      const view = await this.viewEmbedding(viz, session, signal);
       const classes = this.classes.object;
       const objects = sliceRegions(viz, view.current, view.current).filter(
         (r) => isObject(r, this.classes.pixel) && insideRect(r, view.frame),
@@ -490,23 +504,20 @@ export class MicroSamService {
       const labelled = objects.filter(
         (r) => r.properties?.['microSam'] === LABELLED && classIndexOf(classes, r.label) >= 0,
       );
-      const f = objectFeatures(
-        view.image,
-        labelled.map((r) => regionFrameRings(r, view.frame)),
+      const samples = await this.compute.run(
+        {
+          op: 'objectSamples',
+          image: view.image,
+          objects: labelled.map((r) => regionFrameRings(r, view.frame)),
+          classes: labelled.map((r) => classIndexOf(classes, r.label)),
+        },
+        { signal },
       );
-      const rows: number[] = [];
-      const ys: number[] = [];
-      labelled.forEach((r, k) => {
-        if (!f.valid[k]) return;
-        rows.push(k);
-        ys.push(classIndexOf(classes, r.label));
-      });
-      const X = new Float32Array(rows.length * f.dim);
-      rows.forEach((k, i) => X.set(f.features.subarray(k * f.dim, (k + 1) * f.dim), i * f.dim));
-      this.samples.object.set(view.key, { X, y: Int32Array.from(ys), dim: f.dim });
-      const forest = await this.train('object', f.dim, signal);
+      this.samples.object.set(view.key, samples);
+      const forest = await this.train('object', samples.dim, signal);
       const unlabelled = objects.filter((r) => r.properties?.['microSam'] !== LABELLED);
-      const predictions = predictObjects(view.image, view.frame, unlabelled, forest);
+      this.status.status$.next('Classifying objects…');
+      const predictions = await this.predictObjects(view.image, view.frame, unlabelled, forest, signal);
       signal.throwIfAborted(); // a cancelled run writes nothing
       const n = applyPredictions(predictions);
       for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
@@ -555,14 +566,16 @@ export class MicroSamService {
         );
         if (!objects.length) continue;
         const frame = await frames.read(z);
-        const image = toEmbeddingImage(await featureMap(await session.embed(frame)), frame);
+        const embedding = await session.embed(frame, { signal });
+        const image = toEmbeddingImage(await featureMap(embedding, { signal }), frame);
         predictions.push(
-          ...predictObjects(
+          ...(await this.predictObjects(
             image,
             { rect: frames.rect, width: frame.width, height: frame.height },
             objects,
             forest,
-          ),
+            signal,
+          )),
         );
       }
       signal.throwIfAborted(); // a cancelled run writes nothing
@@ -654,6 +667,7 @@ export class MicroSamService {
   private async viewEmbedding(
     viz: MicroSamTarget,
     session: ISamSession,
+    signal: AbortSignal,
   ): Promise<{ key: string; current: number; frame: FrameMap; image: EmbeddingImage }> {
     const featureMap = requireFeatureMap(session);
     const frames = await this.frames(viz);
@@ -672,8 +686,9 @@ export class MicroSamService {
     ].join('|');
     if (this.embedding?.key !== key) {
       this.status.status$.next('Encoding the view…');
-      const embedding = await session.embed(pixels);
-      this.embedding = { key, embedding, image: toEmbeddingImage(await featureMap(embedding), pixels) };
+      const embedding = await session.embed(pixels, { signal });
+      const image = toEmbeddingImage(await featureMap(embedding, { signal }), pixels);
+      this.embedding = { key, embedding, image };
     }
     const frame = { rect: frames.rect, width: pixels.width, height: pixels.height };
     return { key: `${frames.current}|${key}`, current: frames.current, frame, image: this.embedding.image };
@@ -702,13 +717,10 @@ export class MicroSamService {
       o += s.y.length;
     }
     this.status.status$.next(`Training on ${n} ${task === 'pixel' ? 'pixels' : 'objects'}…`);
-    const forest: RandomForest = await trainRandomForest(X, y, dim, classes.length, {
-      signal,
-      onProgress: async (f) => {
-        this.runProgress$.next(f);
-        await new Promise((r) => setTimeout(r, 0));
-      },
-    });
+    const forest = await this.compute.run(
+      { op: 'train', samples: { X, y, dim }, nClasses: classes.length },
+      { signal, onProgress: (f) => this.runProgress$.next(f), transfer: [X.buffer, y.buffer] },
+    );
     const loaded: LoadedForest = {
       task,
       model: this.getModel().microSamId ?? this.modelId,
@@ -725,6 +737,25 @@ export class MicroSamService {
     this.forests[task] = loaded;
     this.changed$.next();
     return loaded;
+  }
+
+  /** The most probable class of each object (those whose features could be computed). */
+  private async predictObjects(
+    image: EmbeddingImage,
+    frame: FrameMap,
+    objects: Region[],
+    forest: LoadedForest,
+    signal: AbortSignal,
+  ): Promise<ObjectPrediction[]> {
+    if (!objects.length) return [];
+    const p = await this.compute.run(
+      { op: 'objectPredict', image, objects: objects.map((r) => regionFrameRings(r, frame)), forest },
+      { signal },
+    );
+    return Array.from(p.index, (k, i) => {
+      const c = forest.classes[p.classIndex[i]];
+      return { region: objects[k], name: c.name, color: c.color, confidence: p.confidence[i] };
+    });
   }
 
   private requireForest(task: ClassifierTask): LoadedForest {
@@ -831,52 +862,12 @@ export function isObject(r: Region, pixelClasses: readonly MicroSamClass[]): boo
   return !isScribble(r, pixelClasses);
 }
 
-/** The labelled grid cells' features and classes (0-based). */
-function pickLabelled(features: Float32Array, labels: Int32Array, dim: number): Samples {
-  let n = 0;
-  for (const l of labels) if (l > 0) n++;
-  const X = new Float32Array(n * dim);
-  const y = new Int32Array(n);
-  let o = 0;
-  labels.forEach((l, i) => {
-    if (l <= 0) return;
-    X.set(features.subarray(i * dim, (i + 1) * dim), o * dim);
-    y[o++] = l - 1;
-  });
-  return { X, y, dim };
-}
-
 /** An object's most probable class, not yet written to it. */
 interface ObjectPrediction {
   region: Region;
   name: string;
   color: string;
   confidence: number;
-}
-
-/** The most probable class of each object (those whose features could be computed). */
-function predictObjects(
-  image: EmbeddingImage,
-  frame: FrameMap,
-  objects: Region[],
-  forest: LoadedForest,
-): ObjectPrediction[] {
-  if (!objects.length) return [];
-  const f = objectFeatures(
-    image,
-    objects.map((r) => regionFrameRings(r, frame)),
-  );
-  const p = new Float32Array(forest.forest.nClasses);
-  const out: ObjectPrediction[] = [];
-  objects.forEach((region, k) => {
-    if (!f.valid[k]) return;
-    const x = transformFeatures(forest.features, f.features.subarray(k * f.dim, (k + 1) * f.dim));
-    predictProba(forest.forest, x, p);
-    const best = argmax(p);
-    const c = forest.classes[best];
-    out.push({ region, name: c.name, color: c.color, confidence: Math.round(p[best] * 1000) / 1000 });
-  });
-  return out;
 }
 
 /** Write the predicted classes to their regions, in place; returns how many. */
@@ -889,10 +880,11 @@ function applyPredictions(predictions: ObjectPrediction[]): number {
   return predictions.length;
 }
 
-function argmax(p: Float32Array): number {
-  let best = 0;
-  for (let c = 1; c < p.length; c++) if (p[c] > p[best]) best = c;
-  return best;
+/** Append `r` to slice `z`'s list. */
+function addTo(m: Map<number, Region[]>, z: number, r: Region): void {
+  const list = m.get(z);
+  if (list) list.push(r);
+  else m.set(z, [r]);
 }
 
 function countRegions(m: Map<number, Region[]>): number {

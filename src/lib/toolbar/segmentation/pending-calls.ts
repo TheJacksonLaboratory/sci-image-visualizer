@@ -30,11 +30,35 @@ export class PendingCalls {
     return this.pending.size;
   }
 
-  /** Register a new call; post the message with the returned id. */
-  open(onProgress?: (fraction: number) => void): { id: number; promise: Promise<WorkerReply> } {
+  /**
+   * Register a new call; post the message with the returned id. With `signal`, an abort
+   * rejects the call at once with an `AbortError` and calls `onAbort(id)`, which tells
+   * the worker to stop it; a reply that still comes is dropped.
+   */
+  open(
+    onProgress?: (fraction: number) => void,
+    signal?: AbortSignal,
+    onAbort?: (id: number) => void,
+  ): { id: number; promise: Promise<WorkerReply> } {
     const id = ++this.seq;
+    if (signal?.aborted) return { id, promise: Promise.reject(abortError()) };
     const promise = new Promise<WorkerReply>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, onProgress });
+      if (!signal) {
+        this.pending.set(id, { resolve, reject, onProgress });
+        return;
+      }
+      const abort = () => {
+        if (!this.pending.delete(id)) return;
+        reject(abortError());
+        onAbort?.(id);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      const done = () => signal.removeEventListener('abort', abort);
+      this.pending.set(id, {
+        resolve: (r) => (done(), resolve(r)),
+        reject: (e) => (done(), reject(e)),
+        onProgress,
+      });
     });
     return { id, promise };
   }
@@ -48,8 +72,9 @@ export class PendingCalls {
       return;
     }
     this.pending.delete(reply.id);
-    if (reply.type === 'error') p.reject(new Error(reply.error ?? 'SAM worker error.'));
-    else p.resolve(reply);
+    if (reply.type === 'error') {
+      p.reject(reply['name'] === 'AbortError' ? abortError() : new Error(reply.error ?? 'SAM worker error.'));
+    } else p.resolve(reply);
   }
 
   /** Reject every pending call with `err` and forget them. */
@@ -58,4 +83,9 @@ export class PendingCalls {
     this.pending.clear();
     for (const p of calls) p.reject(err);
   }
+}
+
+/** The error a cancelled call rejects with. */
+export function abortError(message = 'Cancelled'): DOMException {
+  return new DOMException(message, 'AbortError');
 }

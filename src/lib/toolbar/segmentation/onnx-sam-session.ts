@@ -4,6 +4,7 @@ import * as ort from 'onnxruntime-web';
 import {
   ISamStackSession,
   SamAutoSegmentParams,
+  SamCallOptions,
   SamEmbedding,
   SamFeatureMap,
   SamFrameReader,
@@ -16,10 +17,10 @@ import {
   SamTrackMask,
 } from '../../contracts/sam.contract';
 import { fetchModel, runEncoder, runDecoder, sam1FeatureMap, type CoreEmbedding } from './sam-onnx-core';
-import type { Sam2Engine } from './sam2-engine';
+import type { Sam2Checkpoint, Sam2Engine } from './sam2-engine';
 import { sam2Request } from './sam-model-registry';
 import { getOrtWasmBase } from './ort-runtime-config';
-import { PendingCalls, WorkerReply } from './pending-calls';
+import { PendingCalls, WorkerReply, abortError } from './pending-calls';
 
 /**
  * onnxruntime-web implementation of {@link ISamSession} (jit-ui#90), with two
@@ -97,7 +98,7 @@ export class OnnxSamSession implements ISamStackSession {
           sam2,
         },
         [],
-        onProgress,
+        { onProgress },
       );
       this.propagates = !!res['canPropagate'];
       this.segmentsAutomatically = !!res['canAuto'];
@@ -117,8 +118,12 @@ export class OnnxSamSession implements ISamStackSession {
     return this.loaded && this.segmentsAutomatically;
   }
 
-  async embed(image: { data: Uint8ClampedArray; width: number; height: number }): Promise<SamEmbedding> {
+  async embed(
+    image: { data: Uint8ClampedArray; width: number; height: number },
+    opts: SamCallOptions = {},
+  ): Promise<SamEmbedding> {
     if (this.mode === 'inproc') {
+      await checkpoint(opts.signal)();
       if (this.sam2) {
         const { token, geometry } = await this.sam2.embed(image.data, image.width, image.height);
         return {
@@ -144,7 +149,9 @@ export class OnnxSamSession implements ISamStackSession {
     }
     // worker: transfer the RGBA buffer (callers pass a fresh frame buffer).
     const buffer = image.data.buffer;
-    const res = await this.call({ type: 'embed', width: image.width, height: image.height, buffer }, [buffer]);
+    const res = await this.call({ type: 'embed', width: image.width, height: image.height, buffer }, [buffer], {
+      signal: opts.signal,
+    });
     return {
       data: new Float32Array(0),
       dims: res['dims'] as number[],
@@ -165,7 +172,7 @@ export class OnnxSamSession implements ISamStackSession {
     return toMask(await this.call({ type: 'decode', token: embedding.token, prompt }));
   }
 
-  async featureMap(embedding: SamEmbedding): Promise<SamFeatureMap> {
+  async featureMap(embedding: SamEmbedding, opts: SamCallOptions = {}): Promise<SamFeatureMap> {
     if (this.mode === 'inproc') {
       if (this.sam2) {
         const f = this.sam2.featureMap(embedding.token as number);
@@ -175,7 +182,7 @@ export class OnnxSamSession implements ISamStackSession {
       if (!e) throw new Error('SAM embedding expired; re-encode the image.');
       return sam1FeatureMap(e, this.inputSize);
     }
-    const res = await this.call({ type: 'features', token: embedding.token });
+    const res = await this.call({ type: 'features', token: embedding.token }, [], { signal: opts.signal });
     return {
       data: new Float32Array(res['buffer'] as ArrayBuffer),
       dims: res['dims'] as number[],
@@ -194,25 +201,49 @@ export class OnnxSamSession implements ISamStackSession {
     track: number,
     frame: number,
     image: { data: Uint8ClampedArray; width: number; height: number },
+    opts: SamCallOptions = {},
   ): Promise<void> {
     if (this.mode === 'inproc') {
+      await checkpoint(opts.signal)();
       await this.engine().encodeTrackFrame(track, frame, image.data, image.width, image.height);
       return;
     }
     const buffer = image.data.buffer;
-    await this.call({ type: 'track-encode', track, frame, width: image.width, height: image.height, buffer }, [
-      buffer,
-    ]);
+    await this.call(
+      { type: 'track-encode', track, frame, width: image.width, height: image.height, buffer },
+      [buffer],
+      { signal: opts.signal },
+    );
   }
 
-  async promptTrack(track: number, objectId: number, frame: number, prompt: SamPrompt): Promise<SamTrackMask> {
-    if (this.mode === 'inproc') return this.engine().promptTrack(track, objectId, frame, prompt);
-    return toMask(await this.call({ type: 'track-prompt', track, objectId, frame, prompt }));
+  async promptTrack(
+    track: number,
+    objectId: number,
+    frame: number,
+    prompt: SamPrompt,
+    opts: SamCallOptions = {},
+  ): Promise<SamTrackMask> {
+    if (this.mode === 'inproc') {
+      return this.engine().promptTrack(track, objectId, frame, prompt, checkpoint(opts.signal));
+    }
+    return toMask(
+      await this.call({ type: 'track-prompt', track, objectId, frame, prompt }, [], { signal: opts.signal }),
+    );
   }
 
-  async stepTrack(track: number, objectId: number, frame: number, reverse: boolean): Promise<SamTrackMask> {
-    if (this.mode === 'inproc') return this.engine().stepTrack(track, objectId, frame, reverse);
-    return toMask(await this.call({ type: 'track-step', track, objectId, frame, reverse }));
+  async stepTrack(
+    track: number,
+    objectId: number,
+    frame: number,
+    reverse: boolean,
+    opts: SamCallOptions = {},
+  ): Promise<SamTrackMask> {
+    if (this.mode === 'inproc') {
+      return this.engine().stepTrack(track, objectId, frame, reverse, checkpoint(opts.signal));
+    }
+    return toMask(
+      await this.call({ type: 'track-step', track, objectId, frame, reverse }, [], { signal: opts.signal }),
+    );
   }
 
   async clearTracked(track: number): Promise<void> {
@@ -227,12 +258,16 @@ export class OnnxSamSession implements ISamStackSession {
 
   // ── automatic segmentation (SAM2 UniSAM2 head) ───────────────────────────
 
-  async autoSegment(embedding: SamEmbedding, params: SamAutoSegmentParams): Promise<SamLabelImage> {
+  async autoSegment(
+    embedding: SamEmbedding,
+    params: SamAutoSegmentParams,
+    opts: SamCallOptions = {},
+  ): Promise<SamLabelImage> {
     if (this.mode === 'inproc') {
-      const r = await this.engine().autoSegment2d(embedding.token as number, params);
+      const r = await this.engine().autoSegment2d(embedding.token as number, params, checkpoint(opts.signal));
       return { ...r, depth: 1 };
     }
-    const res = await this.call({ type: 'auto-2d', token: embedding.token, params });
+    const res = await this.call({ type: 'auto-2d', token: embedding.token, params }, [], { signal: opts.signal });
     return {
       labels: new Uint32Array(res['buffer'] as ArrayBuffer),
       width: res['width'] as number,
@@ -254,6 +289,8 @@ export class OnnxSamSession implements ISamStackSession {
     const first = await read(0);
     const { width, height } = first;
     const inproc = this.mode === 'inproc';
+    const signal = opts.signal;
+    const cp = checkpoint(signal);
     const volume = inproc
       ? this.engine().autoVolumeBegin(depth, width, height, opts.bounds ?? null)
       : ((await this.call({ type: 'auto-volume-begin', depth, width, height, bounds: opts.bounds ?? null }))[
@@ -261,21 +298,25 @@ export class OnnxSamSession implements ISamStackSession {
         ] as number);
     try {
       for (let z = 0; z < depth; z++) {
-        if (opts.signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+        if (signal?.aborted) throw abortError();
         const img = z === 0 ? first : await read(z);
-        if (inproc) await this.engine().autoVolumeAdd(volume, img.data, img.width, img.height);
+        if (inproc) await this.engine().autoVolumeAdd(volume, img.data, img.width, img.height, cp);
         else {
           const buffer = img.data.buffer;
-          await this.call({ type: 'auto-volume-add', volume, width: img.width, height: img.height, buffer }, [
-            buffer,
-          ]);
+          await this.call(
+            { type: 'auto-volume-add', volume, width: img.width, height: img.height, buffer },
+            [buffer],
+            { signal },
+          );
         }
         opts.onProgress?.((z + 1) / depth);
       }
       const labels = inproc
-        ? this.engine().autoVolumeFinish(volume, params)
+        ? await this.engine().autoVolumeFinish(volume, params, cp)
         : new Uint32Array(
-            (await this.call({ type: 'auto-volume-finish', volume, params }))['buffer'] as ArrayBuffer,
+            (await this.call({ type: 'auto-volume-finish', volume, params }, [], { signal }))[
+              'buffer'
+            ] as ArrayBuffer,
           );
       return { labels, width, height, depth };
     } catch (err) {
@@ -329,13 +370,20 @@ export class OnnxSamSession implements ISamStackSession {
     this.calls.rejectAll(err);
   }
 
+  /**
+   * Post a call to the worker. `signal`: an abort rejects it at once and tells the worker,
+   * which stops it at its next checkpoint and keeps its model (no reload).
+   */
   private call(
     msg: Record<string, unknown>,
     transfer: Transferable[] = [],
-    onProgress?: (f: number) => void,
+    opts: { onProgress?: (f: number) => void; signal?: AbortSignal } = {},
   ): Promise<WorkerReply> {
     const worker = this.ensureWorker();
-    const { id, promise } = this.calls.open(onProgress);
+    const { id, promise } = this.calls.open(opts.onProgress, opts.signal, (target) =>
+      this.worker?.postMessage({ type: 'cancel', target }),
+    );
+    if (opts.signal?.aborted) return promise;
     worker.postMessage({ ...msg, id }, transfer);
     return promise;
   }
@@ -349,5 +397,13 @@ function toMask(res: WorkerReply): SamTrackMask {
     height: res['height'] as number,
     iou: res['iou'] as number,
     present: res['present'] !== false,
+  };
+}
+
+/** The in-process checkpoint for `signal`: yields to the page, then throws once aborted. */
+function checkpoint(signal?: AbortSignal): Sam2Checkpoint {
+  return async () => {
+    await new Promise<void>((r) => setTimeout(r, 0));
+    if (signal?.aborted) throw abortError();
   };
 }

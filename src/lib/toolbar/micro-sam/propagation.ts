@@ -73,16 +73,17 @@ export async function propagatePrompts(
   };
   const encode = async (frame: number) => {
     check();
-    await session.encodeTrackFrame(track, frame, await read(frame));
+    await session.encodeTrackFrame(track, frame, await read(frame), call);
   };
   const step = () => opts.onProgress?.(++done, total);
+  const call = { signal: opts.signal };
 
   const track = await session.openTrack(depth, opts.bounds ?? null);
   try {
     await encode(seed);
     for (const p of prompts) {
       check();
-      put(seed, p.objectId, await session.promptTrack(track, p.objectId, seed, p.prompt));
+      put(seed, p.objectId, await session.promptTrack(track, p.objectId, seed, p.prompt, call));
     }
     step();
 
@@ -98,7 +99,7 @@ export async function propagatePrompts(
         await encode(f);
         for (const id of [...live]) {
           check();
-          const m = await session.stepTrack(track, id, f, reverse);
+          const m = await session.stepTrack(track, id, f, reverse, call);
           put(f, id, m);
           const a = m.present ? 0 : (absent.get(id) ?? 0) + 1;
           absent.set(id, a);

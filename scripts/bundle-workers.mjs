@@ -18,8 +18,8 @@ const common = {
   format: 'esm',
   platform: 'browser',
   target: 'es2020',
-  packages: 'external',        // keep bare (npm) imports external; inline only relative code
-  tsconfig: 'tsconfig.json',   // experimentalDecorators for the @Injectable services pulled in
+  packages: 'external', // keep bare (npm) imports external; inline only relative code
+  tsconfig: 'tsconfig.json', // experimentalDecorators for the @Injectable services pulled in
   logLevel: 'warning',
 };
 
@@ -46,10 +46,14 @@ const common = {
  * The bare-import assertion below is what keeps that true.
  */
 const workers = [
-  { in: 'src/lib/region-editor/mask.worker.ts',            out: 'dist/fesm2022/mask.worker.js' },
+  { in: 'src/lib/region-editor/mask.worker.ts', out: 'dist/fesm2022/mask.worker.js' },
   { in: 'src/lib/toolbar/segmentation/onnx-sam.worker.ts', out: 'dist/fesm2022/onnx-sam.worker.js' },
-  { in: 'src/lib/workers/spatial-math.worker.ts',          out: 'dist/fesm2022/spatial-math.worker.js' },
-  { in: 'src/lib/region-source/region-source.worker.ts',   out: 'dist/fesm2022/region-source.worker.js' },
+  {
+    in: 'src/lib/toolbar/micro-sam/micro-sam-compute.worker.ts',
+    out: 'dist/fesm2022/micro-sam-compute.worker.js',
+  },
+  { in: 'src/lib/workers/spatial-math.worker.ts', out: 'dist/fesm2022/spatial-math.worker.js' },
+  { in: 'src/lib/region-source/region-source.worker.ts', out: 'dist/fesm2022/region-source.worker.js' },
   {
     in: 'src/lib/spatial/tsne.worker.ts',
     out: 'dist/fesm2022/tsne.worker.js',
@@ -71,14 +75,12 @@ for (const w of workers) {
   // fails in the CONSUMER's build rather than here — so assert it now, where the cause is
   // still in view.
   const emitted = await readFile(w.out, 'utf8');
-  const leaked = [...new Set(
-    [...emitted.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]),
-  )];
+  const leaked = [...new Set([...emitted.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]))];
   if (leaked.length) {
     throw new Error(
-      `${w.out} keeps a dynamic import of ${leaked.join(', ')}. `
-      + 'A consuming Vite build defaults workers to IIFE and cannot code-split; '
-      + 'add the package to `inline` above.',
+      `${w.out} keeps a dynamic import of ${leaked.join(', ')}. ` +
+        'A consuming Vite build defaults workers to IIFE and cannot code-split; ' +
+        'add the package to `inline` above.',
     );
   }
   const kb = (Buffer.byteLength(emitted) / 1024).toFixed(0);

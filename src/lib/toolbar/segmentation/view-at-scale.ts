@@ -362,7 +362,9 @@ export async function fetchCrop(
       height: Math.round(rect.height),
     } as Rectangle;
     const screen = { x: 0, y: 0, width: w, height: h } as Rectangle;
-    const bytes = await firstValueFrom(tiles.zoomOnRegion(roi, screen, zIndex));
+    // A host without a crop for this image (a serverless one) completes without a
+    // value: that is no crop, not an EmptyError.
+    const bytes = await firstValueFrom(tiles.zoomOnRegion(roi, screen, zIndex), { defaultValue: null });
     if (!bytes || bytes.byteLength === 0) return null;
     const bitmap = await createImageBitmap(new Blob([bytes]));
     // Read the size BEFORE close(): closing an ImageBitmap zeroes it.

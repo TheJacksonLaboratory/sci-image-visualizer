@@ -203,5 +203,6 @@ export function sam2Request(model: SamModelDef): Omit<Sam2LoadRequest, 'encoderP
     revision: model.revision,
     resize: f.resize ?? 'square',
     percentileNormalize: f.percentileNormalize ?? false,
+    ...(f.graphProviders ? { graphProviders: f.graphProviders } : {}),
   };
 }

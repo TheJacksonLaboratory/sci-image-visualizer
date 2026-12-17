@@ -32,4 +32,42 @@ describe('PendingCalls', () => {
     const calls = new PendingCalls();
     expect(() => calls.handle({ id: 99, type: 'done' })).not.toThrow();
   });
+
+  it('an aborted call rejects at once with an AbortError, tells the worker, and drops a late reply', async () => {
+    const calls = new PendingCalls();
+    const abort = new AbortController();
+    const told: number[] = [];
+    const { id, promise } = calls.open(undefined, abort.signal, (target) => told.push(target));
+    abort.abort();
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(told).toEqual([id]);
+    expect(calls.size).toBe(0);
+    calls.handle({ id, type: 'done' }); // ignored
+  });
+
+  it('a call opened on an aborted signal rejects without being registered', async () => {
+    const calls = new PendingCalls();
+    const abort = new AbortController();
+    abort.abort();
+    const onAbort = jest.fn();
+    await expect(calls.open(undefined, abort.signal, onAbort).promise).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(calls.size).toBe(0);
+    expect(onAbort).not.toHaveBeenCalled();
+  });
+
+  it("a worker's AbortError reply rejects as an AbortError; a finished call ignores a later abort", async () => {
+    const calls = new PendingCalls();
+    const a = calls.open();
+    calls.handle({ id: a.id, type: 'error', name: 'AbortError', error: 'Cancelled' });
+    await expect(a.promise).rejects.toMatchObject({ name: 'AbortError' });
+    const abort = new AbortController();
+    const onAbort = jest.fn();
+    const b = calls.open(undefined, abort.signal, onAbort);
+    calls.handle({ id: b.id, type: 'done' });
+    await expect(b.promise).resolves.toMatchObject({ type: 'done' });
+    abort.abort();
+    expect(onAbort).not.toHaveBeenCalled();
+  });
 });

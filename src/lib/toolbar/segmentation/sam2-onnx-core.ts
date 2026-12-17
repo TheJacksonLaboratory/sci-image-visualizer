@@ -106,8 +106,11 @@ export interface Sam2LoadRequest {
   autoDecoderUrl?: string;
   constantsUrl: string;
   revision?: string;
-  /** Execution providers of the vision encoder (the other graphs run on WASM). */
+  /** Execution providers of the vision encoder. */
   encoderProviders: string[];
+  /** Execution providers of the memory attention, memory encoder and multimask decoder;
+   *  default the encoder's. (The single-mask decoder always runs on WASM.) */
+  graphProviders?: string[];
   /** Defaults from the model entry, used when constants.json has no `preprocess`. */
   resize: Sam2ResizeMode;
   percentileNormalize: boolean;

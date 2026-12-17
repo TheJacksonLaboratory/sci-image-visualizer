@@ -83,6 +83,12 @@ export interface Sam2ModelFiles {
   /** Normalise each channel between its 2nd and 98th percentile (micro-sam2) instead
    *  of dividing by 255. constants.json wins when it says. Default false. */
   percentileNormalize?: boolean;
+  /**
+   * Execution providers of the memory attention, memory encoder and multimask decoder.
+   * Absent: where the encoder runs (WebGPU when the browser has it). `['wasm']` keeps
+   * them on the CPU, e.g. to compare a model's WebGPU masks with its CPU ones.
+   */
+  graphProviders?: string[];
 }
 
 /** Cached encoder output for one image (reused across every prompt on it). */
@@ -194,17 +200,26 @@ export interface SamTrackMask extends SamMaskResult {
  * Promptable-SAM inference backend. Lifecycle: `loadModel` once, `embed` once
  * per image, `decode` per prompt.
  */
+/** Per-call options of a SAM session: `signal` cancels the call. It then rejects with an
+ *  `AbortError` at once, and the model stops at its next step (between graph runs). */
+export interface SamCallOptions {
+  signal?: AbortSignal;
+}
+
 export interface ISamSession {
   /** Load the model; `onProgress` reports encoder-download fraction (0..1). */
   loadModel(model: SamModelDef, onProgress?: (fraction: number) => void): Promise<void>;
   isLoaded(): boolean;
   /** Run the encoder on an RGBA image; returns a cacheable embedding. */
-  embed(image: { data: Uint8ClampedArray; width: number; height: number }): Promise<SamEmbedding>;
+  embed(
+    image: { data: Uint8ClampedArray; width: number; height: number },
+    opts?: SamCallOptions,
+  ): Promise<SamEmbedding>;
   /** Run the decoder for one prompt against a cached embedding. */
   decode(embedding: SamEmbedding, prompt: SamPrompt): Promise<SamMaskResult>;
   /** The feature map behind an embedding, for the pixel and object classifiers.
    *  Optional: sessions without it cannot classify. */
-  featureMap?(embedding: SamEmbedding): Promise<SamFeatureMap>;
+  featureMap?(embedding: SamEmbedding, opts?: SamCallOptions): Promise<SamFeatureMap>;
   dispose(): void;
 }
 
@@ -226,11 +241,24 @@ export interface ISamStackSession extends ISamSession {
     track: number,
     frame: number,
     image: { data: Uint8ClampedArray; width: number; height: number },
+    opts?: SamCallOptions,
   ): Promise<void>;
   /** Segment object `objectId` on its prompted frame; that frame becomes its conditioning memory. */
-  promptTrack(track: number, objectId: number, frame: number, prompt: SamPrompt): Promise<SamTrackMask>;
+  promptTrack(
+    track: number,
+    objectId: number,
+    frame: number,
+    prompt: SamPrompt,
+    opts?: SamCallOptions,
+  ): Promise<SamTrackMask>;
   /** Segment object `objectId` on `frame` from its memory (`reverse`: towards frame 0). */
-  stepTrack(track: number, objectId: number, frame: number, reverse: boolean): Promise<SamTrackMask>;
+  stepTrack(
+    track: number,
+    objectId: number,
+    frame: number,
+    reverse: boolean,
+    opts?: SamCallOptions,
+  ): Promise<SamTrackMask>;
   /** Forget the tracked memories (keep the prompts), between the two directions. */
   clearTracked(track: number): Promise<void>;
   closeTrack(track: number): Promise<void>;
@@ -238,7 +266,11 @@ export interface ISamStackSession extends ISamSession {
   /** Whether the loaded model has the automatic-segmentation (UniSAM2) head. */
   canSegmentAutomatically(): boolean;
   /** Automatic instance segmentation of an encoded 2-D image (labels at its size). */
-  autoSegment(embedding: SamEmbedding, params: SamAutoSegmentParams): Promise<SamLabelImage>;
+  autoSegment(
+    embedding: SamEmbedding,
+    params: SamAutoSegmentParams,
+    opts?: SamCallOptions,
+  ): Promise<SamLabelImage>;
   /**
    * Automatic 3-D instance segmentation of a `depth`-slice stack, read slice by slice
    * through `read`. `bounds`: the volume's intensity normalisation.

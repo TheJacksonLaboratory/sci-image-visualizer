@@ -121,4 +121,12 @@ describe('sam-model-registry', () => {
     expect(r.memoryAttentionUrl).toMatch(/memory_attention\.fp16w\.onnx$/);
     expect(() => sam2Request({ ...SAM_MODELS[0], variant: 'sam2' })).toThrow('memory graphs');
   });
+
+  it('sam2Request passes graph providers through only when the model sets them', () => {
+    const m = getSamModel(DEFAULT_SAM2_MODEL_ID);
+    expect(sam2Request(m)).not.toHaveProperty('graphProviders');
+    expect(sam2Request({ ...m, sam2: { ...m.sam2!, graphProviders: ['wasm'] } })!.graphProviders).toEqual([
+      'wasm',
+    ]);
+  });
 });

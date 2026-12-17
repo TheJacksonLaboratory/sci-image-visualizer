@@ -71,6 +71,40 @@ export function autoSegmentDefaults(microSamId: string | undefined, dims: '2d' |
 
 /** Instance labels (0 = background, ids not renumbered) from the head's flow fields. */
 export function flowInstanceSegmentation(f: FlowFields, params: AutoSegmentParams): Uint32Array {
+  return runSteps(flowSteps(f, params));
+}
+
+/**
+ * {@link flowInstanceSegmentation}, awaiting `checkpoint` between its phases and every
+ * {@link STEP_VOXELS} voxels of the flow following: a worker stays responsive to a cancel
+ * (the checkpoint throws to stop). Same result.
+ */
+export async function flowInstanceSegmentationAsync(
+  f: FlowFields,
+  params: AutoSegmentParams,
+  checkpoint: () => Promise<void>,
+): Promise<Uint32Array> {
+  const steps = flowSteps(f, params);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+    await checkpoint();
+  }
+}
+
+/** Voxels of flow following between two checkpoints of the async post-processing. */
+export const STEP_VOXELS = 1 << 18;
+
+/** Run a step generator to its end, synchronously. */
+function runSteps<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** The post-processing as steps: it yields between phases and inside the flow following. */
+function* flowSteps(f: FlowFields, params: AutoSegmentParams): Generator<void, Uint32Array> {
   const [Z, H, W] = f.shape;
   const n = Z * H * W;
   const fgMask = new Uint8Array(n);
@@ -78,19 +112,25 @@ export function flowInstanceSegmentation(f: FlowFields, params: AutoSegmentParam
 
   // 2-D drops the z distance: the flows are in (z,) y, x order.
   const flows = f.distances.slice(f.distances.length - (Z > 1 ? 3 : 2));
-  const density = flowDensity(flows, fgMask, f.shape, params.nIter, params.dt);
+  const density = yield* flowDensitySteps(flows, fgMask, f.shape, params.nIter, params.dt);
+  yield;
   for (let i = 0; i < n; i++) if (!fgMask[i]) density[i] = 0;
   gaussianSmooth(density, f.shape, params.sigma);
   for (let i = 0; i < n; i++) if (!fgMask[i]) density[i] = 0;
+  yield;
 
   const seedMask = new Uint8Array(n);
   for (let i = 0; i < n; i++) seedMask[i] = density[i] > params.densityThreshold ? 1 : 0;
   const seeds = labelComponents(seedMask, f.shape);
+  yield;
 
   const height = heightMap(f.foreground, flows, n, params.foregroundWeight);
+  yield;
   let seg = watershed(height, seeds, fgMask, f.shape);
   if (params.minSize > 0) {
+    yield;
     seg = removeSmall(seg, params.minSize);
+    yield;
     seg = watershed(height, seg, fgMask, f.shape);
   }
   return seg;
@@ -110,6 +150,17 @@ export function flowDensity(
   nIter: number,
   dt: number,
 ): Float32Array {
+  return runSteps(flowDensitySteps(distances, fgMask, shape, nIter, dt));
+}
+
+/** {@link flowDensity} as steps: it yields every {@link STEP_VOXELS} voxels. */
+function* flowDensitySteps(
+  distances: Float32Array[],
+  fgMask: Uint8Array,
+  shape: [number, number, number],
+  nIter: number,
+  dt: number,
+): Generator<void, Float32Array> {
   const [Z, H, W] = shape;
   const is3d = Z > 1;
   const dims = is3d ? [Z, H, W] : [H, W];
@@ -157,6 +208,7 @@ export function flowDensity(
   };
 
   for (let i = 0; i < n; i++) {
+    if (i > 0 && i % STEP_VOXELS === 0) yield;
     if (!fgMask[i]) continue;
     // Start at the pixel's integer coordinate.
     let rem = i;

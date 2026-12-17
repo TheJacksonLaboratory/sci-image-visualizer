@@ -237,7 +237,12 @@ export class Sam2Tracker {
    * Segment object `objectId` on its prompted frame and store that frame as a
    * conditioning memory. The frame must be encoded.
    */
-  async addPrompt(objectId: number, frame: number, prompt: SamPrompt): Promise<Sam2FrameMask> {
+  async addPrompt(
+    objectId: number,
+    frame: number,
+    prompt: SamPrompt,
+    checkpoint: () => Promise<void> = () => Promise.resolve(),
+  ): Promise<Sam2FrameMask> {
     const feats = this.features(frame);
     const decoderFeats = [
       feats.feats[0],
@@ -248,6 +253,7 @@ export class Sam2Tracker {
     // SAM2's video predictor: one mask for a box or ≥ 2 points, the best of three for a click.
     const single = !!prompt.box || (prompt.points?.length ?? 0) >= 2;
     const out = await this.graphs.decode(decoderFeats, p.points, p.labels, p.numPoints, single);
+    await checkpoint();
     // is_mask_from_pts is true for a box too: SAM2 feeds a box as two corner points
     // (labels 2 and 3), so `point_inputs is not None`; only a mask prompt gives false.
     const mem = await this.graphs.memorize(feats.feats[2], out.highResMasks, out.objectScore, true);
@@ -262,7 +268,12 @@ export class Sam2Tracker {
    * Segment object `objectId` on `frame` from its memory (no prompt), and store the
    * result as a memory for the frames after it. `reverse`: tracking towards frame 0.
    */
-  async track(objectId: number, frame: number, reverse: boolean): Promise<Sam2FrameMask> {
+  async track(
+    objectId: number,
+    frame: number,
+    reverse: boolean,
+    checkpoint: () => Promise<void> = () => Promise.resolve(),
+  ): Promise<Sam2FrameMask> {
     const state = this.objects.get(objectId);
     if (!state || state.cond.size === 0) throw new Error(`object ${objectId} has no prompt`);
     const feats = this.features(frame);
@@ -278,6 +289,7 @@ export class Sam2Tracker {
       bank.pointer,
       bank.pointerPos,
     );
+    await checkpoint();
     const pixFeat = tokensToChw(conditioned, this.constants.hidden_dim, h, w);
     const p = buildSam2Prompt(null, feats.geometry);
     const out = await this.graphs.decode(
@@ -287,6 +299,7 @@ export class Sam2Tracker {
       p.numPoints,
       false,
     );
+    await checkpoint();
     const mem = await this.graphs.memorize(feats.feats[2], out.highResMasks, out.objectScore, false);
     state.nonCond.set(frame, { tokens: mem.tokens, pos: mem.pos, pointer: out.objectPointer });
     this.prune(state, frame, reverse);

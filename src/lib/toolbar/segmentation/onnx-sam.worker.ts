@@ -3,7 +3,7 @@ import { LruCache } from 'napari-js';
 import * as ort from 'onnxruntime-web';
 
 import { fetchModel, runEncoder, runDecoder, sam1FeatureMap, type CoreEmbedding } from './sam-onnx-core';
-import { Sam2Engine } from './sam2-engine';
+import { Sam2Engine, type Sam2Checkpoint } from './sam2-engine';
 
 /**
  * Dedicated SAM inference Web Worker (jit-ui#90).
@@ -20,6 +20,11 @@ import { Sam2Engine } from './sam2-engine';
  * add the propagation calls track-open / track-encode / track-prompt / track-step
  * / track-clear / track-close, and the automatic segmentation calls auto-2d and
  * auto-volume-begin / -add / -finish / -cancel.
+ *
+ * Calls run one at a time, in order. `{type: 'cancel', target}` is handled at once: the
+ * target call, queued or running, stops at its next checkpoint (between graph runs and
+ * post-processing phases) and replies `{type: 'error', name: 'AbortError'}`. The worker
+ * keeps its state (the model, the open tracks), so the next call runs normally.
  */
 
 let encoder: ort.InferenceSession | null = null;
@@ -29,6 +34,17 @@ let inputSize = 1024;
 let nextToken = 1;
 /** The few most recently used SAM1 embeddings, by token (one per recently viewed image). */
 const embeddings = new LruCache<CoreEmbedding, number>(3);
+
+/** Calls cancelled by the page, until they stop. */
+const cancelled = new Set<number>();
+
+/** The checkpoint of call `id`: yields (so a cancel can arrive), then throws once cancelled. */
+function checkpointOf(id: number): Sam2Checkpoint {
+  return async () => {
+    await new Promise<void>((r) => setTimeout(r, 0));
+    if (cancelled.has(id)) throw new DOMException('Cancelled', 'AbortError');
+  };
+}
 
 function post(msg: any, transfer: Transferable[] = []): void {
   (self as unknown as Worker).postMessage(msg, transfer);
@@ -58,6 +74,7 @@ async function onLoad(msg: any): Promise<void> {
 }
 
 async function onEmbed(msg: any): Promise<void> {
+  await checkpointOf(msg.id)();
   const data = new Uint8ClampedArray(msg.buffer as ArrayBuffer);
   if (sam2) {
     const { token, geometry } = await sam2.embed(data, msg.width, msg.height);
@@ -141,6 +158,7 @@ async function onTrack(msg: any): Promise<void> {
       post({ id: msg.id, type: 'track-opened', track: e.openTrack(msg.numFrames, msg.bounds ?? null) });
       return;
     case 'track-encode':
+      await checkpointOf(msg.id)();
       await e.encodeTrackFrame(
         msg.track,
         msg.frame,
@@ -151,10 +169,18 @@ async function onTrack(msg: any): Promise<void> {
       post({ id: msg.id, type: 'track-encoded' });
       return;
     case 'track-prompt':
-      postMask(msg.id, 'track-mask', await e.promptTrack(msg.track, msg.objectId, msg.frame, msg.prompt));
+      postMask(
+        msg.id,
+        'track-mask',
+        await e.promptTrack(msg.track, msg.objectId, msg.frame, msg.prompt, checkpointOf(msg.id)),
+      );
       return;
     case 'track-step':
-      postMask(msg.id, 'track-mask', await e.stepTrack(msg.track, msg.objectId, msg.frame, msg.reverse));
+      postMask(
+        msg.id,
+        'track-mask',
+        await e.stepTrack(msg.track, msg.objectId, msg.frame, msg.reverse, checkpointOf(msg.id)),
+      );
       return;
     case 'track-clear':
       e.clearTracked(msg.track);
@@ -171,7 +197,7 @@ async function onAuto(msg: any): Promise<void> {
   const e = engine();
   switch (msg.type) {
     case 'auto-2d': {
-      const r = await e.autoSegment2d(msg.token, msg.params);
+      const r = await e.autoSegment2d(msg.token, msg.params, checkpointOf(msg.id));
       post(
         { id: msg.id, type: 'auto-labels', width: r.width, height: r.height, depth: 1, buffer: r.labels.buffer },
         [r.labels.buffer],
@@ -186,11 +212,17 @@ async function onAuto(msg: any): Promise<void> {
       });
       return;
     case 'auto-volume-add':
-      await e.autoVolumeAdd(msg.volume, new Uint8ClampedArray(msg.buffer as ArrayBuffer), msg.width, msg.height);
+      await e.autoVolumeAdd(
+        msg.volume,
+        new Uint8ClampedArray(msg.buffer as ArrayBuffer),
+        msg.width,
+        msg.height,
+        checkpointOf(msg.id),
+      );
       post({ id: msg.id, type: 'auto-volume-added' });
       return;
     case 'auto-volume-finish': {
-      const labels = e.autoVolumeFinish(msg.volume, msg.params);
+      const labels = await e.autoVolumeFinish(msg.volume, msg.params, checkpointOf(msg.id));
       post({ id: msg.id, type: 'auto-labels', buffer: labels.buffer }, [labels.buffer]);
       return;
     }
@@ -201,9 +233,9 @@ async function onAuto(msg: any): Promise<void> {
   }
 }
 
-self.onmessage = async (ev: MessageEvent): Promise<void> => {
-  const msg = ev.data;
+async function handle(msg: any): Promise<void> {
   try {
+    if (cancelled.has(msg.id)) throw new DOMException('Cancelled', 'AbortError');
     if (msg.type === 'load') await onLoad(msg);
     else if (msg.type === 'embed') await onEmbed(msg);
     else if (msg.type === 'decode') await onDecode(msg);
@@ -211,6 +243,21 @@ self.onmessage = async (ev: MessageEvent): Promise<void> => {
     else if (typeof msg.type === 'string' && msg.type.startsWith('track-')) await onTrack(msg);
     else if (typeof msg.type === 'string' && msg.type.startsWith('auto-')) await onAuto(msg);
   } catch (err) {
-    post({ id: msg.id, type: 'error', error: err instanceof Error ? err.message : String(err) });
+    const name = (err as { name?: string })?.name;
+    post({ id: msg.id, type: 'error', name, error: err instanceof Error ? err.message : String(err) });
+  } finally {
+    cancelled.delete(msg.id);
   }
+}
+
+/** The calls, one after another: the ORT sessions and the tracks are not reentrant. */
+let queue: Promise<void> = Promise.resolve();
+
+self.onmessage = (ev: MessageEvent): void => {
+  const msg = ev.data;
+  if (msg.type === 'cancel') {
+    cancelled.add(msg.target);
+    return;
+  }
+  queue = queue.then(() => handle(msg));
 };

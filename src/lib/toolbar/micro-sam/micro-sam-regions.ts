@@ -1,11 +1,11 @@
 import type { IVisualizer } from '../../contracts/visualizer.contract';
-import { labelsToLabelledPolygons, maskToPolygons } from '../../geometry/contour';
-import { smoothPixelRing } from '../../geometry/smooth-ring';
 import { makePolygon } from '../../models/polygon-factory';
 import { MultiPolygon, Polygon, Rectangle, Region } from '../../models/region';
-import { MatrixFrame } from '../tool-kit/matrix-frame';
 import type { ImageRect } from '../segmentation/view-at-scale';
 import type { Rings } from './features';
+import { FrameMap, OutlineRing, classMapOutlines, labelOutlines, maskOutline } from './micro-sam-contours';
+
+export type { FrameMap } from './micro-sam-contours';
 
 /** `Region.source` of the micro-sam tool's segmentations (automatic, propagated, tracked). */
 export const MICRO_SAM_SOURCE = 'micro-sam';
@@ -16,13 +16,6 @@ export const LABELLED = 'labelled';
 /** `properties.microSam` of a region the object classifier labelled. */
 export const PREDICTED = 'predicted';
 
-/** Where a frame's pixels sit on the image: frame pixel → image (data) coordinates. */
-export interface FrameMap {
-  rect: ImageRect;
-  width: number;
-  height: number;
-}
-
 /** What a new region carries. */
 export interface RegionStyle {
   label: string;
@@ -31,33 +24,10 @@ export interface RegionStyle {
   properties?: Record<string, unknown>;
 }
 
-function frameOf(f: FrameMap): MatrixFrame {
-  return MatrixFrame.from({
-    ratios: [f.rect.width / f.width, f.rect.height / f.height],
-    originX: f.rect.x,
-    originY: f.rect.y,
-  });
-}
-
-function polygonRegion(poly: Polygon, frame: MatrixFrame, style: RegionStyle, smooth: boolean): Region {
-  let xs = poly.xpoints;
-  let ys = poly.ypoints;
-  let holes = poly.holes;
-  if (smooth) {
-    const s = smoothPixelRing(xs, ys);
-    xs = s.xs;
-    ys = s.ys;
-    holes = holes?.map((h) => {
-      const r = smoothPixelRing(
-        h.map((p) => p[0]),
-        h.map((p) => p[1]),
-      );
-      return r.xs.map((x, k) => [x, r.ys[k]]);
-    });
-  }
-  const ring = frame.ringToData(xs, ys);
+/** An outline (image coordinates) as a region. */
+export function outlineRegion(o: OutlineRing, style: RegionStyle): Region {
   const region = new Region();
-  region.bounds = makePolygon(ring.xs, ring.ys, { holes: frame.holesToData(holes) });
+  region.bounds = makePolygon(o.xs, o.ys, { holes: o.holes });
   region.label = style.label;
   if (style.color) region.color = style.color;
   if (style.source) region.source = style.source;
@@ -67,8 +37,8 @@ function polygonRegion(poly: Polygon, frame: MatrixFrame, style: RegionStyle, sm
 
 /** The largest piece of a 0/1 frame mask as a region, or null when the mask is empty. */
 export function maskRegion(mask: Uint8Array, f: FrameMap, style: RegionStyle): Region | null {
-  const poly = maskToPolygons(mask, f.width, f.height, 0, 0)[0];
-  return poly ? polygonRegion(poly, frameOf(f), style, false) : null;
+  const o = maskOutline(mask, f);
+  return o ? outlineRegion(o, style) : null;
 }
 
 /** Every instance of a frame label image as regions (smoothed pixel outlines). */
@@ -78,10 +48,12 @@ export function labelRegions(
   style: (label: number) => RegionStyle,
   minSize = 10,
 ): Region[] {
-  const frame = frameOf(f);
-  return labelsToLabelledPolygons(labels, f.width, f.height, 0, 0, minSize).map(({ label, polygon }) =>
-    polygonRegion(polygon, frame, style(label), true),
-  );
+  return labelOutlines(labels, 1, f, minSize).outlines.map((o) => outlineRegion(o, style(o.label)));
+}
+
+/** The style of class `c`'s regions. */
+export function classStyle(c: { name: string; color: string }): RegionStyle {
+  return { label: c.name, color: c.color, source: MICRO_SAM_PIXEL_SOURCE };
 }
 
 /** A class map (0 = none, k = class k) as one region per connected piece of each class. */
@@ -91,18 +63,31 @@ export function classMapRegions(
   classes: { name: string; color: string }[],
   minSize = 16,
 ): Region[] {
-  const frame = frameOf(f);
-  const out: Region[] = [];
-  const mask = new Uint8Array(classMap.length);
-  classes.forEach((c, k) => {
-    for (let i = 0; i < classMap.length; i++) mask[i] = classMap[i] === k + 1 ? 1 : 0;
-    for (const poly of maskToPolygons(mask, f.width, f.height, 0, 0, minSize)) {
-      out.push(
-        polygonRegion(poly, frame, { label: c.name, color: c.color, source: MICRO_SAM_PIXEL_SOURCE }, true),
-      );
+  return classMapOutlines(classMap, f, classes.length, minSize).map((o) =>
+    outlineRegion(o, classStyle(classes[o.classIndex])),
+  );
+}
+
+/**
+ * Build regions from `items` a slice of time at a time, yielding to the page between
+ * slices, so thousands of outlines never hold a frame. Throws an `AbortError` once
+ * `signal` is aborted.
+ */
+export async function buildInSlices<T>(
+  items: readonly T[],
+  build: (item: T) => void,
+  signal?: AbortSignal,
+  sliceMs = 8,
+): Promise<void> {
+  let t0 = performance.now();
+  for (const item of items) {
+    build(item);
+    if (performance.now() - t0 > sliceMs) {
+      await new Promise<void>((r) => setTimeout(r, 0));
+      signal?.throwIfAborted();
+      t0 = performance.now();
     }
-  });
-  return out;
+  }
 }
 
 // ── region geometry → frame pixels ───────────────────────────────────────────

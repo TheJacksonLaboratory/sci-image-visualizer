@@ -2,7 +2,7 @@ import { LruCache } from 'napari-js';
 import * as ort from 'onnxruntime-web';
 
 import type { SamAutoSegmentParams, SamPrompt } from '../../contracts/sam.contract';
-import { flowInstanceSegmentation } from '../micro-sam/unisam2-postprocess';
+import { flowInstanceSegmentationAsync } from '../micro-sam/unisam2-postprocess';
 import { fetchModel, type CoreMask } from './sam-onnx-core';
 import {
   PercentileBounds,
@@ -97,11 +97,84 @@ export type { Sam2LoadRequest };
 
 interface Sessions {
   encoder: ort.InferenceSession;
-  decoder: ort.InferenceSession;
-  decoderSingle: ort.InferenceSession | null;
-  memAttention: ort.InferenceSession;
-  memEncoder: ort.InferenceSession;
-  auto: ort.InferenceSession | null;
+  decoder: Sam2Graph;
+  decoderSingle: Sam2Graph | null;
+  memAttention: Sam2Graph;
+  memEncoder: Sam2Graph;
+  auto: Sam2Graph | null;
+}
+
+/**
+ * Awaited between the steps of a long call (graph runs, post-processing phases): it
+ * yields, so the worker can take a cancel, and throws an `AbortError` once the call is
+ * cancelled. The default only yields.
+ */
+export type Sam2Checkpoint = () => Promise<void>;
+
+const noCheckpoint: Sam2Checkpoint = () => Promise.resolve();
+
+/** A graph whose run fails on the GPU, and which would not fit in WASM's memory. */
+export class Sam2GpuOnlyError extends Error {}
+
+/**
+ * One ONNX graph on its execution providers. When a run fails on WebGPU (a kernel the
+ * WebGPU EP lacks, e.g. the UniSAM2 head's 3-D convolutions), the graph is rebuilt on
+ * WASM and the run repeated there; it stays on WASM from then on.
+ */
+export class Sam2Graph {
+  private bytes: ArrayBuffer | null;
+
+  private constructor(
+    readonly name: string,
+    private session: ort.InferenceSession,
+    bytes: ArrayBuffer,
+    private readonly gpu: boolean,
+  ) {
+    this.bytes = gpu ? bytes : null;
+  }
+
+  static async create(name: string, bytes: ArrayBuffer, providers: string[]): Promise<Sam2Graph> {
+    const session = await ort.InferenceSession.create(bytes, { executionProviders: providers });
+    return new Sam2Graph(name, session, bytes, providers.includes('webgpu'));
+  }
+
+  /** Whether the graph runs on the GPU (false once it fell back to WASM). */
+  get onGpu(): boolean {
+    return this.bytes !== null;
+  }
+
+  get inputNames(): readonly string[] {
+    return this.session.inputNames;
+  }
+
+  get outputNames(): readonly string[] {
+    return this.session.outputNames;
+  }
+
+  /** Run it; `gpuOnly`: throw {@link Sam2GpuOnlyError} instead of falling back to WASM. */
+  async run(
+    feeds: ort.InferenceSession.FeedsType,
+    opts: { gpuOnly?: boolean } = {},
+  ): Promise<ort.InferenceSession.ReturnType> {
+    if (!this.onGpu && opts.gpuOnly) throw new Sam2GpuOnlyError(`${this.name} does not run on the GPU here.`);
+    try {
+      return await this.session.run(feeds);
+    } catch (err) {
+      if (!this.onGpu || !this.gpu) throw err;
+      console.warn(`[SIV] ${this.name} failed on WebGPU; it runs on WASM from now on.`, err);
+      const bytes = this.bytes as ArrayBuffer;
+      this.bytes = null;
+      void this.session.release?.();
+      this.session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
+      if (opts.gpuOnly) throw new Sam2GpuOnlyError(`${this.name} does not run on the GPU here.`);
+      return this.session.run(feeds);
+    }
+  }
+
+  release(): void {
+    void this.session.release?.();
+    this.bytes = null;
+  }
 }
 
 export class Sam2Engine implements Sam2Graphs {
@@ -164,7 +237,12 @@ export class Sam2Engine implements Sam2Graphs {
       optional(req.autoDecoderUrl),
     ]);
     onProgress?.(0.9);
-    const wasm = { executionProviders: ['wasm'] };
+    // The propagation graphs and the multimask decoder run where the encoder runs (WebGPU
+    // when there is one, 15-20x faster than single-threaded WASM), unless the model says
+    // otherwise. mask_decoder_single stays on WASM: its GatherElements shader fails to
+    // compile on onnxruntime-web 1.26's WebGPU EP (5-D indices) and then returns garbage
+    // without an error. The head tries the GPU and falls back (see Sam2Graph).
+    const gpu = req.graphProviders ?? req.encoderProviders;
     const s: Sessions = {
       // onnxruntime-web 1.26 refuses every SAM 2.1 / µSAM2 vision encoder (any precision) with graph
       // optimizations on: "[ShapeInferenceError] Can't merge shape info … Inferred=4 Declared=5".
@@ -173,21 +251,19 @@ export class Sam2Engine implements Sam2Graphs {
         executionProviders: req.encoderProviders,
         graphOptimizationLevel: 'disabled',
       }),
-      decoder: await ort.InferenceSession.create(decBuf, wasm),
-      decoderSingle: singleBuf ? await ort.InferenceSession.create(singleBuf, wasm) : null,
-      memAttention: await ort.InferenceSession.create(attBuf, wasm),
-      memEncoder: await ort.InferenceSession.create(memBuf, wasm),
+      decoder: await Sam2Graph.create('mask_decoder', decBuf, gpu),
+      decoderSingle: singleBuf ? await Sam2Graph.create('mask_decoder_single', singleBuf, ['wasm']) : null,
+      memAttention: await Sam2Graph.create('memory_attention', attBuf, gpu),
+      memEncoder: await Sam2Graph.create('memory_encoder', memBuf, gpu),
       // The head upsamples to 1024² × 5 channels: the encoder's providers (WebGPU when there).
-      auto: autoBuf
-        ? await ort.InferenceSession.create(autoBuf, { executionProviders: req.encoderProviders })
-        : null,
+      auto: autoBuf ? await Sam2Graph.create('unisam2_decoder', autoBuf, req.encoderProviders) : null,
     };
     onProgress?.(1);
     return new Sam2Engine(s, constants, params, resize, percentile);
   }
 
   release(): void {
-    for (const x of Object.values(this.s)) (x as ort.InferenceSession | null)?.release?.();
+    for (const x of Object.values(this.s)) (x as { release?: () => unknown } | null)?.release?.();
     this.images.clear();
     this.tracks.clear();
     this.volumes.clear();
@@ -252,13 +328,16 @@ export class Sam2Engine implements Sam2Graphs {
 
   // ── automatic segmentation (UniSAM2) ─────────────────────────────────────
 
-  private autoHead(): ort.InferenceSession {
+  private autoHead(): Sam2Graph {
     if (!this.s.auto) throw new Error('This model has no automatic-segmentation head.');
     return this.s.auto;
   }
 
   /** Run the head on `slices` raw-or-embedded feats2 → prediction `[1, 5, Z, S, S]`. */
-  private async runHead(slices: Tensor32[]): Promise<{ data: Float32Array; z: number; size: number }> {
+  private async runHead(
+    slices: Tensor32[],
+    opts: { gpuOnly?: boolean } = {},
+  ): Promise<{ data: Float32Array; z: number; size: number }> {
     const head = this.autoHead();
     const [, c, h, w] = slices[0].dims;
     const z = slices.length;
@@ -268,7 +347,7 @@ export class Sam2Engine implements Sam2Graphs {
     slices.forEach((t, k) => {
       for (let ch = 0; ch < c; ch++) input.set(t.data.subarray(ch * hw, (ch + 1) * hw), (ch * z + k) * hw);
     });
-    const out = await head.run({ [head.inputNames[0]]: new ort.Tensor('float32', input, [1, c, z, h, w]) });
+    const out = await head.run({ [head.inputNames[0]]: new ort.Tensor('float32', input, [1, c, z, h, w]) }, opts);
     const pred = out['prediction'] ?? out[head.outputNames[0]];
     return { data: pred.data as Float32Array, z, size: (pred.dims as number[])[3] };
   }
@@ -289,16 +368,19 @@ export class Sam2Engine implements Sam2Graphs {
   async autoSegment2d(
     token: number,
     params: SamAutoSegmentParams,
+    checkpoint: Sam2Checkpoint = noCheckpoint,
   ): Promise<{ labels: Uint32Array; width: number; height: number }> {
     const feats = this.image(token);
     const g = feats.geometry;
     const pred = await this.runHead([this.withNoMemory(feats.feats[2])]);
+    await checkpoint();
     const fg = this.predPlane(pred, 0, 0, g);
     const dy = this.predPlane(pred, 2, 0, g);
     const dx = this.predPlane(pred, 3, 0, g);
-    const labels = flowInstanceSegmentation(
+    const labels = await flowInstanceSegmentationAsync(
       { shape: [1, g.imageHeight, g.imageWidth], foreground: fg, distances: [dy, dx] },
       params,
+      checkpoint,
     );
     return { labels, width: g.imageWidth, height: g.imageHeight };
   }
@@ -334,7 +416,13 @@ export class Sam2Engine implements Sam2Graphs {
    * Add the next slice (in z order) of a 3-D run: encode it (volume preprocessing, raw
    * feats2) and run every z-block whose context is now complete (blocks of 4, halo 2).
    */
-  async autoVolumeAdd(id: number, data: Uint8ClampedArray, width: number, height: number): Promise<void> {
+  async autoVolumeAdd(
+    id: number,
+    data: Uint8ClampedArray,
+    width: number,
+    height: number,
+    checkpoint: Sam2Checkpoint = noCheckpoint,
+  ): Promise<void> {
     const v = this.volume(id);
     if (width !== v.width || height !== v.height) throw new Error('Every slice must have the same size.');
     const g = (v.geometry ??= this.geometryOf(width, height));
@@ -349,7 +437,21 @@ export class Sam2Engine implements Sam2Graphs {
       if (v.added < c1) break;
       const ctx: Tensor32[] = [];
       for (let k = c0; k < c1; k++) ctx.push(v.feats.get(k) as Tensor32);
-      const pred = await this.runHead(ctx);
+      await checkpoint();
+      // A block's output is 5 × (up to 8) × 1024² values plus larger intermediates: on WASM
+      // that runs out of memory (std::bad_alloc) and leaves the worker unusable, so 3-D
+      // needs the head on the GPU.
+      let pred: { data: Float32Array; z: number; size: number };
+      try {
+        pred = await this.runHead(ctx, { gpuOnly: true });
+      } catch (err) {
+        if (!(err instanceof Sam2GpuOnlyError)) throw err;
+        throw new Error(
+          "3-D automatic segmentation needs the GPU, and this model's automatic-segmentation head " +
+            'does not run on WebGPU here (on the CPU a stack runs out of memory). Segment slice ' +
+            'works slice by slice, more slowly, on the CPU.',
+        );
+      }
       const hw = v.width * v.height;
       for (let k = z0; k < z1; k++) {
         const zl = k - c0;
@@ -365,13 +467,18 @@ export class Sam2Engine implements Sam2Graphs {
   }
 
   /** Post-process a finished 3-D run → labels (`depth × height × width`). */
-  autoVolumeFinish(id: number, params: SamAutoSegmentParams): Uint32Array {
+  autoVolumeFinish(
+    id: number,
+    params: SamAutoSegmentParams,
+    checkpoint: Sam2Checkpoint = noCheckpoint,
+  ): Promise<Uint32Array> {
     const v = this.volume(id);
     this.volumes.delete(id);
     if (v.nextBlock < v.depth) throw new Error(`Only ${v.added} of ${v.depth} slices were added.`);
-    return flowInstanceSegmentation(
+    return flowInstanceSegmentationAsync(
       { shape: [v.depth, v.height, v.width], foreground: v.fg, distances: [v.dz, v.dy, v.dx] },
       params,
+      checkpoint,
     );
   }
 
@@ -425,12 +532,24 @@ export class Sam2Engine implements Sam2Graphs {
     await t.tracker.encodeFrame(frame, () => preprocessSam2(data, geometry, t.bounds, false), geometry);
   }
 
-  promptTrack(track: number, objectId: number, frame: number, prompt: SamPrompt): Promise<Sam2FrameMask> {
-    return this.track(track).tracker.addPrompt(objectId, frame, prompt);
+  promptTrack(
+    track: number,
+    objectId: number,
+    frame: number,
+    prompt: SamPrompt,
+    checkpoint: Sam2Checkpoint = noCheckpoint,
+  ): Promise<Sam2FrameMask> {
+    return this.track(track).tracker.addPrompt(objectId, frame, prompt, checkpoint);
   }
 
-  stepTrack(track: number, objectId: number, frame: number, reverse: boolean): Promise<Sam2FrameMask> {
-    return this.track(track).tracker.track(objectId, frame, reverse);
+  stepTrack(
+    track: number,
+    objectId: number,
+    frame: number,
+    reverse: boolean,
+    checkpoint: Sam2Checkpoint = noCheckpoint,
+  ): Promise<Sam2FrameMask> {
+    return this.track(track).tracker.track(objectId, frame, reverse, checkpoint);
   }
 
   clearTracked(track: number): void {
