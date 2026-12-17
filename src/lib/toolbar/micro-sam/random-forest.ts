@@ -46,7 +46,7 @@ export interface ForestOptions {
   bins?: number;
   /** Seed, so a training is reproducible. */
   seed?: number;
-  /** Cap on training samples (a random subset is used above it). */
+  /** Cap on training samples (above it, a random subset in which every class keeps samples). */
   maxSamples?: number;
   /** Called after each tree with the fraction done; may return a promise to yield. */
   onProgress?: (fraction: number) => void | Promise<void>;
@@ -89,13 +89,7 @@ export async function trainRandomForest(
       : Math.max(1, Math.min(nFeatures, Math.floor(opts.maxFeatures)));
   const rand = seededRandom(opts.seed ?? 0);
 
-  // Subsample, keeping every class represented.
-  let rows = Array.from({ length: nAll }, (_, i) => i);
-  const cap = opts.maxSamples ?? 50000;
-  if (nAll > cap) {
-    shuffle(rows, rand);
-    rows = rows.slice(0, cap);
-  }
+  const rows = capSamples(y, opts.maxSamples ?? 50000, rand);
   const n = rows.length;
 
   // Quantile bins per feature: codes[f*n + i] is sample i's bin on feature f.
@@ -330,6 +324,38 @@ function gini(counts: Float64Array, total: number): number {
     s += p * p;
   }
   return 1 - s;
+}
+
+/**
+ * The rows to train on: all of them up to `cap`; above it a random subset of `cap`
+ * rows in which every class present keeps its rows up to an equal share of half the
+ * cap (all of a rare class's rows), the rest filled at random. A plain random prefix
+ * could drop a rare class entirely, and the forest could then never predict it.
+ */
+export function capSamples(y: Int32Array, cap: number, rand: () => number): number[] {
+  const rows = Array.from({ length: y.length }, (_, i) => i);
+  if (y.length <= cap) return rows;
+  shuffle(rows, rand);
+  const byClass = new Map<number, number[]>();
+  for (const i of rows) {
+    const list = byClass.get(y[i]);
+    if (list) list.push(i);
+    else byClass.set(y[i], [i]);
+  }
+  const share = Math.max(1, Math.floor(cap / 2 / byClass.size));
+  const picked = new Uint8Array(y.length);
+  const out: number[] = [];
+  for (const list of byClass.values()) {
+    for (const i of list.slice(0, Math.min(share, cap - out.length))) {
+      picked[i] = 1;
+      out.push(i);
+    }
+  }
+  for (const i of rows) {
+    if (out.length >= cap) break;
+    if (!picked[i]) out.push(i);
+  }
+  return out;
 }
 
 function shuffle<T>(a: T[], rand: () => number): void {

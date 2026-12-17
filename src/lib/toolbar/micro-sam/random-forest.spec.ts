@@ -1,4 +1,4 @@
-import { predictClasses, predictProba, seededRandom, trainRandomForest } from './random-forest';
+import { capSamples, predictClasses, predictProba, seededRandom, trainRandomForest } from './random-forest';
 import {
   applyPca,
   forestCompatibility,
@@ -33,6 +33,23 @@ describe('random-forest', () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThan(1);
     }
+  });
+
+  it('the sample cap keeps a rare class (a random prefix could drop it)', async () => {
+    // 1000 rows of class 0, 3 of class 1, capped at 50: class 1 keeps all three rows.
+    const y = new Int32Array(1003);
+    y.fill(1, 1000);
+    const rows = capSamples(y, 50, seededRandom(3));
+    expect(rows).toHaveLength(50);
+    expect(new Set(rows).size).toBe(50);
+    expect(rows.filter((i) => y[i] === 1)).toHaveLength(3);
+    expect(capSamples(y.subarray(0, 10), 50, seededRandom(3))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    // Trained under the cap, the forest still predicts the rare class where it lies.
+    const d = 2;
+    const X = new Float32Array(1003 * d);
+    for (let i = 0; i < 1003; i++) X[i * d] = y[i] === 1 ? 5 : -1;
+    const forest = await trainRandomForest(X, y, d, 2, { maxSamples: 50, nTrees: 10 });
+    expect(predictClasses(forest, Float32Array.from([5, 0]), 1).classes[0]).toBe(1);
   });
 
   it('learns a separable problem and predicts held-out samples', async () => {
