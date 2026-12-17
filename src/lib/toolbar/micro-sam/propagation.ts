@@ -28,6 +28,12 @@ export interface PropagationOptions {
    *  (it left the volume / the field of view). 0 never stops. */
   stopAfterAbsent?: number;
   signal?: AbortSignal;
+  /**
+   * Take each present mask as soon as it is computed (e.g. to contour it into a
+   * region). When set, the masks are not kept: the result is empty, so a long stack
+   * does not hold a full-resolution mask per object per frame.
+   */
+  onMask?: (frame: number, objectId: number, mask: SamTrackMask) => void;
   /** Frames done so far, of `total`. */
   onProgress?: (done: number, total: number) => void;
 }
@@ -57,6 +63,7 @@ export async function propagatePrompts(
   const result: PropagationResult = new Map();
   const put = (frame: number, objectId: number, m: SamTrackMask) => {
     if (!m.present) return;
+    if (opts.onMask) return opts.onMask(frame, objectId, m);
     let f = result.get(frame);
     if (!f) result.set(frame, (f = new Map()));
     f.set(objectId, m);

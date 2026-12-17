@@ -73,6 +73,22 @@ describe('propagatePrompts', () => {
     expect(progress).toEqual([1, 2, 3]);
   });
 
+  it('onMask takes each present mask as it is computed, and the result keeps none', async () => {
+    const { session } = fakeSession((id, f) => id === 2 && f === 2);
+    const seen: string[] = [];
+    const res = await propagatePrompts(
+      session,
+      read,
+      [
+        { objectId: 1, prompt: box },
+        { objectId: 2, prompt: box },
+      ],
+      { mode: 't', seed: 0, depth: 3, onMask: (f, id, m) => seen.push(`${id}@${f}:${m.present}`) },
+    );
+    expect(seen).toEqual(['1@0:true', '2@0:true', '1@1:true', '2@1:true', '1@2:true']);
+    expect(res.size).toBe(0);
+  });
+
   it('t: forward only from the seed', async () => {
     const { session, log } = fakeSession();
     const res = await propagatePrompts(session, read, [{ objectId: 1, prompt: box }], {

@@ -11,6 +11,7 @@ import {
   type SamEmbedding,
   type SamModelDef,
   type SamPrompt,
+  type SamTrackMask,
 } from '../../contracts/sam.contract';
 import type { IVisualizer } from '../../contracts/visualizer.contract';
 import { Rectangle, Region } from '../../models/region';
@@ -298,38 +299,38 @@ export class MicroSamService {
       }));
       this.status.status$.next('Reading the stack…');
       const bounds = await stackBounds(frames, 8, signal);
-      const result = await propagatePrompts(session as ISamStackSession, frames.read, prompts, {
+      // Each mask becomes a region as it arrives, so the masks are not all held at once;
+      // the regions are written together at the end.
+      const added = new Map<number, Region[]>();
+      const toRegion = (frame: number, id: number, m: SamTrackMask) => {
+        const r = maskRegion(
+          m.mask,
+          { rect: frames.rect, width: m.width, height: m.height },
+          {
+            label: mode === 't' ? `Track ${id}` : `Object ${id}`,
+            color: OBJECT_COLORS[(id - 1) % OBJECT_COLORS.length],
+            source: MICRO_SAM_SOURCE,
+            properties:
+              mode === 't'
+                ? { microSamRun: 'track', objectId: id, trackId: id, t: frame }
+                : { microSamRun: 'propagate', objectId: id },
+          },
+        );
+        if (r) added.set(frame, (added.get(frame) ?? []).concat(r));
+      };
+      await propagatePrompts(session as ISamStackSession, frames.read, prompts, {
         mode,
         seed: frames.current,
         depth: frames.depth,
         bounds,
         signal,
+        onMask: toRegion,
         onProgress: (done, total) => {
           this.runProgress$.next(done / total);
           this.status.status$.next(`${mode === 'z' ? 'Propagating' : 'Tracking'}… ${done}/${total}`);
         },
       });
-      const added = new Map<number, Region[]>();
-      for (const [frame, masks] of result) {
-        const list: Region[] = [];
-        for (const [id, m] of masks) {
-          const r = maskRegion(
-            m.mask,
-            { rect: frames.rect, width: m.width, height: m.height },
-            {
-              label: mode === 't' ? `Track ${id}` : `Object ${id}`,
-              color: OBJECT_COLORS[(id - 1) % OBJECT_COLORS.length],
-              source: MICRO_SAM_SOURCE,
-              properties:
-                mode === 't'
-                  ? { microSamRun: 'track', objectId: id, trackId: id, t: frame }
-                  : { microSamRun: 'propagate', objectId: id },
-            },
-          );
-          if (r) list.push(r);
-        }
-        if (list.length) added.set(frame, list);
-      }
+      signal.throwIfAborted(); // a cancelled run writes nothing
       const used = new Set(boxes);
       commitSlices(viz, frames.current, added, (r, z) => z === frames.current && used.has(r));
       return countRegions(added);
