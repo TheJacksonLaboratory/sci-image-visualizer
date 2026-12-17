@@ -238,6 +238,7 @@ export class MicroSamService {
           const embedding = await session.embed(await frames.read(frames.current));
           signal.throwIfAborted();
           const out = await session.autoSegment(embedding, params);
+          signal.throwIfAborted();
           n = put(frames.current, out.labels, out.width, out.height);
         } else {
           this.status.status$.next(`${prefix}Reading the stack…`);
@@ -248,6 +249,7 @@ export class MicroSamService {
             signal,
             onProgress: (f) => this.runProgress$.next((i + f) / areas.length),
           });
+          signal.throwIfAborted();
           const plane = out.width * out.height;
           for (let z = 0; z < out.depth; z++) {
             n += put(z, out.labels.subarray(z * plane, (z + 1) * plane), out.width, out.height);
@@ -257,6 +259,7 @@ export class MicroSamService {
         // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
         if (!box || n > 0) segmented.push({ frames, box });
       }
+      signal.throwIfAborted(); // a cancelled run writes nothing
       const current = displaySlice(viz);
       const consumed = new Set(segmented.map((s) => s.box).filter((b): b is Region => !!b));
       commitSlices(
@@ -400,16 +403,18 @@ export class MicroSamService {
       const dim = view.image.channels;
       this.samples.pixel.set(view.key, pickLabelled(features, labels, dim));
       const forest = await this.train('pixel', dim, signal);
+      signal.throwIfAborted(); // a cancelled run writes nothing
       return this.writePixelClasses(viz, view.current, view.frame, features, gh, gw, forest);
     });
   }
 
   /** Classify the view with the current pixel classifier (trained or imported). */
   predictPixels(viz: MicroSamTarget): Promise<number | undefined> {
-    return this.run('Classifying pixels…', async (session) => {
+    return this.run('Classifying pixels…', async (session, signal) => {
       const forest = this.requireForest('pixel');
       const view = await this.viewEmbedding(viz, session);
       const { features, gh, gw } = pixelFeatures(view.image);
+      signal.throwIfAborted(); // a cancelled run writes nothing
       return this.writePixelClasses(viz, view.current, view.frame, features, gh, gw, forest);
     });
   }
@@ -501,7 +506,9 @@ export class MicroSamService {
       this.samples.object.set(view.key, { X, y: Int32Array.from(ys), dim: f.dim });
       const forest = await this.train('object', f.dim, signal);
       const unlabelled = objects.filter((r) => r.properties?.['microSam'] !== LABELLED);
-      const n = this.classifyObjects(view.image, view.frame, unlabelled, forest);
+      const predictions = predictObjects(view.image, view.frame, unlabelled, forest);
+      signal.throwIfAborted(); // a cancelled run writes nothing
+      const n = applyPredictions(predictions);
       for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
       viz.setRegions(viz.getRegions());
       return n;
@@ -535,7 +542,9 @@ export class MicroSamService {
       const readable = [...slices.keys()].filter((z) =>
         frames.depth > 1 ? z < frames.depth : z === frames.current,
       );
-      let n = 0;
+      // Staged, and applied only once every slice is classified: a cancelled run changes
+      // no region (the regions here are the live ones).
+      const predictions: ObjectPrediction[] = [];
       for (const [i, z] of readable.entries()) {
         signal.throwIfAborted();
         this.runProgress$.next(i / readable.length);
@@ -547,50 +556,22 @@ export class MicroSamService {
         if (!objects.length) continue;
         const frame = await frames.read(z);
         const image = toEmbeddingImage(await featureMap(await session.embed(frame)), frame);
-        n += this.classifyObjects(
-          image,
-          { rect: frames.rect, width: frame.width, height: frame.height },
-          objects,
-          forest,
+        predictions.push(
+          ...predictObjects(
+            image,
+            { rect: frames.rect, width: frame.width, height: frame.height },
+            objects,
+            forest,
+          ),
         );
       }
+      signal.throwIfAborted(); // a cancelled run writes nothing
+      const n = applyPredictions(predictions);
       for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
       if (stack) viz.enterStackMode(slices, frames.current, viz.getStackSaveLayout());
       else viz.setRegions(slices.get(frames.current) ?? []);
       return n;
     });
-  }
-
-  /** Give each object its most probable class, in place; returns how many were classified. */
-  private classifyObjects(
-    image: EmbeddingImage,
-    frame: FrameMap,
-    objects: Region[],
-    forest: LoadedForest,
-  ): number {
-    if (!objects.length) return 0;
-    const f = objectFeatures(
-      image,
-      objects.map((r) => regionFrameRings(r, frame)),
-    );
-    const p = new Float32Array(forest.forest.nClasses);
-    let n = 0;
-    objects.forEach((r, k) => {
-      if (!f.valid[k]) return;
-      const x = transformFeatures(forest.features, f.features.subarray(k * f.dim, (k + 1) * f.dim));
-      predictProba(forest.forest, x, p);
-      const best = argmax(p);
-      const c = forest.classes[best];
-      r.label = c.name;
-      r.color = c.color;
-      r.properties = {
-        ...(r.properties ?? {}),
-        microSam: PREDICTED,
-        confidence: Math.round(p[best] * 1000) / 1000,
-      };
-      n++;
-    });
-    return n;
   }
 
   // ── classifier files ──────────────────────────────────────────────────────
@@ -863,6 +844,49 @@ function pickLabelled(features: Float32Array, labels: Int32Array, dim: number): 
     y[o++] = l - 1;
   });
   return { X, y, dim };
+}
+
+/** An object's most probable class, not yet written to it. */
+interface ObjectPrediction {
+  region: Region;
+  name: string;
+  color: string;
+  confidence: number;
+}
+
+/** The most probable class of each object (those whose features could be computed). */
+function predictObjects(
+  image: EmbeddingImage,
+  frame: FrameMap,
+  objects: Region[],
+  forest: LoadedForest,
+): ObjectPrediction[] {
+  if (!objects.length) return [];
+  const f = objectFeatures(
+    image,
+    objects.map((r) => regionFrameRings(r, frame)),
+  );
+  const p = new Float32Array(forest.forest.nClasses);
+  const out: ObjectPrediction[] = [];
+  objects.forEach((region, k) => {
+    if (!f.valid[k]) return;
+    const x = transformFeatures(forest.features, f.features.subarray(k * f.dim, (k + 1) * f.dim));
+    predictProba(forest.forest, x, p);
+    const best = argmax(p);
+    const c = forest.classes[best];
+    out.push({ region, name: c.name, color: c.color, confidence: Math.round(p[best] * 1000) / 1000 });
+  });
+  return out;
+}
+
+/** Write the predicted classes to their regions, in place; returns how many. */
+function applyPredictions(predictions: ObjectPrediction[]): number {
+  for (const { region: r, name, color, confidence } of predictions) {
+    r.label = name;
+    r.color = color;
+    r.properties = { ...(r.properties ?? {}), microSam: PREDICTED, confidence };
+  }
+  return predictions.length;
 }
 
 function argmax(p: Float32Array): number {

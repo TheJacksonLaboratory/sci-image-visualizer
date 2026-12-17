@@ -433,6 +433,81 @@ describe('MicroSamService', () => {
     expect(service.getClasses('pixel')).toHaveLength(2);
   });
 
+  it('a 2-D run cancelled while the decoder runs changes no region (the drawn rectangle stays)', async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    let finish!: (v: unknown) => void;
+    (session.autoSegment as jest.Mock).mockImplementationOnce(() => new Promise((res) => (finish = res)));
+    const box = rect(0, 0, 32, 32);
+    const { viz, live } = fakeViz([box]);
+    const run = service.segmentAutomatically(viz, '2d', params);
+    while (!finish) await new Promise((r) => setTimeout(r, 0));
+    service.cancel();
+    finish({ labels: twoObjects(), width: S, height: S, depth: 1 });
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(viz.setRegions).not.toHaveBeenCalled();
+    expect(viz.enterStackMode).not.toHaveBeenCalled();
+    expect(live()).toEqual([box]);
+  });
+
+  it('a propagation cancelled on its last frame changes no region', async () => {
+    const { service, session } = setup();
+    frames = stack(2, 0);
+    const step = session.stepTrack;
+    let finish!: () => void;
+    session.stepTrack = (...a) =>
+      new Promise((res) => (finish = () => res(step(...a)))) as ReturnType<typeof step>;
+    const box = rect(4, 4, 8, 8);
+    const { viz, live } = fakeViz([box]);
+    const run = service.propagate(viz, 'z');
+    while (!finish) await new Promise((r) => setTimeout(r, 0));
+    service.cancel();
+    finish();
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(viz.enterStackMode).not.toHaveBeenCalled();
+    expect(live()).toEqual([box]);
+  });
+
+  it('classifying every slice, cancelled midway, leaves every region as it was', async () => {
+    const { service, session } = setup();
+    frames = stack(3, 0);
+    const objs = [square(1, 4, 6, 6), square(25, 4, 6, 6)];
+    const { viz } = fakeViz(objs, { selected: [0] });
+    const [a, b] = service.getClasses('object');
+    service.labelSelected(viz, a.id);
+    (viz as unknown as { getSelectedShapeIndices$: () => unknown }).getSelectedShapeIndices$ = () => of([1]);
+    service.labelSelected(viz, b.id);
+    await service.trainObjects(viz);
+    const s1 = [square(2, 4, 6, 6), square(24, 4, 6, 6)];
+    const s2 = [square(2, 4, 6, 6)];
+    viz.enterStackMode(
+      new Map([
+        [0, viz.getRegions()],
+        [1, s1],
+        [2, s2],
+      ]),
+      0,
+    );
+    (viz.enterStackMode as jest.Mock).mockClear();
+    // Slice 1 is classified, then the run is cancelled while slice 2 is encoded.
+    const embed = session.embed as jest.Mock;
+    const real = embed.getMockImplementation()!;
+    let finish!: () => void;
+    embed
+      .mockImplementationOnce(real)
+      .mockImplementationOnce((...a: unknown[]) => new Promise((res) => (finish = () => res(real(...a)))));
+    const run = service.applyObjectsToAll(viz);
+    while (!finish) await new Promise((r) => setTimeout(r, 0));
+    service.cancel();
+    finish();
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    for (const r of [...s1, ...s2]) {
+      expect(r.label).toBeUndefined();
+      expect(r.properties?.['microSam']).toBeUndefined();
+    }
+    expect(viz.enterStackMode).not.toHaveBeenCalled();
+  });
+
   it('cancel rejects the run with an AbortError', async () => {
     const { service, session } = setup();
     frames = stack(3, 0);
