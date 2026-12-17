@@ -248,6 +248,8 @@ export class Sam2Tracker {
     // SAM2's video predictor: one mask for a box or ≥ 2 points, the best of three for a click.
     const single = !!prompt.box || (prompt.points?.length ?? 0) >= 2;
     const out = await this.graphs.decode(decoderFeats, p.points, p.labels, p.numPoints, single);
+    // is_mask_from_pts is true for a box too: SAM2 feeds a box as two corner points
+    // (labels 2 and 3), so `point_inputs is not None`; only a mask prompt gives false.
     const mem = await this.graphs.memorize(feats.feats[2], out.highResMasks, out.objectScore, true);
     const state = this.objects.get(objectId) ?? { cond: new Map(), nonCond: new Map() };
     state.nonCond.delete(frame);
