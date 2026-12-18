@@ -4,14 +4,17 @@
     <span class="sc-lbl">Model</span>
     <p-select
       class="sc-full"
-      [options]="models"
+      [options]="modelGroups"
+      [group]="true"
+      optionGroupLabel="label"
+      optionGroupChildren="items"
       optionLabel="label"
       optionValue="id"
       [ngModel]="modelId()"
       (ngModelChange)="setModel($event)"
       [disabled]="busy()"
       appendTo="body"
-      ariaLabel="micro-sam model"
+      ariaLabel="Model"
       size="small"
     ></p-select>
     @if (modelInfo) {
@@ -28,13 +31,25 @@
     </div>
     @if (open().auto) {
       <div class="sc-panel-body">
-        <small class="sc-hint">Every object in the view, or only inside the rectangles you draw.</small>
+        @if (kind() === 'sam1') {
+          <small class="sc-hint">
+            This model has no automatic segmentation: choose a micro-sam2 model or Cellpose-SAM, or click the
+            objects below.
+          </small>
+        } @else {
+          <small class="sc-hint">
+            Every object in the view, or only inside the rectangles you draw.
+            @if (kind() === 'cellpose') {
+              Through a stack, each slice is segmented and the slices' objects joined where they overlap.
+            }
+          </small>
+        }
         <div class="ms-buttons">
           <p-button
             label="Segment slice"
             icon="pi pi-stop"
             size="small"
-            [disabled]="busy()"
+            [disabled]="busy() || kind() === 'sam1'"
             pTooltip="Segment every object in the view (or in the drawn rectangles), on this slice"
             tooltipPosition="bottom"
             (onClick)="segment('2d')"
@@ -43,68 +58,106 @@
             label="Segment stack (3-D)"
             icon="pi pi-clone"
             size="small"
-            [disabled]="busy()"
+            [disabled]="busy() || kind() === 'sam1'"
             pTooltip="Segment every object in the view (or in the drawn rectangles) through the whole stack"
             tooltipPosition="bottom"
             (onClick)="segment('3d')"
           ></p-button>
         </div>
-        <button
-          type="button"
-          class="sc-disclosure"
-          [attr.aria-expanded]="showParams()"
-          (click)="showParams.set(!showParams())"
-        >
-          <i class="pi" [class.pi-chevron-down]="showParams()" [class.pi-chevron-right]="!showParams()"></i>
-          Parameters
-          <small>model defaults unless changed</small>
-        </button>
-        @if (showParams()) {
-          <div class="ms-params">
-            <div class="sc-row">
-              <span class="sc-lbl">For</span>
-              <p-selectButton
-                [options]="dimsOptions"
-                optionLabel="label"
-                optionValue="value"
-                [(ngModel)]="dims"
-                [allowEmpty]="false"
+        @if (kind() !== 'sam1') {
+          <button
+            type="button"
+            class="sc-disclosure"
+            [attr.aria-expanded]="showParams()"
+            (click)="showParams.set(!showParams())"
+          >
+            <i class="pi" [class.pi-chevron-down]="showParams()" [class.pi-chevron-right]="!showParams()"></i>
+            Parameters
+            <small>model defaults unless changed</small>
+          </button>
+          @if (showParams() && kind() === 'cellpose') {
+            <div class="ms-params">
+              @for (f of cellposeFields; track f.key) {
+                <div class="sc-row">
+                  <span class="sc-lbl" [pTooltip]="f.help" tooltipPosition="left">{{ f.label }}</span>
+                  <p-inputNumber
+                    [ngModel]="cellposeParams[f.key]"
+                    (ngModelChange)="setCellposeParam(f.key, $event)"
+                    [min]="f.min"
+                    [max]="f.max ?? null"
+                    [step]="f.step"
+                    [minFractionDigits]="f.digits"
+                    [maxFractionDigits]="f.digits"
+                    [showButtons]="true"
+                    buttonLayout="horizontal"
+                    incrementButtonIcon="pi pi-plus"
+                    decrementButtonIcon="pi pi-minus"
+                    [ariaLabel]="f.label"
+                    [pTooltip]="f.help"
+                    tooltipPosition="left"
+                    size="small"
+                    class="ms-number"
+                  ></p-inputNumber>
+                </div>
+              }
+              <p-button
+                label="Model defaults"
+                icon="pi pi-refresh"
                 size="small"
-                ariaLabel="Parameters for"
-              ></p-selectButton>
+                [text]="true"
+                pTooltip="Reset the parameters to Cellpose's defaults"
+                tooltipPosition="bottom"
+                (onClick)="resetParams()"
+              ></p-button>
             </div>
-            @for (f of fields; track f.key) {
+          }
+          @if (showParams() && kind() === 'sam2') {
+            <div class="ms-params">
               <div class="sc-row">
-                <span class="sc-lbl" [pTooltip]="f.help" tooltipPosition="left">{{ f.label }}</span>
-                <p-inputNumber
-                  [ngModel]="params[dims][f.key]"
-                  (ngModelChange)="setParam(f.key, $event)"
-                  [min]="0"
-                  [step]="f.step"
-                  [minFractionDigits]="f.digits"
-                  [maxFractionDigits]="f.digits"
-                  [showButtons]="true"
-                  buttonLayout="horizontal"
-                  incrementButtonIcon="pi pi-plus"
-                  decrementButtonIcon="pi pi-minus"
-                  [ariaLabel]="f.label"
-                  [pTooltip]="f.help"
-                  tooltipPosition="left"
+                <span class="sc-lbl">For</span>
+                <p-selectButton
+                  [options]="dimsOptions"
+                  optionLabel="label"
+                  optionValue="value"
+                  [(ngModel)]="dims"
+                  [allowEmpty]="false"
                   size="small"
-                  class="ms-number"
-                ></p-inputNumber>
+                  ariaLabel="Parameters for"
+                ></p-selectButton>
               </div>
-            }
-            <p-button
-              label="Model defaults"
-              icon="pi pi-refresh"
-              size="small"
-              [text]="true"
-              pTooltip="Reset the parameters to the model's defaults"
-              tooltipPosition="bottom"
-              (onClick)="resetParams()"
-            ></p-button>
-          </div>
+              @for (f of fields; track f.key) {
+                <div class="sc-row">
+                  <span class="sc-lbl" [pTooltip]="f.help" tooltipPosition="left">{{ f.label }}</span>
+                  <p-inputNumber
+                    [ngModel]="params[dims][f.key]"
+                    (ngModelChange)="setParam(f.key, $event)"
+                    [min]="0"
+                    [step]="f.step"
+                    [minFractionDigits]="f.digits"
+                    [maxFractionDigits]="f.digits"
+                    [showButtons]="true"
+                    buttonLayout="horizontal"
+                    incrementButtonIcon="pi pi-plus"
+                    decrementButtonIcon="pi pi-minus"
+                    [ariaLabel]="f.label"
+                    [pTooltip]="f.help"
+                    tooltipPosition="left"
+                    size="small"
+                    class="ms-number"
+                  ></p-inputNumber>
+                </div>
+              }
+              <p-button
+                label="Model defaults"
+                icon="pi pi-refresh"
+                size="small"
+                [text]="true"
+                pTooltip="Reset the parameters to the model's defaults"
+                tooltipPosition="bottom"
+                (onClick)="resetParams()"
+              ></p-button>
+            </div>
+          }
         }
       </div>
     }
@@ -117,13 +170,23 @@
       <span class="sc-panel-title">Interactive 3-D and tracking</span>
       <i class="pi" [class.pi-chevron-down]="open().propagate" [class.pi-chevron-right]="!open().propagate"></i>
     </div>
-    @if (open().propagate) {
+    @if (open().propagate && kind() === 'cellpose') {
+      <div class="sc-panel-body">
+        <small class="sc-hint"
+          >Cellpose-SAM takes no prompts: choose a SAM model to click objects and follow them.</small
+        >
+      </div>
+    }
+    @if (open().propagate && kind() !== 'cellpose') {
       <div class="sc-panel-body">
         <small class="sc-hint">
           Turn on <b>Click objects</b>, then click each object on this slice: it is segmented at once. Shift-click
           leaves a point out of the last object; Esc clears the clicks. Then follow them through the stack.
           Rectangles drawn around objects work too. Tracking runs forward from this slice to the last, each slice
           the next time frame.
+          @if (kind() === 'sam1') {
+            This model has no SAM2 memory: each object's outline is carried on as the prompt of the next slice.
+          }
         </small>
         <div class="ms-buttons">
           <p-button
@@ -182,6 +245,9 @@
     @if (open().pixel) {
       <div class="sc-panel-body">
         <small class="sc-hint">Pick a class's brush and paint scribbles on the image, then train.</small>
+        @if (featuresModel) {
+          <small class="sc-hint">Uses {{ featuresModel }}'s features.</small>
+        }
         <ng-container [ngTemplateOutlet]="classList" [ngTemplateOutletContext]="{ task: 'pixel' }"></ng-container>
         <div class="ms-buttons">
           <p-button

@@ -49,11 +49,21 @@ function fakeService() {
     running$: new BehaviorSubject(''),
     changed$: new Subject<void>(),
     models: () => [
-      { id: 'microsam2-hvit-t-cells', label: 'T' },
-      { id: 'microsam2-hvit-s-cells', label: 'S' },
+      { id: 'microsam2-hvit-t-cells', label: 'T', kind: 'sam2' },
+      { id: 'microsam2-hvit-s-cells', label: 'S', kind: 'sam2' },
+      { id: 'microsam-vit-t-lm', label: 'V1', kind: 'sam1' },
+      { id: 'cellpose-sam', label: 'Cellpose-SAM', kind: 'cellpose' },
     ],
+    kind: 'sam2' as 'sam2' | 'sam1' | 'cellpose',
+    modelKind() {
+      return this.kind;
+    },
+    getModel: () => ({ label: 'micro-sam2 Hiera-T (cells)' }),
+    segmentCellpose: jest.fn(async () => 6),
     getModelId: () => 'microsam2-hvit-t-cells',
-    setModel: jest.fn(),
+    setModel: jest.fn(function (this: { kind: string }, id: string) {
+      this.kind = id === 'cellpose-sam' ? 'cellpose' : id.startsWith('microsam2') ? 'sam2' : 'sam1';
+    }),
     setImage: jest.fn(),
     autoDefaults: jest.fn(() => ({ ...DEFAULTS })),
     cancel: jest.fn(),
@@ -239,6 +249,43 @@ describe('MicroSamToolContribution', () => {
     jest.restoreAllMocks();
   });
 
+  it('with Cellpose-SAM: its two parameters, its runs, no prompts', async () => {
+    const { service, host, click, button, message, render } = mount();
+    const panel = TestBedPanel();
+    panel.setModel('cellpose-sam');
+    render();
+    expect(panel.kind()).toBe('cellpose');
+    (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
+    render();
+    const labels = Array.from(host.querySelectorAll('.ms-params .sc-lbl')).map((l) => l.textContent?.trim());
+    expect(labels).toEqual(['Cell diameter (px)', 'Cell threshold']);
+    panel.setCellposeParam('diameter', 24);
+    panel.setCellposeParam('cellprobThreshold', -2);
+    panel.setCellposeParam('cellprobThreshold', -9); // outside −6…6: kept
+    click('Segment stack (3-D)');
+    await flush();
+    expect(service.segmentCellpose).toHaveBeenCalledWith(expect.anything(), '3d', {
+      diameter: 24,
+      cellprobThreshold: -2,
+    });
+    expect(service.segmentAutomatically).not.toHaveBeenCalled();
+    expect(message()).toBe('6 outlines segmented through the stack.');
+    expect(button('Click objects')).toBeUndefined();
+    expect(host.textContent).toContain('Cellpose-SAM takes no prompts');
+    click('Model defaults');
+    expect(panel.cellposeParams).toEqual({ diameter: 0, cellprobThreshold: 0 });
+  });
+
+  it('a SAM model without automatic segmentation still takes clicks', () => {
+    const { host, button, render } = mount();
+    TestBedPanel().setModel('microsam-vit-t-lm');
+    render();
+    expect(button('Segment slice')!.disabled).toBe(true);
+    expect(host.textContent).toContain('has no automatic segmentation');
+    expect(button('Click objects')!.disabled).toBe(false);
+    expect(host.textContent).toContain('carried on as the prompt of the next slice');
+  });
+
   it('propagates through z and tracks forward', async () => {
     const { service, click, message } = mount();
     click('Propagate through z');
@@ -316,6 +363,7 @@ describe('MicroSamToolContribution', () => {
     TestBedPanel().setModel('microsam2-hvit-s-cells');
     expect(service.setModel).toHaveBeenCalledWith('microsam2-hvit-s-cells');
     expect(service.autoDefaults).toHaveBeenCalledTimes(4);
+    expect(TestBedPanel().modelGroups.map((g) => g.items.length)).toEqual([2, 1, 1]);
     teardown();
     expect(host.childElementCount).toBe(0);
   });

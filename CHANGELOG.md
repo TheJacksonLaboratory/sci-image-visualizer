@@ -15,15 +15,26 @@ file was added.
   Hiera-T/S/B+/L for cells, Hiera-S for EM mitochondria and EM nuclei; fp16 weights) join the SAM model
   picker, so **Segment** and **SAM point prompts** work with them as with the micro-sam v1 models. The
   v1 models stay, and micro-sam ViT-T stays the default of the SAM tools.
-- **The micro-sam tool** (<i class="pi pi-sparkles"></i>, Image view): a dialog with
+- **The SAM segmentation tool** (<i class="pi pi-sparkles"></i>, Image view): a dialog with
+  - **a choice of models**: the six micro-sam2 models, the Segment toolbar's micro-sam (ViT-T, ViT-B) and
+    patho-sam (ViT-B, int8) models, and Cellpose-SAM, grouped by what they can do. micro-sam and
+    patho-sam have no automatic segmentation (their instance decoders are not exported); they take
+    clicks, follow objects and feed the classifiers. Cellpose-SAM segments automatically and takes no
+    prompts; its parameters are the cell diameter (image pixels; 0 = as it is) and the cell-probability
+    threshold, and the classifiers then use the default micro-sam2 model's features;
   - **automatic segmentation** of the view, or inside drawn rectangles as with Cellpose-SAM, on the slice
     on screen or through the whole stack in 3-D (micro-sam2's UniSAM2 head, with micro-sam's
-    post-processing ported to JavaScript and each model's default parameters);
+    post-processing ported to JavaScript and each model's default parameters). With Cellpose-SAM a stack
+    is segmented slice by slice and the slices' objects joined where they overlap (Cellpose's
+    `stitch_threshold`, 0.25), so an object keeps its id through the stack;
   - **click prompts** (**Click objects**, as micro-sam's napari plugin): one click on an object puts a
     green dot where it landed and segments the object at once; Shift- or Alt-click leaves a point out of
     the last object (a red dot), and Esc clears the clicks. Rectangles drawn around objects work too;
   - **interactive 3-D**: the objects clicked or boxed on one slice are segmented on every slice,
-    propagating both ways along z with SAM2's memory, with progress and **Cancel**;
+    propagating both ways along z with SAM2's memory, with progress and **Cancel**. micro-sam and patho-sam,
+    without that memory, carry each object's mask on to the next slice as its prompt (its box and an inner
+    point), as micro-sam's 3-D annotator does, until it is gone or changes too much (IoU below 0.8 in z,
+    0.5 in time);
   - **interactive tracking**: the clicked or boxed objects are followed forward through the frames, each
     object one track (`properties.trackId`);
   - **pixel classification**: paint scribbles of your classes with the brush, train a random forest on
@@ -56,6 +67,8 @@ file was added.
   - **Cancel stops the work, not just the wait**: the SAM worker stops a cancelled call at its next step
     (between graph runs, and between the post-processing phases) and keeps its model; the classifier
     worker is terminated. `ISamSession` calls take an optional `{ signal }` (`SamCallOptions`).
+- **`CellSegmentOptions.cellprobThreshold` and `.signal`**: the cell-probability threshold of a
+  Cellpose-SAM run (its flow dynamics' `cellprobThreshold`), and an `AbortSignal` that stops it.
 - **µSAM2 vision encoders load in onnxruntime-web**: the SAM2 engine creates the encoder session with
   graph optimizations disabled. onnxruntime-web 1.26 refuses every SAM 2.1 / µSAM2 vision encoder
   otherwise (`[ShapeInferenceError] Can't merge shape info`); with them off it matches Python
@@ -70,6 +83,11 @@ file was added.
   and the host handle. A host can tell the polygons apart by class (the areas to cut out from the
   prompts, say) without matching the flat list back to the regions by position. Without the option,
   `getRegionPolygons()` is unchanged.
+- **Example tile server: micro-sam's sample images.** `scripts/fetch-microsam-samples.mjs` downloads the
+  sample data micro-sam's `sample_data.py` names (sha256-checked): LIVECell and HeLa 2-D images, the
+  whole-slide example, the image series of the batch annotators, the Lucchi EM volume, the 3-D nucleus
+  volume and the DIC-C2DH-HeLa time series. It lays them out as pyramids and stacks, and the browser
+  example lists them in its gallery.
 - **Example tile server**: stacks of plain image files (`$STACK_DIR`, `GET /stacks`) served slice by
   slice like the slides, and a slide-crop endpoint (`POST /crop`) that returns cut-outs with their
   `CropOrigin`, carries GeoJSON to each cut-out in its coordinates and places results back as

@@ -12,6 +12,7 @@ import { SamSessionService } from '../segmentation/sam-session.service';
 import { DEFAULT_SAM2_MODEL_ID } from '../segmentation/sam-model-registry';
 import { LABELLED, MICRO_SAM_PIXEL_SOURCE, MICRO_SAM_SOURCE, PREDICTED } from './micro-sam-regions';
 import {
+  CELLPOSE_SAM_ID,
   MicroSamService,
   MicroSamTarget,
   boxPrompt,
@@ -426,6 +427,65 @@ describe('MicroSamService', () => {
         .sort(),
     ).toEqual([1, 2]);
     expect([...s.values()].flat()).not.toContain(box);
+  });
+
+  it('lists micro-sam2, the toolbar SAM models (micro-sam, patho-sam) and Cellpose-SAM', () => {
+    const { service } = setup();
+    const models = service.models();
+    expect(models.filter((m) => m.kind === 'sam2').length).toBeGreaterThan(0);
+    expect(models.filter((m) => m.kind === 'sam1').map((m) => m.id)).toEqual(
+      expect.arrayContaining(['microsam-vit-t-lm', 'patho-sam-vit-b']),
+    );
+    expect(models[models.length - 1]).toEqual({ id: CELLPOSE_SAM_ID, label: 'Cellpose-SAM', kind: 'cellpose' });
+    service.setModel('patho-sam-vit-b');
+    expect(service.modelKind()).toBe('sam1');
+    service.setModel(CELLPOSE_SAM_ID);
+    expect(service.modelKind()).toBe('cellpose');
+    expect(service.modelLabel()).toBe('Cellpose-SAM');
+    // The classifiers then use the default micro-sam2 model's features.
+    expect(service.getModel().id).toBe(DEFAULT_SAM2_MODEL_ID);
+  });
+
+  it('Cellpose-SAM: the slice, or every slice joined into objects through the stack', async () => {
+    const segmentCells = jest.fn(
+      async (_img: unknown, _p: unknown, _o: { diameter?: number; cellprobThreshold?: number }) => ({
+        labels: twoObjects(),
+        width: S,
+        height: S,
+        count: 2,
+      }),
+    );
+    const sam = new SamSessionService();
+    const service = new MicroSamService(sam, null, null, { segmentCells });
+    service.setModel(CELLPOSE_SAM_ID);
+    frames = { ...stack(3, 0), rect: { x: 0, y: 0, width: 2 * S, height: 2 * S } };
+    const { viz, live, slices } = fakeViz();
+    expect(await service.segmentCellpose(viz, '2d', { diameter: 20, cellprobThreshold: -1 })).toBe(2);
+    // The diameter in image pixels, at the frames' scale (half).
+    expect(segmentCells.mock.calls[0][2]).toMatchObject({ diameter: 10, cellprobThreshold: -1 });
+    expect(live().map((r) => r.properties?.['objectId'])).toEqual([1, 2]);
+    expect(await service.segmentCellpose(viz, '3d', { diameter: 0, cellprobThreshold: 0 })).toBe(6);
+    expect(segmentCells.mock.calls[1][2]).toMatchObject({ diameter: undefined });
+    const ids = (z: number) =>
+      slices()!
+        .get(z)!
+        .map((r) => r.properties?.['objectId'])
+        .sort();
+    // The same two objects on every slice: their ids follow them through the stack.
+    expect(ids(0)).toEqual(ids(2));
+    expect(ids(0)).toHaveLength(2);
+  });
+
+  it('a SAM model without memory follows the clicks by carrying each mask on', async () => {
+    const { service, session } = setup();
+    service.setModel('microsam-vit-b-lm');
+    (session as { canPropagate: () => boolean }).canPropagate = () => false;
+    frames = stack(3, 1);
+    const { viz, slices } = fakeViz();
+    service.addClick(viz, 8, 8, false);
+    expect(await service.propagate(viz, 'z')).toBe(3);
+    expect([...slices()!.keys()].sort()).toEqual([0, 1, 2]);
+    await expect(service.segmentAutomatically(viz, '2d', params)).resolves.toBeGreaterThan(0);
   });
 
   it('pixel classification: scribbles of two classes train a forest that splits the view', async () => {

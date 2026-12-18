@@ -1,5 +1,5 @@
 import type { ISamStackSession, SamPrompt, SamTrackMask } from '../../contracts/sam.contract';
-import { propagatePrompts } from './propagation';
+import { maskIou, maskPrompt, projectPrompts, propagatePrompts } from './propagation';
 
 /** A fake stack session that logs its calls; object `absentOn(id, frame)` marks absences. */
 function fakeSession(absentOn: (id: number, frame: number) => boolean = () => false) {
@@ -139,5 +139,99 @@ describe('propagatePrompts', () => {
     await expect(
       propagatePrompts(session, read, [{ objectId: 1, prompt: box }], { mode: 'z', seed: 3, depth: 2 }),
     ).rejects.toThrow('outside');
+  });
+});
+
+describe('projectPrompts (a SAM model without memory)', () => {
+  const W = 8;
+  /** A W×W mask with a square of side `n` at (`x`, `y`). */
+  const square = (x: number, y: number, n: number) => {
+    const m = new Uint8Array(W * W);
+    for (let j = y; j < y + n; j++) for (let i = x; i < x + n; i++) m[j * W + i] = 1;
+    return m;
+  };
+  /** A session whose object sits at `at(frame)` (null: gone), whatever the prompt. */
+  function session(at: (frame: number) => [number, number, number] | null) {
+    const log: string[] = [];
+    let frame = -1;
+    const s = {
+      embed: jest.fn(async (img: { data: Uint8ClampedArray }) => {
+        frame = img.data[0];
+        log.push(`embed ${frame}`);
+        return { data: new Float32Array(0), dims: [], scale: 1, imageWidth: W, imageHeight: W, token: frame };
+      }),
+      decode: jest.fn(async (_e: unknown, p: SamPrompt) => {
+        log.push(`decode ${frame} ${p.box ? 'box' : ''}${p.points?.length ? '+point' : ''}`);
+        const sq = at(frame);
+        return { mask: sq ? square(...sq) : new Uint8Array(W * W), width: W, height: W, iou: 1 };
+      }),
+    };
+    return { s, log };
+  }
+  const frameRead = async (z: number) => ({ data: new Uint8ClampedArray(W * W * 4).fill(z), width: W, height: W });
+
+  it('z: from the seed both ways, each next frame prompted by the mask before it', async () => {
+    const { s, log } = session(() => [2, 2, 4]);
+    const res = await projectPrompts(s, frameRead, [{ objectId: 5, prompt: box }], {
+      mode: 'z',
+      seed: 1,
+      depth: 3,
+    });
+    expect([...res.keys()].sort()).toEqual([0, 1, 2]);
+    expect(res.get(2)!.get(5)!.present).toBe(true);
+    expect(log).toEqual([
+      'embed 1',
+      'decode 1 box',
+      'embed 2',
+      'decode 2 box+point',
+      'embed 0',
+      'decode 0 box+point',
+    ]);
+  });
+
+  it('stops following an object that is gone or changed too much; t runs forward only', async () => {
+    // Frame 2: the object moved half away (IoU 1/3 < 0.8 in z, < 0.5 in t); frame 3: gone.
+    const at = (f: number): [number, number, number] | null => (f < 2 ? [0, 0, 4] : f === 2 ? [2, 0, 4] : null);
+    const z = await projectPrompts(session(at).s, frameRead, [{ objectId: 1, prompt: box }], {
+      mode: 'z',
+      seed: 0,
+      depth: 4,
+    });
+    expect([...z.keys()]).toEqual([0, 1]);
+    const progress: number[] = [];
+    const t = await projectPrompts(session(at).s, frameRead, [{ objectId: 1, prompt: box }], {
+      mode: 't',
+      seed: 1,
+      depth: 4,
+      onProgress: (d) => progress.push(d),
+    });
+    expect([...t.keys()]).toEqual([1]);
+    expect(progress).toEqual([1, 2, 3]);
+  });
+
+  it('cancels with an AbortError', async () => {
+    const abort = new AbortController();
+    abort.abort();
+    await expect(
+      projectPrompts(session(() => [0, 0, 2]).s, frameRead, [{ objectId: 1, prompt: box }], {
+        mode: 'z',
+        seed: 0,
+        depth: 2,
+        signal: abort.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('maskPrompt: the box and a point inside the mask; maskIou', () => {
+    // An L shape: its centroid falls outside it, so the point moves onto the mask.
+    const m = new Uint8Array(W * W);
+    for (let i = 0; i < 6; i++) m[i] = 1; // top row, x 0..5
+    for (let j = 0; j < 6; j++) m[j * W] = 1; // left column
+    const p = maskPrompt(m, W, W)!;
+    expect(p.box).toEqual({ x0: 0, y0: 0, x1: 6, y1: 6 });
+    const q = p.points![0];
+    expect(m[Math.floor(q.y) * W + Math.floor(q.x)]).toBe(1);
+    expect(maskPrompt(new Uint8Array(W * W), W, W)).toBeNull();
+    expect(maskIou(square(0, 0, 4), square(2, 0, 4))).toBeCloseTo(8 / 24);
   });
 });

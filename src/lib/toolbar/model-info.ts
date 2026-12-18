@@ -49,6 +49,11 @@ export const MODEL_INFO: Record<string, string> = {
   'microsam2-hvit-s-em-mito':
     '<b>micro-sam2 Hiera-S (EM mitochondria)</b><br>micro-sam 2.0, electron microscopy, ' +
     'finetuned for mitochondria — interactive volume-EM segmentation through the z-stack.',
+  'cellpose-sam':
+    '<b>Cellpose-SAM</b><br>Cellpose 4 (CPSAM): automatic segmentation of cells and nuclei ' +
+    'in any microscopy image, from flows. Not promptable: it segments the view (or the ' +
+    'rectangles you draw), slice by slice through a stack. Set the cell diameter and the ' +
+    'cell-probability threshold under Parameters.',
   'microsam2-hvit-s-em-nuclei':
     '<b>micro-sam2 Hiera-S (EM nuclei)</b><br>micro-sam 2.0, electron microscopy, finetuned ' + 'for nuclei.',
 };

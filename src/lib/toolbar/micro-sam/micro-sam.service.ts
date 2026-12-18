@@ -17,7 +17,9 @@ import type { IVisualizer } from '../../contracts/visualizer.contract';
 import { Rectangle, Region } from '../../models/region';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
 import type { ImageRect } from '../segmentation/view-at-scale';
-import { DEFAULT_SAM2_MODEL_ID, getSamModel, sam2Models } from '../segmentation/sam-model-registry';
+import { DEFAULT_SAM2_MODEL_ID, SAM_MODELS, getSamModel, sam2Models } from '../segmentation/sam-model-registry';
+import { CELL_SEGMENTER, type ICellSegmenter } from '../../contracts/cell-segmenter.contract';
+import { stitchSlices } from './label-stitch';
 import { SamSessionService } from '../segmentation/sam-session.service';
 import { EmbeddingImage, OBJECT_RECIPE, PIXEL_RECIPE } from './features';
 import { LoadedForest, forestCompatibility, fromJitForest, toJitForest } from './forest-json';
@@ -39,7 +41,7 @@ import {
   regionFrameRings,
   sliceRegions,
 } from './micro-sam-regions';
-import { propagatePrompts } from './propagation';
+import { PropagationOptions, projectPrompts, propagatePrompts } from './propagation';
 import type { ClickObject, ClickPoint } from './click-prompts';
 import { RegionScopeCache } from '../../store/region-scope-cache';
 import type { IImageInfo } from '../../contracts/image.contract';
@@ -69,6 +71,39 @@ export type MicroSamTarget = SliceTarget &
     | 'setClassificationColor'
     | 'cropImageRegion'
   >;
+
+/** Cellpose-SAM's id among the dialog's models. */
+export const CELLPOSE_SAM_ID = 'cellpose-sam';
+
+/**
+ * What a dialog model can do: `sam2` (micro-sam2) segments automatically (UniSAM2), takes
+ * clicks and follows them with SAM2's memory; `sam1` (micro-sam v1, patho-sam) takes clicks
+ * and follows them by carrying each mask on as the next frame's prompt; `cellpose`
+ * (Cellpose-SAM) segments automatically and is not promptable. Every SAM model feeds the
+ * classifiers; with Cellpose-SAM they use the default micro-sam2 model's features.
+ */
+export type DialogModelKind = 'sam2' | 'sam1' | 'cellpose';
+
+/** A model of the dialog's model list. */
+export interface DialogModel {
+  id: string;
+  label: string;
+  kind: DialogModelKind;
+}
+
+/** Cellpose-SAM's parameters in the dialog. */
+export interface CellposeParams {
+  /** Typical cell diameter in image pixels; 0 segments the view as it is. */
+  diameter: number;
+  /** Cell-probability threshold (Cellpose's `cellprob_threshold`). */
+  cellprobThreshold: number;
+}
+
+/** Cellpose-SAM's defaults (Cellpose's own: no rescale, threshold 0). */
+export const CELLPOSE_DEFAULTS: CellposeParams = { diameter: 0, cellprobThreshold: 0 };
+
+/** Cellpose's `min_size`: smaller pieces are dropped (pixels of the view). */
+const CELLPOSE_MIN_SIZE = 15;
 
 /** A distinct colour per object / track id (cycled). */
 const OBJECT_COLORS = [
@@ -169,6 +204,7 @@ export class MicroSamService {
     private readonly sam: SamSessionService,
     @Optional() @Inject(TILE_ACCESS_PORT) private readonly tiles: TileAccessPort | null = null,
     @Optional() private readonly sliceFiles: SimpleSliceAccessService | null = null,
+    @Optional() @Inject(CELL_SEGMENTER) private readonly cellpose: ICellSegmenter | null = null,
   ) {
     const current = sam.getModel();
     this.modelId = current.sam2 ? current.id : DEFAULT_SAM2_MODEL_ID;
@@ -176,27 +212,59 @@ export class MicroSamService {
 
   // ── model ──────────────────────────────────────────────────────────────────
 
-  /** The micro-sam2 models. */
-  models(): SamModelDef[] {
-    return sam2Models();
+  /** The dialog's models: micro-sam2, the Segment toolbar's SAM models (micro-sam v1,
+   *  patho-sam) and Cellpose-SAM. */
+  models(): DialogModel[] {
+    return [
+      ...sam2Models().map((m) => ({ id: m.id, label: m.label, kind: 'sam2' as const })),
+      ...SAM_MODELS.filter((m) => m.variant !== 'sam2').map((m) => ({
+        id: m.id,
+        label: m.label,
+        kind: 'sam1' as const,
+      })),
+      { id: CELLPOSE_SAM_ID, label: 'Cellpose-SAM', kind: 'cellpose' as const },
+    ];
   }
 
   getModelId(): string {
     return this.modelId;
   }
 
-  getModel(): SamModelDef {
-    return getSamModel(this.modelId);
+  /** What the chosen model can do (see {@link DialogModelKind}). */
+  modelKind(): DialogModelKind {
+    if (this.modelId === CELLPOSE_SAM_ID) return 'cellpose';
+    return getSamModel(this.modelId).variant === 'sam2' ? 'sam2' : 'sam1';
   }
 
-  /** Choose the model. The classifiers were trained on the old model's features, so they go. */
+  /** The chosen model's name. */
+  modelLabel(): string {
+    return this.modelId === CELLPOSE_SAM_ID ? 'Cellpose-SAM' : this.getModel().label;
+  }
+
+  /** The SAM model the prompts and the classifiers run on: the chosen one, or with
+   *  Cellpose-SAM chosen the default micro-sam2 model. */
+  getModel(): SamModelDef {
+    return getSamModel(this.samModelId());
+  }
+
+  private samModelId(): string {
+    return this.modelId === CELLPOSE_SAM_ID ? DEFAULT_SAM2_MODEL_ID : this.modelId;
+  }
+
+  /**
+   * Choose the model. When the classifiers' features change model, they were trained on
+   * the old model's features, so they go (Cellpose-SAM keeps the default micro-sam2's).
+   */
   setModel(id: string): void {
     if (id === this.modelId) return;
-    this.modelId = getSamModel(id).id;
-    this.view = null;
-    for (const task of ['pixel', 'object'] as const) {
-      this.forests[task] = null;
-      this.samples[task].clear();
+    const features = this.samModelId();
+    this.modelId = id === CELLPOSE_SAM_ID ? id : getSamModel(id).id;
+    if (this.samModelId() !== features) {
+      this.view = null;
+      for (const task of ['pixel', 'object'] as const) {
+        this.forests[task] = null;
+        this.samples[task].clear();
+      }
     }
     this.changed$.next();
   }
@@ -232,82 +300,152 @@ export class MicroSamService {
     const task = dims === '2d' ? 'segmenting the slice' : 'segmenting the stack in 3-D';
     return this.run('Segmenting…', task, async (session, signal) => {
       if (!canSegmentAutomatically(session)) {
-        throw new Error(`${this.getModel().label} has no automatic-segmentation head.`);
+        throw new Error(
+          `${this.getModel().label} has no automatic segmentation: choose a micro-sam2 model or Cellpose-SAM.`,
+        );
       }
-      const boxes = promptBoxes(viz);
-      const areas: (Region | null)[] = boxes.length ? boxes : [null];
-      const added = new Map<number, Region[]>();
-      const segmented: { frames: StackFrames; box: Region | null }[] = [];
-      let nextId = nextObjectId(viz);
-      for (const [i, box] of areas.entries()) {
-        signal.throwIfAborted();
-        const prefix = areas.length > 1 ? `Region ${i + 1}/${areas.length}: ` : '';
-        const area = box ? (box.bounds as Rectangle) : null;
-        const frames = await this.frames(viz, area);
-        const firstId = nextId;
-        const style = (z: number, label: number): RegionStyle => ({
-          label: `Object ${firstId + label - 1}`,
-          color: OBJECT_COLORS[(firstId + label - 2) % OBJECT_COLORS.length],
-          source: MICRO_SAM_SOURCE,
-          properties: { microSamRun: 'auto', objectId: firstId + label - 1, ...(dims === '3d' ? { z } : {}) },
-        });
-        let out;
-        let base = 0; // the slice the label image starts at
+      return this.segmentAreas(viz, dims, params.minSize, signal, async (frames, i, n, say) => {
         if (dims === '2d' || frames.depth === 1) {
-          this.status.status$.next(`${prefix}Segmenting…`);
+          say('Segmenting…');
           const embedding = await session.embed(await frames.read(frames.current), { signal });
-          out = await session.autoSegment(embedding, params, { signal });
-          base = frames.current;
-        } else {
-          this.status.status$.next(`${prefix}Reading the stack…`);
-          const bounds = await stackBounds(frames, 8, signal);
-          this.status.status$.next(`${prefix}Segmenting ${frames.depth} slices…`);
-          out = await session.autoSegmentVolume(frames.depth, frames.read, params, {
-            bounds,
-            signal,
-            onProgress: (f) => this.runProgress$.next((i + f) / areas.length),
-          });
+          return { ...(await session.autoSegment(embedding, params, { signal })), base: frames.current };
         }
-        signal.throwIfAborted();
-        this.status.status$.next(`${prefix}Outlining…`);
-        const { outlines, maxLabel } = await this.compute.run(
-          {
-            op: 'labelOutlines',
-            labels: out.labels,
-            depth: out.depth,
-            frame: { rect: frames.rect, width: out.width, height: out.height },
-            minSize: params.minSize,
-          },
-          { signal, transfer: ownBuffer(out.labels) },
-        );
-        await buildInSlices(
-          outlines,
-          (o) => {
-            const z = base + o.z;
-            addTo(added, z, outlineRegion(o, style(z, o.label)));
-          },
+        say('Reading the stack…');
+        const bounds = await stackBounds(frames, 8, signal);
+        say(`Segmenting ${frames.depth} slices…`);
+        const out = await session.autoSegmentVolume(frames.depth, frames.read, params, {
+          bounds,
           signal,
-        );
-        nextId += maxLabel;
-        // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
-        if (!box || outlines.length > 0) segmented.push({ frames, box });
-      }
-      signal.throwIfAborted(); // a cancelled run writes nothing
-      const current = displaySlice(viz);
-      const consumed = new Set(segmented.map((s) => s.box).filter((b): b is Region => !!b));
-      commitSlices(
-        viz,
-        current,
-        added,
-        (r, z) =>
-          (z === current && consumed.has(r)) ||
-          (added.has(z) &&
-            r.source === MICRO_SAM_SOURCE &&
-            r.properties?.['microSamRun'] === 'auto' &&
-            segmented.some((s) => insideRect(r, s.frames))),
-      );
-      return countRegions(added);
+          onProgress: (f) => this.runProgress$.next((i + f) / n),
+        });
+        return { ...out, base: 0 };
+      });
     });
+  }
+
+  /**
+   * {@link segmentAutomatically} with Cellpose-SAM: the slice on screen (`2d`), or every slice
+   * of the stack (`3d`), each segmented on its own and the slices' objects joined where they
+   * overlap ({@link stitchSlices}), so an object keeps its id through the stack. Rectangles
+   * drawn on the slice are segmented and replaced as with the SAM models.
+   */
+  segmentCellpose(viz: MicroSamTarget, dims: '2d' | '3d', params: CellposeParams): Promise<number | undefined> {
+    const cellpose = this.cellpose;
+    const task =
+      dims === '2d' ? 'segmenting the slice with Cellpose-SAM' : 'segmenting the stack with Cellpose-SAM';
+    return this.runTask('Segmenting…', task, async (signal) => {
+      if (!cellpose) throw new Error('Cellpose-SAM is not available here.');
+      return this.segmentAreas(viz, dims, CELLPOSE_MIN_SIZE, signal, async (frames, i, n, say) => {
+        // The diameter is in image pixels; the frames are read at their own scale.
+        const diameter = params.diameter > 0 ? (params.diameter * frames.width) / frames.rect.width : undefined;
+        const segment = async (z: number) => {
+          const out = await cellpose.segmentCells(
+            await frames.read(z),
+            {
+              onProgress: (f) => this.status.progress$.next(f < 1 ? f : -1),
+              onStatus: (t) => say(t),
+            },
+            { diameter, cellprobThreshold: params.cellprobThreshold, signal },
+          );
+          signal.throwIfAborted();
+          return out;
+        };
+        if (dims === '2d' || frames.depth === 1) {
+          const out = await segment(frames.current);
+          return { labels: out.labels, width: out.width, height: out.height, depth: 1, base: frames.current };
+        }
+        const slices: Uint32Array[] = [];
+        let size = { width: frames.width, height: frames.height };
+        for (let z = 0; z < frames.depth; z++) {
+          say(`Segmenting slice ${z + 1} of ${frames.depth}…`);
+          this.runProgress$.next((i + z / frames.depth) / n);
+          const out = await segment(z);
+          size = { width: out.width, height: out.height };
+          slices.push(out.labels);
+        }
+        say('Joining the slices…');
+        const labels = stitchSlices(slices, size.width, size.height);
+        return { labels, ...size, depth: frames.depth, base: 0 };
+      });
+    });
+  }
+
+  /**
+   * The automatic segmentations' shared flow: each drawn rectangle of the slice on screen
+   * (or, with none, the whole view) is read as frames, labelled by `labelsOf` (a label
+   * image, or a volume of the stack from slice `base`), outlined, and written: one object
+   * id per label, a rectangle that produced objects replaced by them, earlier automatic
+   * outlines in a segmented area replaced. Resolves with the regions added.
+   */
+  private async segmentAreas(
+    viz: MicroSamTarget,
+    dims: '2d' | '3d',
+    minSize: number,
+    signal: AbortSignal,
+    labelsOf: (
+      frames: StackFrames,
+      i: number,
+      n: number,
+      say: (status: string) => void,
+    ) => Promise<{ labels: Uint32Array; width: number; height: number; depth: number; base: number }>,
+  ): Promise<number> {
+    const boxes = promptBoxes(viz);
+    const areas: (Region | null)[] = boxes.length ? boxes : [null];
+    const added = new Map<number, Region[]>();
+    const segmented: { frames: StackFrames; box: Region | null }[] = [];
+    let nextId = nextObjectId(viz);
+    for (const [i, box] of areas.entries()) {
+      signal.throwIfAborted();
+      const prefix = areas.length > 1 ? `Region ${i + 1}/${areas.length}: ` : '';
+      const say = (t: string) => this.status.status$.next(`${prefix}${t}`);
+      const frames = await this.frames(viz, box ? (box.bounds as Rectangle) : null);
+      const firstId = nextId;
+      const style = (z: number, label: number): RegionStyle => ({
+        label: `Object ${firstId + label - 1}`,
+        color: OBJECT_COLORS[(firstId + label - 2) % OBJECT_COLORS.length],
+        source: MICRO_SAM_SOURCE,
+        properties: { microSamRun: 'auto', objectId: firstId + label - 1, ...(dims === '3d' ? { z } : {}) },
+      });
+      const out = await labelsOf(frames, i, areas.length, say);
+      signal.throwIfAborted();
+      say('Outlining…');
+      const { outlines, maxLabel } = await this.compute.run(
+        {
+          op: 'labelOutlines',
+          labels: out.labels,
+          depth: out.depth,
+          frame: { rect: frames.rect, width: out.width, height: out.height },
+          minSize,
+        },
+        { signal, transfer: ownBuffer(out.labels) },
+      );
+      await buildInSlices(
+        outlines,
+        (o) => {
+          const z = out.base + o.z;
+          addTo(added, z, outlineRegion(o, style(z, o.label)));
+        },
+        signal,
+      );
+      nextId += maxLabel;
+      // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
+      if (!box || outlines.length > 0) segmented.push({ frames, box });
+    }
+    signal.throwIfAborted(); // a cancelled run writes nothing
+    const current = displaySlice(viz);
+    const consumed = new Set(segmented.map((s) => s.box).filter((b): b is Region => !!b));
+    commitSlices(
+      viz,
+      current,
+      added,
+      (r, z) =>
+        (z === current && consumed.has(r)) ||
+        (added.has(z) &&
+          r.source === MICRO_SAM_SOURCE &&
+          r.properties?.['microSamRun'] === 'auto' &&
+          segmented.some((s) => insideRect(r, s.frames))),
+    );
+    return countRegions(added);
   }
 
   // ── propagation and tracking ──────────────────────────────────────────────
@@ -325,9 +463,11 @@ export class MicroSamService {
       mode === 'z' ? 'Propagating…' : 'Tracking…',
       mode === 'z' ? 'propagating through z' : 'tracking forward',
       async (session, signal) => {
-        if (!isStackSession(session)) {
-          throw new Error(`${this.getModel().label} cannot propagate (its memory graphs are missing).`);
+        if (this.modelKind() === 'cellpose') {
+          throw new Error('Cellpose-SAM takes no prompts: choose a SAM model to follow objects.');
         }
+        // micro-sam2 follows the objects with SAM2's memory; the others carry each mask on.
+        const memory = isStackSession(session) && session.canPropagate();
         const frames = await this.frames(viz);
         if (frames.depth < 2) throw new Error('Propagation needs a stack: this image has one plane.');
         const boxes = promptBoxes(viz);
@@ -367,7 +507,7 @@ export class MicroSamService {
           );
         };
         try {
-          await propagatePrompts(session as ISamStackSession, frames.read, prompts, {
+          const options: PropagationOptions = {
             mode,
             seed: frames.current,
             depth: frames.depth,
@@ -378,7 +518,10 @@ export class MicroSamService {
               this.runProgress$.next(done / total);
               this.status.status$.next(`${mode === 'z' ? 'Propagating' : 'Tracking'}… ${done}/${total}`);
             },
-          });
+          };
+          await (memory
+            ? propagatePrompts(session as ISamStackSession, frames.read, prompts, options)
+            : projectPrompts(session, frames.read, prompts, options));
           await Promise.all(outlining);
         } finally {
           // A failed or cancelled run leaves outlines unawaited: settle them quietly.
@@ -755,7 +898,7 @@ export class MicroSamService {
     const forest = fromJitForest(json);
     const problem = forestCompatibility(forest, {
       task,
-      model: this.getModel().microSamId ?? this.modelId,
+      model: this.getModel().microSamId ?? this.samModelId(),
       recipes: [task === 'pixel' ? PIXEL_RECIPE : OBJECT_RECIPE],
     });
     if (problem) throw new Error(problem);
@@ -783,24 +926,37 @@ export class MicroSamService {
     task: string,
     job: (session: ISamSession, signal: AbortSignal) => Promise<T>,
   ): Promise<T | undefined> {
+    // The dialog's model, used for this run only: the Segment toolbar keeps its own.
+    return this.runTask(label, task, (signal) =>
+      this.sam.withModelSession(this.samModelId(), async (acquire) => {
+        this.status.status$.next(`Loading ${this.getModel().label}…`);
+        const session = await acquire((f) => this.status.progress$.next(f));
+        this.status.progress$.next(-1);
+        this.status.status$.next(label);
+        signal.throwIfAborted();
+        return job(session, signal);
+      }),
+    );
+  }
+
+  /** {@link run} without a SAM model (Cellpose-SAM brings its own). */
+  private runTask<T>(
+    label: string,
+    task: string,
+    job: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T | undefined> {
     return this.status.run(async () => {
       const abort = (this.abort = new AbortController());
       this.runProgress$.next(-1);
       this.running$.next(task);
+      this.status.status$.next(label);
       try {
-        // The dialog's model, used for this run only: the Segment toolbar keeps its own.
-        return await this.sam.withModelSession(this.modelId, async (acquire) => {
-          this.status.status$.next(`Loading ${this.getModel().label}…`);
-          const session = await acquire((f) => this.status.progress$.next(f));
-          this.status.progress$.next(-1);
-          this.status.status$.next(label);
-          abort.signal.throwIfAborted();
-          return job(session, abort.signal);
-        });
+        return await job(abort.signal);
       } finally {
         if (this.abort === abort) this.abort = null;
         this.runProgress$.next(-1);
         this.running$.next('');
+        this.status.progress$.next(-1);
         this.status.status$.next('');
       }
     });
@@ -901,7 +1057,7 @@ export class MicroSamService {
     );
     const loaded: LoadedForest = {
       task,
-      model: this.getModel().microSamId ?? this.modelId,
+      model: this.getModel().microSamId ?? this.samModelId(),
       features: {
         recipe: task === 'pixel' ? PIXEL_RECIPE : OBJECT_RECIPE,
         embedding: true,
