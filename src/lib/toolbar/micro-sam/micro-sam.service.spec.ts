@@ -11,7 +11,14 @@ import { Polygon, Rectangle, Region } from '../../models/region';
 import { SamSessionService } from '../segmentation/sam-session.service';
 import { DEFAULT_SAM2_MODEL_ID } from '../segmentation/sam-model-registry';
 import { LABELLED, MICRO_SAM_PIXEL_SOURCE, MICRO_SAM_SOURCE, PREDICTED } from './micro-sam-regions';
-import { MicroSamService, MicroSamTarget, boxPrompt, isObject, isScribble } from './micro-sam.service';
+import {
+  MicroSamService,
+  MicroSamTarget,
+  boxPrompt,
+  isObject,
+  isScribble,
+  pointPrompt,
+} from './micro-sam.service';
 import type { StackFrames } from './stack-frames';
 
 // The frames come from a fake stack: jsdom cannot decode server crops.
@@ -40,10 +47,12 @@ function stack(depth: number, current = 0): StackFrames {
   };
 }
 
-/** A square mask of the box prompt. */
+/** A square mask of the box prompt (of a point prompt: 6 px around its first included point). */
 function boxMask(p: SamPrompt): SamTrackMask {
   const mask = new Uint8Array(S * S);
-  const b = p.box!;
+  const at = p.points?.find((q) => q.label === 1);
+  const b =
+    p.box ?? (at ? { x0: at.x - 3, y0: at.y - 3, x1: at.x + 3, y1: at.y + 3 } : { x0: 0, y0: 0, x1: 0, y1: 0 });
   for (let y = Math.floor(b.y0); y < Math.ceil(b.y1); y++)
     for (let x = Math.floor(b.x0); x < Math.ceil(b.x1); x++) mask[y * S + x] = 1;
   return { mask, width: S, height: S, iou: 1, present: true };
@@ -75,7 +84,7 @@ function fakeSession(): ISamStackSession {
     isLoaded: () => true,
     dispose: () => undefined,
     embed: jest.fn(async () => embedding),
-    decode: async (_e, p) => boxMask(p),
+    decode: jest.fn(async (_e: SamEmbedding, p: SamPrompt) => boxMask(p)),
     // Feature 0 is 1 on the left half of the image, 0 on the right; feature 1 is constant.
     featureMap: async () => {
       const data = new Float32Array(2 * G * G);
@@ -324,6 +333,101 @@ describe('MicroSamService', () => {
     await expect(service.propagate(fakeViz().viz, 'z')).rejects.toThrow('rectangle');
   });
 
+  it('a click segments a new object at once; Shift-click leaves a point out of the last one', async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    const keep = square(28, 28, 2, 2);
+    const { viz, live } = fakeViz([keep]);
+    const a = service.addClick(viz, 8, 8, false)!;
+    expect(await service.segmentClick(viz, a)).toBe(true);
+    const b = service.addClick(viz, 20, 20, false)!;
+    expect(b.id).toBe(a.id + 1);
+    expect(await service.segmentClick(viz, b)).toBe(true);
+    const preview = (id: number) => live().filter((r) => r.properties?.['objectId'] === id);
+    expect(preview(1)).toHaveLength(1);
+    expect(preview(2)[0].label).toBe('Object 2');
+    expect(preview(2)[0].properties?.['microSamRun']).toBe('click');
+    // Shift-click refines the last object: its outline is replaced, not added to.
+    expect(service.addClick(viz, 22, 22, true)).toBe(b);
+    expect(b.points.map((q) => q.label)).toEqual([1, 0]);
+    await service.segmentClick(viz, b);
+    expect(preview(2)).toHaveLength(1);
+    expect(live()).toContain(keep);
+    // The view was encoded once for every click.
+    expect(session.embed).toHaveBeenCalledTimes(1);
+    expect(service.clickObjects(viz)).toEqual([a, b]);
+  });
+
+  it('a Shift-click with no object clicked is refused; clearing removes the clicks and their outlines', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const { viz, live } = fakeViz();
+    expect(service.addClick(viz, 4, 4, true)).toBeNull();
+    const a = service.addClick(viz, 8, 8, false)!;
+    await service.segmentClick(viz, a);
+    expect(live()).toHaveLength(1);
+    service.clearClicks(viz);
+    expect(live()).toHaveLength(0);
+    expect(service.clickObjects(viz)).toEqual([]);
+  });
+
+  it('clicks belong to the slice and the image they were made on', async () => {
+    const { service } = setup();
+    frames = stack(3, 1);
+    const { viz } = fakeViz();
+    service.setImage({ urls: ['a.tif'] } as never);
+    service.addClick(viz, 8, 8, false);
+    expect(service.clickObjects(viz)).toHaveLength(1);
+    service.setImage({ urls: ['b.tif'] } as never);
+    expect(service.clickObjects(viz)).toHaveLength(0);
+    service.setImage({ urls: ['a.tif'] } as never);
+    (viz as unknown as { getDisplaySlice: () => number }).getDisplaySlice = () => 2;
+    expect(service.clickObjects(viz)).toHaveLength(0);
+  });
+
+  it('an embedding the model has let go of is encoded again', async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    const { viz, live } = fakeViz();
+    await service.segmentClick(viz, service.addClick(viz, 8, 8, false)!);
+    (session.decode as jest.Mock).mockRejectedValueOnce(new Error('SAM embedding expired; re-encode the image.'));
+    await service.segmentClick(viz, service.addClick(viz, 20, 20, false)!);
+    expect(session.embed).toHaveBeenCalledTimes(2);
+    expect(live()).toHaveLength(2);
+  });
+
+  it('propagates clicked objects through z: the click outlines replaced on every slice', async () => {
+    const { service } = setup();
+    frames = stack(3, 1);
+    const { viz, slices } = fakeViz();
+    const a = service.addClick(viz, 8, 8, false)!;
+    await service.segmentClick(viz, a);
+    expect(await service.propagate(viz, 'z')).toBe(3);
+    const s = slices()!;
+    for (const z of [0, 1, 2]) {
+      expect(s.get(z)).toHaveLength(1);
+      expect(s.get(z)![0].properties).toMatchObject({ microSamRun: 'propagate', objectId: a.id });
+    }
+    expect(service.clickObjects(viz)).toEqual([]);
+  });
+
+  it('tracks clicked and boxed objects together, each its own track', async () => {
+    const { service } = setup();
+    frames = stack(3, 0);
+    const box = rect(20, 20, 6, 6);
+    const { viz, slices } = fakeViz([box]);
+    service.addClick(viz, 6, 6, false);
+    expect(await service.propagate(viz, 't')).toBe(6);
+    const s = slices()!;
+    expect(
+      s
+        .get(2)!
+        .map((r) => r.properties?.['trackId'])
+        .sort(),
+    ).toEqual([1, 2]);
+    expect([...s.values()].flat()).not.toContain(box);
+  });
+
   it('pixel classification: scribbles of two classes train a forest that splits the view', async () => {
     const { service } = setup();
     frames = stack(1);
@@ -528,6 +632,24 @@ describe('micro-sam helpers', () => {
     const box = Object.assign(new Rectangle(), { x: 10, y: 20, width: 40, height: 400 });
     expect(boxPrompt(box, { rect: { x: 0, y: 0, width: 100, height: 100 }, width: 50, height: 50 })).toEqual({
       box: { x0: 5, y0: 10, x1: 25, y1: 50 },
+    });
+  });
+
+  it('pointPrompt maps image coordinates to frame pixels, clamped, keeping the labels', () => {
+    const f = { rect: { x: 10, y: 0, width: 100, height: 100 }, width: 50, height: 50 };
+    expect(
+      pointPrompt(
+        [
+          { x: 30, y: 40, label: 1 },
+          { x: 0, y: 400, label: 0 },
+        ],
+        f,
+      ),
+    ).toEqual({
+      points: [
+        { x: 10, y: 20, label: 1 },
+        { x: 0, y: 50, label: 0 },
+      ],
     });
   });
 

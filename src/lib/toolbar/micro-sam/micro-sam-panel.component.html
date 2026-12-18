@@ -120,16 +120,41 @@
     @if (open().propagate) {
       <div class="sc-panel-body">
         <small class="sc-hint">
-          Draw a rectangle around each object on this slice, then follow them through the stack. Tracking runs
-          forward from this frame; the stack axis is the time axis.
+          Turn on <b>Click objects</b>, then click each object on this slice: it is segmented at once. Shift-click
+          leaves a point out of the last object; Esc clears the clicks. Then follow them through the stack.
+          Rectangles drawn around objects work too. Tracking runs forward from this frame; the stack axis is the
+          time axis.
         </small>
+        <div class="ms-buttons">
+          <p-button
+            label="Click objects"
+            icon="pi pi-map-marker"
+            size="small"
+            [outlined]="!clicking()"
+            [attr.aria-pressed]="clicking()"
+            pTooltip="Click an object on the view to segment it and follow it. Shift-click: a point to leave out. Esc: clear. Turn off to pan."
+            tooltipPosition="bottom"
+            (onClick)="toggleClicks()"
+          ></p-button>
+          @if (clickCount()) {
+            <p-button
+              [label]="'Clear ' + clickCount() + (clickCount() === 1 ? ' click' : ' clicks')"
+              icon="pi pi-times"
+              size="small"
+              severity="secondary"
+              [outlined]="true"
+              [disabled]="busy()"
+              (onClick)="clearClicks()"
+            ></p-button>
+          }
+        </div>
         <div class="ms-buttons">
           <p-button
             label="Propagate through z"
             icon="pi pi-arrows-v"
             size="small"
             [disabled]="busy()"
-            pTooltip="Segment the boxed objects on every slice of the volume"
+            pTooltip="Segment the clicked or boxed objects on every slice of the volume"
             tooltipPosition="bottom"
             (onClick)="propagate('z')"
           ></p-button>
@@ -138,7 +163,7 @@
             icon="pi pi-arrow-right"
             size="small"
             [disabled]="busy()"
-            pTooltip="Track the boxed objects forward through the frames, one track per box"
+            pTooltip="Track the clicked or boxed objects forward through the frames, one track per object"
             tooltipPosition="bottom"
             (onClick)="propagate('t')"
           ></p-button>

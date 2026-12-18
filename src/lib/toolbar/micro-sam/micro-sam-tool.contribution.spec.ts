@@ -31,7 +31,19 @@ function fakeService() {
       { id: 2, name: 'B', color: '#00ff00' },
     ],
   };
+  const clicked: { id: number; points: { x: number; y: number; label: 0 | 1 }[] }[] = [];
   return {
+    clickArmed: false,
+    clicked,
+    clickObjects: () => clicked,
+    addClick: jest.fn((_v: unknown, x: number, y: number, exclude: boolean) => {
+      if (exclude) return null;
+      const o = { id: clicked.length + 1, points: [{ x, y, label: 1 as const }] };
+      clicked.push(o);
+      return o;
+    }),
+    segmentClick: jest.fn(async () => true),
+    clearClicks: jest.fn(() => clicked.splice(0)),
     status: new AsyncToolStatus(),
     runProgress$: new BehaviorSubject(-1),
     changed$: new Subject<void>(),
@@ -60,17 +72,28 @@ function fakeService() {
   };
 }
 
-function mount() {
+function mount(armed = false) {
   const service = fakeService();
+  service.clickArmed = armed;
+  const view = document.createElement('div');
+  document.body.append(view);
+  const activeTool$ = new BehaviorSubject<string | null>(null);
+  const disarm = jest.fn();
   TestBed.configureTestingModule({ imports: [NoopAnimationsModule] });
   const injector = TestBed.inject(Injector);
   const tool = new MicroSamToolContribution(service as unknown as MicroSamService, injector);
   const armBrush = jest.fn();
   const ctx = {
     visualizer: {},
-    viewport: {},
+    viewport: {
+      getOverlayContainer: () => view,
+      dataToClient: (x: number, y: number) => ({ x, y }),
+      clientToData: (x: number, y: number) => ({ x: x * 2, y: y * 2 }),
+      isReady: () => true,
+      frame$: new Subject(),
+    },
     imageInfo$: of({ urls: ['a.png'] }),
-    tools: { armBrush, disarm: jest.fn(), activeTool$: of(null) },
+    tools: { armBrush, disarm, activeTool$ },
   } as unknown as ToolDialogContext;
   const host = document.createElement('div');
   document.body.append(host);
@@ -101,7 +124,21 @@ function mount() {
     render();
     return host.querySelector('[role=status]')!.textContent?.trim();
   };
-  return { service, host, button, click, openSection, message, armBrush, teardown, tool, render };
+  return {
+    service,
+    host,
+    view,
+    button,
+    click,
+    openSection,
+    message,
+    armBrush,
+    disarm,
+    activeTool$,
+    teardown,
+    tool,
+    render,
+  };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -158,6 +195,47 @@ describe('MicroSamToolContribution', () => {
     expect(button('Model defaults')).toBeDefined();
     click('Model defaults');
     expect(panel.params['2d'].minSize).toBe(50);
+  });
+
+  it('Click objects: a click on the view segments an object; Clear forgets the clicks', async () => {
+    const { service, view, click, button, disarm, message, render } = mount();
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    expect(view.querySelector('canvas')).toBeNull();
+    click('Click objects');
+    expect(disarm).toHaveBeenCalled(); // the toolbar's tool gives way
+    expect(service.clickArmed).toBe(true);
+    const canvas = view.querySelector('canvas')!;
+    const down = new MouseEvent('pointerdown', { button: 0, clientX: 3, clientY: 4 });
+    canvas.dispatchEvent(down);
+    expect(service.addClick).toHaveBeenCalledWith(expect.anything(), 6, 8, false);
+    expect(service.segmentClick).toHaveBeenCalledWith(expect.anything(), service.clicked[0]);
+    await flush();
+    expect(button('Clear 1 click')).toBeDefined();
+    // A Shift-click before any object is clicked is refused.
+    service.clicked.splice(0);
+    canvas.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 3, clientY: 4, shiftKey: true }));
+    expect(message()).toContain('Click an object first');
+    canvas.dispatchEvent(down);
+    await flush();
+    click('Clear 1 click');
+    expect(service.clearClicks).toHaveBeenCalled();
+    render();
+    expect(button('Clear 1 click')).toBeUndefined();
+    click('Click objects');
+    expect(view.querySelector('canvas')).toBeNull();
+    expect(service.clickArmed).toBe(false);
+    jest.restoreAllMocks();
+  });
+
+  it('stays armed when mounted again; a toolbar tool armed disarms it', () => {
+    const { service, view, activeTool$ } = mount(true);
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    expect(view.querySelector('canvas')).not.toBeNull();
+    expect(TestBedPanel().clicking()).toBe(true);
+    activeTool$.next('brush');
+    expect(view.querySelector('canvas')).toBeNull();
+    expect(service.clickArmed).toBe(false);
+    jest.restoreAllMocks();
   });
 
   it('propagates through z and tracks through t', async () => {

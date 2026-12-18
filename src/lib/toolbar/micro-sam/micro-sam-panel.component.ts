@@ -15,6 +15,7 @@ import type { SamAutoSegmentParams } from '../../contracts/sam.contract';
 import type { ToolDialogContext } from '../../contracts/toolbar-tool.contract';
 import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker.component';
 import { MODEL_INFO } from '../model-info';
+import { ClickPrompts } from './click-prompts';
 import type { ClassifierTask, MicroSamClass, MicroSamService, MicroSamTarget } from './micro-sam.service';
 
 /** The automatic-segmentation parameters the dialog shows, with their help. */
@@ -108,12 +109,19 @@ export class MicroSamPanelComponent implements OnInit {
   readonly objectClasses = signal<readonly MicroSamClass[]>([]);
   readonly showParams = signal(false);
   readonly open = signal<Record<Section, boolean>>({ auto: true, propagate: true, pixel: false, object: false });
+  /** Whether a click on the view prompts an object (see {@link toggleClicks}). */
+  readonly clicking = signal(false);
+  /** The objects clicked on the slice on screen. */
+  readonly clickCount = signal(0);
 
   /** The parameters on screen, per dimensionality; the inputs edit them in place. */
   params!: Record<Dims, SamAutoSegmentParams>;
   dims: Dims = '2d';
 
   private readonly destroyRef = inject(DestroyRef);
+  private clicks?: ClickPrompts;
+  /** Click previews not yet settled: a click while only they run is still taken. */
+  private previewing = 0;
 
   ngOnInit(): void {
     const s = this.service();
@@ -132,6 +140,7 @@ export class MicroSamPanelComponent implements OnInit {
     this.ctx()
       .imageInfo$.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((info) => s.setImage(info));
+    this.setUpClicks();
   }
 
   // ── view helpers ──────────────────────────────────────────────────────────
@@ -193,11 +202,91 @@ export class MicroSamPanelComponent implements OnInit {
     );
   }
 
-  propagate(mode: 'z' | 't'): Promise<void> {
-    return this.act(
+  async propagate(mode: 'z' | 't'): Promise<void> {
+    await this.act(
       () => this.service().propagate(this.viz, mode),
       (n) => (mode === 'z' ? `${n} outlines on the slices.` : `${n} outlines along the tracks.`),
     );
+    this.redrawClicks();
+  }
+
+  // ── click prompts ─────────────────────────────────────────────────────────
+
+  /** Arm or disarm the click prompts; arming disarms the toolbar's tool (and the other way). */
+  toggleClicks(): void {
+    const s = this.service();
+    const clicks = this.clicks;
+    if (!clicks) return;
+    if (clicks.armed) {
+      clicks.disarm();
+      s.clickArmed = false;
+    } else {
+      this.ctx().tools.disarm();
+      if (!clicks.arm()) {
+        this.say('The view is not ready yet.', true);
+        return;
+      }
+      s.clickArmed = true;
+    }
+    this.clicking.set(clicks.armed);
+  }
+
+  /** Forget the clicks on this slice and their outlines. */
+  clearClicks(): void {
+    this.service().clearClicks(this.viz);
+    this.redrawClicks();
+  }
+
+  private setUpClicks(): void {
+    const s = this.service();
+    const ctx = this.ctx();
+    const clicks = (this.clicks = new ClickPrompts(ctx.viewport, {
+      objects: () => s.clickObjects(this.viz),
+      click: (x, y, exclude) => this.onClick(x, y, exclude),
+      clear: () => this.clearClicks(),
+    }));
+    this.destroyRef.onDestroy(() => clicks.disarm());
+    // The dialog is mounted again on each slice: stay armed.
+    if (s.clickArmed && clicks.arm()) this.clicking.set(true);
+    this.clickCount.set(s.clickObjects(this.viz).length);
+    ctx.tools.activeTool$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((tool) => {
+      if (!tool || !clicks.armed) return;
+      clicks.disarm();
+      s.clickArmed = false;
+      this.clicking.set(false);
+    });
+  }
+
+  private onClick(x: number, y: number, exclude: boolean): void {
+    const s = this.service();
+    if (this.busy() && !this.previewing) return; // another run is going on
+    const obj = s.addClick(this.viz, x, y, exclude);
+    if (!obj) {
+      this.say('Click an object first: Shift-click leaves a point out of it.', true);
+      return;
+    }
+    this.say('');
+    this.redrawClicks();
+    this.previewing++;
+    s.segmentClick(this.viz, obj)
+      .then((found) => {
+        if (found === false && s.clickObjects(this.viz).includes(obj)) {
+          this.say(`Nothing found for object ${obj.id}: click inside it.`, true);
+        }
+      })
+      .catch((e) => {
+        const abort = (e as { name?: string })?.name === 'AbortError';
+        this.say(abort ? 'Cancelled.' : ((e as Error)?.message ?? String(e)), !abort);
+      })
+      .finally(() => {
+        this.previewing--;
+        this.redrawClicks();
+      });
+  }
+
+  private redrawClicks(): void {
+    this.clicks?.draw();
+    this.clickCount.set(this.service().clickObjects(this.viz).length);
   }
 
   trainPixels(): Promise<void> {

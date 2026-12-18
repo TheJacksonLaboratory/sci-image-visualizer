@@ -40,6 +40,8 @@ import {
   sliceRegions,
 } from './micro-sam-regions';
 import { propagatePrompts } from './propagation';
+import type { ClickObject, ClickPoint } from './click-prompts';
+import { RegionScopeCache } from '../../store/region-scope-cache';
 import type { IImageInfo } from '../../contracts/image.contract';
 import { SimpleSliceAccessService } from '../../implementations/simple-slice-access.service';
 import { sliceFileReader } from './slice-files';
@@ -96,6 +98,17 @@ const DEFAULT_CLASSES: MicroSamClass[] = [
 /** Training samples gathered on one view (slice + area), replaced when re-gathered there. */
 type Samples = ClassifierSamples;
 
+/** The slice on screen as last encoded: the embedding, by the session that made it. */
+interface EncodedView {
+  key: string;
+  session: ISamSession;
+  embedding: SamEmbedding;
+  current: number;
+  frame: FrameMap;
+  /** The classifiers' feature map of it, once asked for. */
+  image?: EmbeddingImage;
+}
+
 /**
  * The micro-sam tools: automatic segmentation (2-D and 3-D), prompt propagation
  * through a z-stack and tracking through a time series, and the pixel and object
@@ -136,8 +149,15 @@ export class MicroSamService {
   private readonly forests: Record<ClassifierTask, LoadedForest | null> = { pixel: null, object: null };
   private readonly samples: Record<ClassifierTask, Map<string, Samples>> = { pixel: new Map(), object: new Map() };
   private abort: AbortController | null = null;
-  /** The last embedding computed for classification, and the view it was for. */
-  private embedding: { key: string; embedding: SamEmbedding; image: EmbeddingImage } | null = null;
+  /** The last view encoded (for the classifiers and the click prompts): its session, the
+   *  embedding, and the classifiers' feature map once asked for. */
+  private view: EncodedView | null = null;
+  /** The objects clicked on the slice on screen, until a run follows them (see {@link addClick}). */
+  private clicks: { image: string; slice: number; objects: ClickObject[] } | null = null;
+  /** The click previews, one after another. */
+  private previews: Promise<unknown> = Promise.resolve();
+  /** Whether the dialog's click prompts are armed; kept when the dialog is mounted again. */
+  clickArmed = false;
   /** The outlines and the classifiers, off the main thread. */
   private readonly compute = new MicroSamComputeClient();
   /** The image the dialog works on (see {@link setImage}). */
@@ -171,7 +191,7 @@ export class MicroSamService {
   setModel(id: string): void {
     if (id === this.modelId) return;
     this.modelId = getSamModel(id).id;
-    this.embedding = null;
+    this.view = null;
     for (const task of ['pixel', 'object'] as const) {
       this.forests[task] = null;
       this.samples[task].clear();
@@ -290,11 +310,12 @@ export class MicroSamService {
   // ── propagation and tracking ──────────────────────────────────────────────
 
   /**
-   * Follow the objects boxed on the slice on screen through the stack: `z` segments
-   * them on every slice of a volume (both directions), `t` tracks them forward through
-   * a time series, each box one track (`properties.trackId`). The boxes (rectangles on
-   * the slice on screen) are replaced by the objects' outlines. Resolves with the
-   * regions added.
+   * Follow the objects clicked (see {@link addClick}) or boxed on the slice on screen
+   * through the stack: `z` segments them on every slice of a volume (both directions),
+   * `t` tracks them forward through a time series, each object one track
+   * (`properties.trackId`). The boxes (rectangles on the slice on screen) and the click
+   * previews are replaced by the objects' outlines, and the clicks are forgotten.
+   * Resolves with the regions added.
    */
   propagate(viz: MicroSamTarget, mode: 'z' | 't'): Promise<number | undefined> {
     return this.run(mode === 'z' ? 'Propagating…' : 'Tracking…', async (session, signal) => {
@@ -304,12 +325,15 @@ export class MicroSamService {
       const frames = await this.frames(viz);
       if (frames.depth < 2) throw new Error('Propagation needs a stack: this image has one plane.');
       const boxes = promptBoxes(viz);
-      if (!boxes.length) throw new Error('Draw a rectangle around each object to follow, on this slice.');
-      const firstId = nextObjectId(viz);
-      const prompts = boxes.map((r, k) => ({
-        objectId: firstId + k,
-        prompt: boxPrompt(r.bounds as Rectangle, frames),
-      }));
+      const clicked = this.clickObjects(viz).filter((o) => o.points.some((p) => p.label === 1));
+      if (!boxes.length && !clicked.length) {
+        throw new Error('Click each object to follow on this slice (or draw a rectangle around it).');
+      }
+      const firstId = Math.max(nextObjectId(viz), ...clicked.map((o) => o.id + 1));
+      const prompts = [
+        ...clicked.map((o) => ({ objectId: o.id, prompt: pointPrompt(o.points, frames) })),
+        ...boxes.map((r, k) => ({ objectId: firstId + k, prompt: boxPrompt(r.bounds as Rectangle, frames) })),
+      ];
       this.status.status$.next('Reading the stack…');
       const bounds = await stackBounds(frames, 8, signal);
       // Each mask becomes a region as it arrives, so the masks are not all held at once;
@@ -356,9 +380,110 @@ export class MicroSamService {
       }
       signal.throwIfAborted(); // a cancelled run writes nothing
       const used = new Set(boxes);
-      commitSlices(viz, frames.current, added, (r, z) => z === frames.current && used.has(r));
+      const ids = new Set(clicked.map((o) => o.id));
+      commitSlices(
+        viz,
+        frames.current,
+        added,
+        (r, z) => z === frames.current && (used.has(r) || isClickPreview(r, ids)),
+      );
+      this.clicks = null;
       return countRegions(added);
     });
+  }
+
+  // ── click prompts ─────────────────────────────────────────────────────────
+
+  /** The objects clicked on the slice on screen (none once another slice or image is shown). */
+  clickObjects(viz: object): readonly ClickObject[] {
+    const c = this.clicks;
+    return c && c.image === this.imageId() && c.slice === displaySlice(viz) ? c.objects : [];
+  }
+
+  /**
+   * A click at image pixel (`x`, `y`) on the slice on screen: a new object to follow, or with
+   * `exclude` a point to leave out of the last one clicked (as the Segment toolbar's point
+   * prompt). Null when there is no object to exclude from. {@link segmentClick} shows it.
+   */
+  addClick(viz: SliceTarget, x: number, y: number, exclude: boolean): ClickObject | null {
+    const objects = this.clickObjects(viz);
+    const last = objects[objects.length - 1];
+    if (exclude) {
+      if (!last) return null;
+      last.points.push({ x, y, label: 0 });
+      return last;
+    }
+    const obj: ClickObject = {
+      id: Math.max(nextObjectId(viz), last ? last.id + 1 : 1),
+      points: [{ x, y, label: 1 }],
+    };
+    this.clicks = { image: this.imageId(), slice: displaySlice(viz), objects: [...objects, obj] };
+    return obj;
+  }
+
+  /**
+   * Segment a clicked object on the slice on screen, from its points, and show it as its
+   * outline (replacing the one shown before for it). The view is encoded once and reused
+   * while it does not change; previews run one after another. Resolves with whether the
+   * object was found (undefined when another run was going on).
+   */
+  segmentClick(viz: MicroSamTarget, obj: ClickObject): Promise<boolean | undefined> {
+    const next = this.previews.then(() =>
+      this.run('Segmenting…', async (session, signal) => {
+        if (!this.clickObjects(viz).includes(obj)) return false; // cleared meanwhile
+        let view = await this.encodeView(viz, session, signal);
+        const prompt = pointPrompt(obj.points, view.frame);
+        let res;
+        try {
+          res = await session.decode(view.embedding, prompt);
+        } catch (e) {
+          // The model keeps a few encoded images; runs since may have pushed this one out.
+          if (!/expired/i.test((e as Error)?.message ?? '')) throw e;
+          this.view = null;
+          view = await this.encodeView(viz, session, signal);
+          res = await session.decode(view.embedding, prompt);
+        }
+        signal.throwIfAborted();
+        const frame = { rect: view.frame.rect, width: res.width, height: res.height };
+        const o = await this.compute.run(
+          { op: 'maskOutline', mask: res.mask, frame },
+          { signal, transfer: ownBuffer(res.mask) },
+        );
+        signal.throwIfAborted();
+        if (!this.clickObjects(viz).includes(obj)) return false;
+        const ids = new Set([obj.id]);
+        const regions = viz.getRegions().filter((r) => !isClickPreview(r, ids));
+        if (o) {
+          regions.push(
+            outlineRegion(o, {
+              label: `Object ${obj.id}`,
+              color: OBJECT_COLORS[(obj.id - 1) % OBJECT_COLORS.length],
+              source: MICRO_SAM_SOURCE,
+              properties: { microSamRun: 'click', objectId: obj.id },
+            }),
+          );
+        }
+        viz.setRegions(regions);
+        return !!o;
+      }),
+    );
+    this.previews = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Forget the clicks on the slice on screen, and remove their previews. */
+  clearClicks(viz: SliceTarget): void {
+    const ids = new Set(this.clickObjects(viz).map((o) => o.id));
+    this.clicks = null;
+    if (!ids.size) return;
+    const regions = viz.getRegions();
+    const kept = regions.filter((r) => !isClickPreview(r, ids));
+    if (kept.length !== regions.length) viz.setRegions(kept);
+  }
+
+  /** The image the clicks belong to. */
+  private imageId(): string {
+    return RegionScopeCache.imageKey(this.image ?? undefined) ?? '';
   }
 
   // ── classes ───────────────────────────────────────────────────────────────
@@ -686,13 +811,8 @@ export class MicroSamService {
     return res.blob();
   }
 
-  /** The slice on screen encoded, with its feature map (reused while the view is unchanged). */
-  private async viewEmbedding(
-    viz: MicroSamTarget,
-    session: ISamSession,
-    signal: AbortSignal,
-  ): Promise<{ key: string; current: number; frame: FrameMap; image: EmbeddingImage }> {
-    const featureMap = requireFeatureMap(session);
+  /** The slice on screen encoded (reused while the view and the session are unchanged). */
+  private async encodeView(viz: MicroSamTarget, session: ISamSession, signal: AbortSignal): Promise<EncodedView> {
     const frames = await this.frames(viz);
     const pixels = await frames.read(frames.current);
     const r = frames.rect;
@@ -707,14 +827,30 @@ export class MicroSamService {
       pixels.height,
       checksum(pixels.data),
     ].join('|');
-    if (this.embedding?.key !== key) {
+    if (this.view?.key !== key || this.view.session !== session) {
       this.status.status$.next('Encoding the view…');
       const embedding = await session.embed(pixels, { signal });
-      const image = toEmbeddingImage(await featureMap(embedding, { signal }), pixels);
-      this.embedding = { key, embedding, image };
+      this.view = {
+        key,
+        session,
+        embedding,
+        current: frames.current,
+        frame: { rect: frames.rect, width: pixels.width, height: pixels.height },
+      };
     }
-    const frame = { rect: frames.rect, width: pixels.width, height: pixels.height };
-    return { key: `${frames.current}|${key}`, current: frames.current, frame, image: this.embedding.image };
+    return this.view;
+  }
+
+  /** The slice on screen encoded, with its feature map (reused while the view is unchanged). */
+  private async viewEmbedding(
+    viz: MicroSamTarget,
+    session: ISamSession,
+    signal: AbortSignal,
+  ): Promise<{ key: string; current: number; frame: FrameMap; image: EmbeddingImage }> {
+    const featureMap = requireFeatureMap(session);
+    const view = await this.encodeView(viz, session, signal);
+    view.image ??= toEmbeddingImage(await featureMap(view.embedding, { signal }), view.frame);
+    return { key: `${view.current}|${view.key}`, current: view.current, frame: view.frame, image: view.image };
   }
 
   /** Train the task's forest on all its samples; needs two classes with samples. */
@@ -840,6 +976,28 @@ export function boxPrompt(b: Rectangle, f: FrameMap): SamPrompt {
       y1: clampY((b.y + b.height - f.rect.y) * ky),
     },
   };
+}
+
+/** Points (image coordinates) as a point prompt in frame pixels. */
+export function pointPrompt(points: readonly ClickPoint[], f: FrameMap): SamPrompt {
+  const kx = f.width / f.rect.width;
+  const ky = f.height / f.rect.height;
+  return {
+    points: points.map((p) => ({
+      x: Math.max(0, Math.min(f.width, (p.x - f.rect.x) * kx)),
+      y: Math.max(0, Math.min(f.height, (p.y - f.rect.y) * ky)),
+      label: p.label,
+    })),
+  };
+}
+
+/** Whether `r` is the click preview of one of the objects `ids`. */
+function isClickPreview(r: Region, ids: ReadonlySet<number>): boolean {
+  return (
+    r.source === MICRO_SAM_SOURCE &&
+    r.properties?.['microSamRun'] === 'click' &&
+    ids.has(Number(r.properties?.['objectId']))
+  );
 }
 
 /** The rectangles on the slice on screen: prompts (propagation) or areas (automatic segmentation). */

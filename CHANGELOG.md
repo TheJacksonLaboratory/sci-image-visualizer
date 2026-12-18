@@ -19,10 +19,13 @@ file was added.
   - **automatic segmentation** of the view, or inside drawn rectangles as with Cellpose-SAM, on the slice
     on screen or through the whole stack in 3-D (micro-sam2's UniSAM2 head, with micro-sam's
     post-processing ported to JavaScript and each model's default parameters);
-  - **interactive 3-D**: the objects boxed on one slice are segmented on every slice, propagating both
-    ways along z with SAM2's memory, with progress and **Cancel**;
-  - **interactive tracking**: the boxed objects are followed forward through the frames, each box one
-    track (`properties.trackId`);
+  - **click prompts** (**Click objects**, as micro-sam's napari plugin): one click on an object puts a
+    green dot where it landed and segments the object at once; Shift- or Alt-click leaves a point out of
+    the last object (a red dot), and Esc clears the clicks. Rectangles drawn around objects work too;
+  - **interactive 3-D**: the objects clicked or boxed on one slice are segmented on every slice,
+    propagating both ways along z with SAM2's memory, with progress and **Cancel**;
+  - **interactive tracking**: the clicked or boxed objects are followed forward through the frames, each
+    object one track (`properties.trackId`);
   - **pixel classification**: paint scribbles of your classes with the brush, train a random forest on
     the model's features and get class regions;
   - **object classification**: label outlines, train, predict the others (`properties.confidence`),
