@@ -13,3 +13,5 @@ h5ad/
 /xenium/
 crops/
 stacks/
+# micro-sam sample downloads (scripts/fetch-microsam-samples.mjs); its outputs land in cogs/ and stacks/
+samples-cache/

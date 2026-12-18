@@ -48,6 +48,40 @@ under `$COG_DIR`. With a tile server configured, the browser example lists these
 gallery, so tools that read other slices than the one on screen (micro-sam's propagation, tracking
 and 3-D segmentation) get them from the server instead of seeing the slice on screen only.
 
+#### micro-sam's sample images
+
+`scripts/fetch-microsam-samples.mjs` fetches the sample data micro-sam's tutorials and GIFs use
+(the fetchers in micro-sam's `micro_sam/sample_data.py`), so the viewer's micro-sam dialog can be
+tried on the same images:
+
+```bash
+# with the server's own STACK_DIR / COG_DIR, so a running server lists them without a restart
+STACK_DIR=… COG_DIR=… node scripts/fetch-microsam-samples.mjs   # [--only lucchi,tracking] [--with-gt] [--force]
+```
+
+It downloads into `samples-cache/` (gitignored, about 0.5 GB), checks every file against the
+sha256 micro-sam pins and stops on a mismatch, unzips with the system `unzip`, and lays out:
+
+| Entry                            | Kind              | Source (as micro-sam cites it)                                                                                                                                        |
+| -------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `microsam-livecell-2d`           | image, 704×520    | one LIVECell image, https://doi.org/10.1038/s41592-021-01249-6                                                                                                        |
+| `microsam-hela-2d`               | image, 512×512    | one image of the Cell Tracking Challenge HeLa data                                                                                                                    |
+| `microsam-wholeslide`            | image, 4096×4096  | part of a whole-slide image of the NeurIPS 2022 Cell Segmentation Challenge, https://neurips22-cellseg.grand-challenge.org/ (16-bit, two channels, in green and blue) |
+| `microsam-image-series-0` … `-2` | images            | micro-sam's image-series sample (`image-series.zip`): two 696×520 nucleus images and a 1408×1040 image of another modality                                            |
+| `stack-microsam-image-series`    | stack, 3 slices   | the same three images as one stack, padded at the bottom/right to 1408×1040, so "Apply to all slices" goes through the series                                         |
+| `stack-microsam-lucchi-em-3d`    | stack, 165 slices | Lucchi et al. mitochondria EM test volume, https://www.epfl.ch/labs/cvlab/data/data-em/                                                                               |
+| `stack-microsam-nucleus-3d`      | stack, 18 slices  | a crop from "Efficient automatic 3D segmentation of cell nuclei for high-content screening", https://doi.org/10.1186/s12859-022-04737-4 (16-bit)                      |
+| `stack-microsam-hela-tracking`   | stack, 84 frames  | Cell Tracking Challenge DIC-C2DH-HeLa, sequence 01 (HeLa cells on a flat glass; Dr. G. van Cappellen, Erasmus Medical Center), http://data.celltrackingchallenge.net  |
+
+Images are pyramids in `$COG_DIR` (`GET /images`), stacks are folders of PNG slices in
+`$STACK_DIR` (`GET /stacks`). The browser example lists both: the stacks with the other server
+stacks, the images by their `microsam-` prefix. Everything is 8-bit: 16-bit data is windowed to
+the 0.1–99.9th percentile of each band (over the whole volume for a stack); 8-bit data keeps its
+values. `--with-gt` also unpacks micro-sam's ground-truth masks for the tracking frames
+(`samples-cache/hela-ctc-01-gt/masks/`, reference only, not served). CMU-1, micro-sam's
+histopathology sample, is the gallery's `cmu-1` already. micro-sam's `sample_data.py` names a
+licence only for CMU-1 (CC0); for the others it cites the source above, whose terms apply.
+
 #### The slide-crop (`/crop`)
 
 The JIT slide-crop worker's contract, small, so the example exercises the same flow:

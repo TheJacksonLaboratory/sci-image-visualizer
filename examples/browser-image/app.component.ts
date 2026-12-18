@@ -769,6 +769,7 @@ export class AppComponent implements OnDestroy {
       this.spatialData.configure({ baseUrl: TILE_SERVER });
       void this.discoverSpatial();
       void this.discoverStacks();
+      void this.discoverMicroSamSamples();
     }
     // Show something on load: the first sample.
     if (this.samples.length) void this.load(this.samples[0]);
@@ -820,6 +821,38 @@ export class AppComponent implements OnDestroy {
       ];
     } catch {
       // An older server without /stacks: the gallery keeps its slides.
+    }
+  }
+
+  /**
+   * Add micro-sam's 2-D sample images to the tiled gallery: the `microsam-…` pyramids
+   * scripts/fetch-microsam-samples.mjs lays out (its 3-D volumes and time series are stacks,
+   * listed by discoverStacks). Only those: GET /images also lists every spatial dataset's
+   * tissue image, which the spatial-omics folder already shows. Their descriptors are
+   * pre-built, so reading them here builds nothing.
+   */
+  private async discoverMicroSamSamples(): Promise<void> {
+    try {
+      const res = await fetch(`${TILE_SERVER}images`);
+      if (!res.ok) return;
+      const { images } = (await res.json()) as { images: string[] };
+      const ids = images.filter((id) => id.startsWith('microsam-')).sort();
+      const entries: TiledImage[] = [];
+      for (const imageId of ids) {
+        const desc = await fetchTileDescriptor(TILE_SERVER, imageId).catch(() => null);
+        if (!desc) continue;
+        entries.push({
+          name: `${imageId} · ${desc.width}×${desc.height} (micro-sam sample)`,
+          imageId,
+          width: desc.width,
+          height: desc.height,
+          mppX: desc.mppX ?? null,
+          mppY: desc.mppY ?? null,
+        });
+      }
+      this.zone.run(() => (this.tiledImages = [...this.tiledImages, ...entries]));
+    } catch {
+      // No /images, or the server is down: the gallery keeps what it has.
     }
   }
 
