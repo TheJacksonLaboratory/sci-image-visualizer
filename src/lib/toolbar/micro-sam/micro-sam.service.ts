@@ -16,7 +16,7 @@ import {
 import type { IVisualizer, ReadableChannel } from '../../contracts/visualizer.contract';
 import { Rectangle, Region } from '../../models/region';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
-import type { ImageRect } from '../segmentation/view-at-scale';
+import { currentMicronsPerPixel, type ImageRect } from '../segmentation/view-at-scale';
 import { DEFAULT_SAM2_MODEL_ID, SAM_MODELS, getSamModel, sam2Models } from '../segmentation/sam-model-registry';
 import { CELL_SEGMENTER, type ICellSegmenter } from '../../contracts/cell-segmenter.contract';
 import { stitchSlices } from './label-stitch';
@@ -73,6 +73,7 @@ export type MicroSamTarget = SliceTarget &
     | 'cropImageRegion'
     | 'getReadableChannels'
     | 'readChannelRegion'
+    | 'getMicronsPerPixel'
   >;
 
 /** An object labelled by a click (micro-sam's one dot per object), drawn where it was clicked. */
@@ -106,14 +107,28 @@ export interface DialogModel {
 
 /** Cellpose-SAM's parameters in the dialog. */
 export interface CellposeParams {
-  /** Typical cell diameter in image pixels; 0 segments the view as it is. */
+  /** Typical cell diameter in image pixels, for an image without a pixel size; 0 segments
+   *  the view as it is. */
   diameter: number;
+  /** Typical cell diameter in µm, for an image with a pixel size (see
+   *  {@link cellposeDiameterPx}); 0 segments the view as it is. */
+  diameterUm: number;
   /** Cell-probability threshold (Cellpose's `cellprob_threshold`). */
   cellprobThreshold: number;
 }
 
-/** Cellpose-SAM's defaults (Cellpose's own: no rescale, threshold 0). */
-export const CELLPOSE_DEFAULTS: CellposeParams = { diameter: 0, cellprobThreshold: 0 };
+/** Cellpose-SAM's defaults: Cellpose's own (no rescale, threshold 0) for an image without a
+ *  pixel size; 10 µm (a typical nucleus, as the Segment toolbar's Cellpose-SAM) with one. */
+export const CELLPOSE_DEFAULTS: CellposeParams = { diameter: 0, diameterUm: 10, cellprobThreshold: 0 };
+
+/**
+ * The cell diameter in full-resolution image pixels: from µm when the image reports its
+ * pixel size (`mpp`, µm per pixel), else the pixel setting. 0 segments the view as it is.
+ */
+export function cellposeDiameterPx(params: CellposeParams, mpp: number | null): number {
+  const d = mpp && mpp > 0 ? params.diameterUm / mpp : params.diameter;
+  return Number.isFinite(d) && d > 0 ? d : 0;
+}
 
 /** Cellpose's `min_size`: smaller pieces are dropped (pixels of the view). */
 const CELLPOSE_MIN_SIZE = 15;
@@ -364,9 +379,11 @@ export class MicroSamService {
       dims === '2d' ? 'segmenting the slice with Cellpose-SAM' : 'segmenting the stack with Cellpose-SAM';
     return this.runTask('Segmenting…', task, async (signal) => {
       if (!cellpose) throw new Error('Cellpose-SAM is not available here.');
+      // µm with the image's pixel size, else pixels; in image pixels either way.
+      const diameterPx = cellposeDiameterPx(params, currentMicronsPerPixel(viz));
       return this.segmentAreas(viz, dims, CELLPOSE_MIN_SIZE, signal, async (frames, i, n, say) => {
-        // The diameter is in image pixels; the frames are read at their own scale.
-        const diameter = params.diameter > 0 ? (params.diameter * frames.width) / frames.rect.width : undefined;
+        // The frames are read at their own scale.
+        const diameter = diameterPx > 0 ? (diameterPx * frames.width) / frames.rect.width : undefined;
         const segment = async (z: number) => {
           const out = await cellpose.segmentCells(
             await frames.read(z),

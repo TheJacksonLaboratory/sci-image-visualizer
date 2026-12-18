@@ -71,7 +71,8 @@ opens; it stays open while you change slices. Choose a model at the top:
 - **micro-sam** (ViT-T, ViT-B) and **patho-sam** take clicks and feed the classifiers, and follow objects by
   carrying each object's outline on to the next slice; they have no automatic segmentation;
 - **Cellpose-SAM** segments automatically, a slice or every slice of a stack (the slices' cells joined
-  where they overlap), with two parameters: the cell diameter and the cell threshold.
+  where they overlap), with two parameters: the cell diameter and the cell threshold. The diameter is in
+  µm when the image has a pixel size (the dialog shows what it is in pixels), else in pixels.
 
 The model's features are what the classifiers learn from, so a classifier belongs to the model it was
 trained with (with Cellpose-SAM chosen, the classifiers use micro-sam2 Hiera-T's).

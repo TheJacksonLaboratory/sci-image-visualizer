@@ -20,8 +20,10 @@ file was added.
     patho-sam (ViT-B, int8) models, and Cellpose-SAM, grouped by what they can do. micro-sam and
     patho-sam have no automatic segmentation (their instance decoders are not exported); they take
     clicks, follow objects and feed the classifiers. Cellpose-SAM segments automatically and takes no
-    prompts; its parameters are the cell diameter (image pixels; 0 = as it is) and the cell-probability
-    threshold, and the classifiers then use the default micro-sam2 model's features;
+    prompts; its parameters are the cell diameter and the cell-probability threshold, and the classifiers
+    then use the default micro-sam2 model's features. The diameter is in µm when the image reports its
+    pixel size (10 µm by default, shown with what it is in pixels of the image, as the Segment toolbar's
+    Cellpose-SAM), else in image pixels; 0 segments the view as it is;
   - **a choice of channels** for a multichannel (non-RGB) image, such as fluorescence channels: up to
     three, read on their own (the tile server's per-channel tiles, or a serverless image's channel files)
     and laid in red, green and blue in the order chosen, as micro-sam maps an image's channels (one is

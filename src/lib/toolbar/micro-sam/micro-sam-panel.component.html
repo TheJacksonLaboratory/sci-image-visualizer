@@ -116,7 +116,7 @@
           </button>
           @if (showParams() && kind() === 'cellpose') {
             <div class="ms-params">
-              @for (f of cellposeFields; track f.key) {
+              @for (f of cellposeFieldsShown(); track f.key) {
                 <div class="sc-row">
                   <span class="sc-lbl" [pTooltip]="f.help" tooltipPosition="left">{{ f.label }}</span>
                   <p-inputNumber
@@ -138,6 +138,9 @@
                     class="ms-number"
                   ></p-inputNumber>
                 </div>
+              }
+              @if (micronsPerPixel()) {
+                <small class="sc-hint">{{ diameterInPixels() }}</small>
               }
               <p-button
                 label="Model defaults"

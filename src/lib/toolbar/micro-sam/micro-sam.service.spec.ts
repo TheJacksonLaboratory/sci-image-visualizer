@@ -14,6 +14,7 @@ import { LABELLED, MICRO_SAM_PIXEL_SOURCE, MICRO_SAM_SOURCE, PREDICTED } from '.
 import {
   CELLPOSE_SAM_ID,
   MicroSamService,
+  cellposeDiameterPx,
   MicroSamTarget,
   boxPrompt,
   isObject,
@@ -482,6 +483,20 @@ describe('MicroSamService', () => {
     expect(service.getModel().id).toBe(DEFAULT_SAM2_MODEL_ID);
   });
 
+  it('Cellpose-SAM: the diameter is in µm when the image reports its pixel size', async () => {
+    const segmentCells = jest.fn(async () => ({ labels: twoObjects(), width: S, height: S, count: 2 }));
+    const service = new MicroSamService(new SamSessionService(), null, null, { segmentCells });
+    service.setModel(CELLPOSE_SAM_ID);
+    frames = { ...stack(1), rect: { x: 0, y: 0, width: 2 * S, height: 2 * S } };
+    const { viz } = fakeViz();
+    const params = { diameter: 99, diameterUm: 10, cellprobThreshold: 0 };
+    await service.segmentCellpose(Object.assign(viz, { getMicronsPerPixel: () => 0.5 }), '2d', params);
+    // 10 µm at 0.5 µm per pixel = 20 image px = 10 frame px; the px setting is not used.
+    expect((segmentCells.mock.calls[0] as unknown[])[2]).toMatchObject({ diameter: 10 });
+    expect(cellposeDiameterPx(params, null)).toBe(99);
+    expect(cellposeDiameterPx({ ...params, diameterUm: 0 }, 0.5)).toBe(0);
+  });
+
   it('Cellpose-SAM: the slice, or every slice joined into objects through the stack', async () => {
     const segmentCells = jest.fn(
       async (_img: unknown, _p: unknown, _o: { diameter?: number; cellprobThreshold?: number }) => ({
@@ -496,11 +511,13 @@ describe('MicroSamService', () => {
     service.setModel(CELLPOSE_SAM_ID);
     frames = { ...stack(3, 0), rect: { x: 0, y: 0, width: 2 * S, height: 2 * S } };
     const { viz, live, slices } = fakeViz();
-    expect(await service.segmentCellpose(viz, '2d', { diameter: 20, cellprobThreshold: -1 })).toBe(2);
+    expect(await service.segmentCellpose(viz, '2d', { diameter: 20, diameterUm: 0, cellprobThreshold: -1 })).toBe(
+      2,
+    );
     // The diameter in image pixels, at the frames' scale (half).
     expect(segmentCells.mock.calls[0][2]).toMatchObject({ diameter: 10, cellprobThreshold: -1 });
     expect(live().map((r) => r.properties?.['objectId'])).toEqual([1, 2]);
-    expect(await service.segmentCellpose(viz, '3d', { diameter: 0, cellprobThreshold: 0 })).toBe(6);
+    expect(await service.segmentCellpose(viz, '3d', { diameter: 0, diameterUm: 0, cellprobThreshold: 0 })).toBe(6);
     expect(segmentCells.mock.calls[1][2]).toMatchObject({ diameter: undefined });
     const ids = (z: number) =>
       slices()!

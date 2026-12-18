@@ -20,10 +20,12 @@ import type { IRegionEditorApi } from '../../contracts/region-editor-api.contrac
 import type { RegionStyle } from '../../region-overlay/region-style';
 import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker.component';
 import { MODEL_INFO } from '../model-info';
+import { currentMicronsPerPixel } from '../segmentation/view-at-scale';
 import { ClickPrompts } from './click-prompts';
 import {
   CELLPOSE_DEFAULTS,
   MAX_CHANNELS,
+  cellposeDiameterPx,
   type CellposeParams,
   type ClassifierTask,
   type DialogModelKind,
@@ -91,12 +93,20 @@ export const CELLPOSE_FIELDS: {
   help: string;
 }[] = [
   {
+    key: 'diameterUm',
+    label: 'Cell diameter (µm)',
+    step: 1,
+    digits: 1,
+    min: 0,
+    help: "Typical diameter of the cells, in micrometres: with the image's pixel size, the view is rescaled so they are about 30 px, the size Cellpose-SAM was trained on, whatever the zoom. 0 segments the view as it is.",
+  },
+  {
     key: 'diameter',
     label: 'Cell diameter (px)',
     step: 1,
     digits: 0,
     min: 0,
-    help: 'Typical diameter of the cells, in image pixels: the view is rescaled so they are about 30 px, the size Cellpose-SAM was trained on. 0 segments the view as it is.',
+    help: 'This image reports no pixel size, so the diameter is in pixels: the typical diameter of the cells in full-resolution image pixels. The view is rescaled so they are about 30 px, the size Cellpose-SAM was trained on. 0 segments the view as it is.',
   },
   {
     key: 'cellprobThreshold',
@@ -171,6 +181,8 @@ export class MicroSamPanelComponent implements OnInit {
   /** The channels chosen, in the order they go to R, G and B. */
   readonly channels = signal<readonly number[]>([]);
   readonly maxChannels = MAX_CHANNELS;
+  /** The image's pixel size in µm, when it reports one: Cellpose-SAM's diameter is in µm then. */
+  readonly micronsPerPixel = signal<number | null>(null);
   /** The object class a click on the view labels with, or null (see {@link label}). */
   readonly labelling = signal<number | null>(null);
   /** Classify each image or slice as it opens, per task (micro-sam's batch annotators). */
@@ -306,8 +318,26 @@ export class MicroSamPanelComponent implements OnInit {
     return chosen.map((c, i) => `${name(c)} → ${'RGB'[i]}`).join(', ');
   }
 
+  /** Cellpose-SAM's fields: the diameter in µm when the image has a pixel size, else in px. */
+  cellposeFieldsShown(): typeof CELLPOSE_FIELDS {
+    const skip = this.micronsPerPixel() ? 'diameter' : 'diameterUm';
+    return CELLPOSE_FIELDS.filter((f) => f.key !== skip);
+  }
+
+  /** What the µm diameter is in pixels of this image: `10 µm = 21 px at 0.48 µm per pixel`. */
+  diameterInPixels(): string {
+    const mpp = this.micronsPerPixel();
+    if (!mpp) return '';
+    const px = cellposeDiameterPx(this.cellposeParams, mpp);
+    const um = this.cellposeParams.diameterUm;
+    const per = mpp >= 1 ? mpp.toFixed(2) : mpp.toPrecision(2);
+    return px > 0 ? `${um} µm = ${Math.round(px)} px at ${per} µm per pixel` : `As it is (${per} µm per pixel)`;
+  }
+
   private refreshChannels(): void {
     const s = this.service();
+    const mpp = currentMicronsPerPixel(this.viz);
+    this.micronsPerPixel.set(mpp && mpp > 0 ? mpp : null);
     const next = s.readableChannels(this.viz);
     const prev = this.readableChannels();
     if (next.length !== prev.length || next.some((c, i) => c.name !== prev[i].name || c.index !== prev[i].index)) {

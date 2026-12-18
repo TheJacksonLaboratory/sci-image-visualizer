@@ -177,6 +177,7 @@ function mount(armed = false) {
   return {
     service,
     settled$,
+    ctx,
     setRegionStyle,
     host,
     view,
@@ -355,6 +356,22 @@ describe('MicroSamToolContribution', () => {
     jest.restoreAllMocks();
   });
 
+  it('with Cellpose-SAM on an image with a pixel size, the cell diameter is in µm', () => {
+    const { host, render, settled$, ctx } = mount();
+    (ctx.visualizer as unknown as { getMicronsPerPixel: () => number }).getMicronsPerPixel = () => 0.48;
+    settled$.next();
+    const panel = TestBedPanel();
+    panel.setModel('cellpose-sam');
+    render();
+    (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
+    render();
+    const labels = Array.from(host.querySelectorAll('.ms-params .sc-lbl')).map((l) => l.textContent?.trim());
+    expect(labels).toEqual(['Cell diameter (µm)', 'Cell threshold']);
+    expect(host.textContent).toContain('10 µm = 21 px at 0.48 µm per pixel');
+    panel.setCellposeParam('diameterUm', 0);
+    expect(panel.diameterInPixels()).toBe('As it is (0.48 µm per pixel)');
+  });
+
   it('with Cellpose-SAM: its two parameters, its runs, no prompts', async () => {
     const { service, host, click, button, message, render } = mount();
     const panel = TestBedPanel();
@@ -372,6 +389,7 @@ describe('MicroSamToolContribution', () => {
     await flush();
     expect(service.segmentCellpose).toHaveBeenCalledWith(expect.anything(), '3d', {
       diameter: 24,
+      diameterUm: 10,
       cellprobThreshold: -2,
     });
     expect(service.segmentAutomatically).not.toHaveBeenCalled();
@@ -379,7 +397,7 @@ describe('MicroSamToolContribution', () => {
     expect(button('Click objects')).toBeUndefined();
     expect(host.textContent).toContain('Cellpose-SAM takes no prompts');
     click('Model defaults');
-    expect(panel.cellposeParams).toEqual({ diameter: 0, cellprobThreshold: 0 });
+    expect(panel.cellposeParams).toEqual({ diameter: 0, diameterUm: 10, cellprobThreshold: 0 });
   });
 
   it('a SAM model without automatic segmentation still takes clicks', () => {

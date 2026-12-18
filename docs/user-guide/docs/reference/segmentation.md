@@ -120,7 +120,7 @@ One run at a time; **Cancel** stops a long one.
 
 | Section | Control | What it does |
 | --- | --- | --- |
-| Model | model list | The model for every section: micro-sam2 (automatic, clicks, memory propagation), micro-sam / patho-sam (clicks and classifiers; propagation carries each outline on, stopping when the object is gone or changes too much), or Cellpose-SAM (automatic only: **Cell diameter**, image pixels, 0 = as it is; **Cell threshold**, −6 to 6, lower finds more cells). A change of features drops the trained classifiers. |
+| Model | model list | The model for every section: micro-sam2 (automatic, clicks, memory propagation), micro-sam / patho-sam (clicks and classifiers; propagation carries each outline on, stopping when the object is gone or changes too much), or Cellpose-SAM (automatic only: **Cell diameter**, in µm when the image reports its pixel size (default 10 µm), else in image pixels, 0 = as it is; **Cell threshold**, −6 to 6, lower finds more cells). A change of features drops the trained classifiers. |
 | Channels | channel list | For a multichannel (non-RGB) image: up to three channels the models read, in red, green and blue in the order chosen (one: gray). None: the image as displayed. Changing them drops the trained classifiers. |
 | Automatic segmentation | **Segment slice** | Every object in the view, on this slice; with rectangles drawn, inside each rectangle, which its objects replace (as Cellpose-SAM does). Replaces earlier automatic outlines in the same area. |
 | | **Segment stack (3-D)** | Every object through the stack, in 3-D: an object keeps its `objectId` on every slice. |
