@@ -7,6 +7,9 @@ import { withRegionZ } from '../models/region-clone';
  *  writes one geojson per slice-file (a folder of numbered images). */
 export type StackSaveLayout = 'combined' | 'per-slice-file';
 
+/** A resolution tier's image (see {@link RegionScopeCache.tierOf}). */
+const tierImages = new WeakMap<IImageInfo, IImageInfo>();
+
 /**
  * Where the region store's *live* set comes from and goes back to: a per-image
  * cache (keyed by the image's first URL, else its file name) and, while a
@@ -29,8 +32,19 @@ export class RegionScopeCache {
    *  now empty, so clearing a slice and saving removes its geojson. */
   private initialNonEmpty = new Set<number>();
 
-  /** The cache key for an image: its first URL, else its file name. */
+  /**
+   * Mark `tier` as `image` at another resolution (the quick low-resolution pass a render draws
+   * first, whose URLs are not the image's): it then has the image's key, so drawing it is no
+   * switch to another image, which would end the stack's per-slice regions. Returns `tier`.
+   */
+  static tierOf(tier: IImageInfo, image: IImageInfo): IImageInfo {
+    tierImages.set(tier, image);
+    return tier;
+  }
+
+  /** The cache key for an image: its first URL, else its file name (a tier's: its image's). */
   static imageKey(imageInfo: IImageInfo | undefined): string | undefined {
+    if (imageInfo) imageInfo = tierImages.get(imageInfo) ?? imageInfo;
     if (!imageInfo) return undefined;
     if (imageInfo.urls && imageInfo.urls.length > 0 && imageInfo.urls[0]) {
       return imageInfo.urls[0];
