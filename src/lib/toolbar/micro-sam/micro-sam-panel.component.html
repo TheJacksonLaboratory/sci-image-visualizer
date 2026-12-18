@@ -16,7 +16,31 @@
       appendTo="body"
       ariaLabel="Model"
       size="small"
-    ></p-select>
+    >
+      <!-- Each model with an info icon: its description on hover (the toolbar's model menus').
+      A real button, so the keyboard reaches it; its click does not pick the model. -->
+      <ng-template #item let-m>
+        <div class="ms-model-item">
+          <span class="ms-model-label">{{ m.label }}</span>
+          @if (m.info) {
+            <button
+              type="button"
+              class="pi pi-info-circle ms-model-info-icon"
+              [attr.aria-label]="m.infoLabel"
+              [pTooltip]="m.info"
+              [escape]="false"
+              tooltipPosition="left"
+              appendTo="body"
+              tooltipStyleClass="ms-model-tooltip"
+              (click)="$event.stopPropagation()"
+              (mousedown)="$event.stopPropagation()"
+              (keydown.enter)="$event.stopPropagation()"
+              (keydown.space)="$event.stopPropagation()"
+            ></button>
+          }
+        </div>
+      </ng-template>
+    </p-select>
     @if (modelInfo) {
       <small class="sc-hint ms-model-info" [innerHTML]="modelInfo"></small>
     }

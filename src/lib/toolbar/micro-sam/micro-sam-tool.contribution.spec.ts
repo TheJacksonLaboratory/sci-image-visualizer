@@ -328,6 +328,25 @@ describe('MicroSamToolContribution', () => {
     expect(host.querySelectorAll('p-button').length).toBeGreaterThan(3);
   });
 
+  it('shows an info icon beside each model of the dropdown, its description on hover', async () => {
+    const { host, render, teardown } = mount();
+    render();
+    const groups = TestBedPanel().modelGroups;
+    const items = groups.flatMap((g) => g.items);
+    expect(items.every((m) => !!m.info)).toBe(true);
+    expect(items.find((m) => m.id === 'cellpose-sam')!.infoLabel).toMatch(/^About Cellpose-SAM: /);
+    expect(items[0].infoLabel).not.toContain('<'); // read aloud without markup
+    // Open the dropdown: one icon per model, with the tooltip's description.
+    (host.querySelector('p-select') as HTMLElement).click();
+    render();
+    await flush();
+    render();
+    const icons = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.ms-model-info-icon'));
+    expect(icons.length).toBe(items.length);
+    expect(icons[0].getAttribute('aria-label')).toBe(items[0].infoLabel);
+    teardown();
+  });
+
   it('runs automatic segmentation with the parameters shown', async () => {
     const { service, click, button, message, render, host } = mount();
     render();

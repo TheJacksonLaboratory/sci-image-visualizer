@@ -17,7 +17,8 @@ file was added.
   v1 models stay, and micro-sam ViT-T stays the default of the SAM tools.
 - **The SAM segmentation tool** (<i class="pi pi-sparkles"></i>, Image view): a dialog with
   - **a choice of models**: the six micro-sam2 models, the Segment toolbar's micro-sam (ViT-T, ViT-B) and
-    patho-sam (ViT-B, int8) models, and Cellpose-SAM, grouped by what they can do. micro-sam and
+    patho-sam (ViT-B, int8) models, and Cellpose-SAM, grouped by what they can do, each with an info icon
+    whose tooltip describes it (as the toolbar's model menus). micro-sam and
     patho-sam have no automatic segmentation (their instance decoders are not exported); they take
     clicks, follow objects and feed the classifiers. Cellpose-SAM segments automatically and takes no
     prompts; its parameters are the cell diameter and the cell-probability threshold, and the classifiers

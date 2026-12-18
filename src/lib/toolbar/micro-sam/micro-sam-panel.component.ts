@@ -133,6 +133,24 @@ type Dims = '2d' | '3d';
 type Section = 'auto' | 'propagate' | 'pixel' | 'object';
 
 /**
+ * A model's description for its info icon (`info`, HTML for the tooltip) and, read aloud, its
+ * `infoLabel`; none for a model without one in {@link MODEL_INFO}.
+ */
+function modelInfo(id: string, label: string): { info?: string; infoLabel?: string } {
+  const info = MODEL_INFO[id];
+  if (!info) return {};
+  const plain = info
+    .replace(/<br\s*\/?>/gi, '. ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&times;/g, 'x')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { info, infoLabel: `About ${label}: ${plain}` };
+}
+
+/**
  * The micro-sam tool's dialog body (sci-image-visualizer#137), in the look of the other
  * built-in dialogs: PrimeNG controls, and the spatial-omics dialog's collapsible
  * sections. The work and its state live in {@link MicroSamService}; this draws them.
@@ -267,12 +285,17 @@ export class MicroSamPanelComponent implements OnInit {
   // ── view helpers ──────────────────────────────────────────────────────────
 
   /** The models, grouped by what they can do. */
-  get modelGroups(): { label: string; items: { id: string; label: string }[] }[] {
+  get modelGroups(): {
+    label: string;
+    items: { id: string; label: string; info?: string; infoLabel?: string }[];
+  }[] {
     if (!this.groups) {
       const all = this.service().models();
       const group = (label: string, kind: DialogModelKind) => ({
         label,
-        items: all.filter((m) => (m.kind ?? 'sam2') === kind).map((m) => ({ id: m.id, label: m.label })),
+        items: all
+          .filter((m) => (m.kind ?? 'sam2') === kind)
+          .map((m) => ({ id: m.id, label: m.label, ...modelInfo(m.id, m.label) })),
       });
       this.groups = [
         group('micro-sam2: automatic, 3-D and tracking', 'sam2'),
