@@ -93,6 +93,9 @@ export interface LabelDot {
   color: string;
 }
 
+/** The fill opacity of the classes shown filled, until the user chooses another. */
+export const CLASS_FILL_OPACITY = 0.6;
+
 /** Most channels the dialog reads: the three a SAM model's image has (R, G, B). */
 export const MAX_CHANNELS = 3;
 
@@ -240,6 +243,8 @@ export class MicroSamService {
   labelArmed: number | null = null;
   /** Whether the classes are shown filled once classified (micro-sam's class map look). */
   fillClasses = true;
+  /** The fill opacity of the classes when filled (see the dialog's Opacity). */
+  classOpacity = CLASS_FILL_OPACITY;
   /** The outlines and the classifiers, off the main thread. */
   private readonly compute = new MicroSamComputeClient();
   /** The image the dialog works on (see {@link setImage}). */

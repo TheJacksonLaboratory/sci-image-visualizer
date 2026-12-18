@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  OnInit,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -10,6 +19,7 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
+import { SliderModule } from 'primeng/slider';
 import { TooltipModule } from 'primeng/tooltip';
 import { merge } from 'rxjs';
 
@@ -24,6 +34,7 @@ import { currentMicronsPerPixel } from '../segmentation/view-at-scale';
 import { ClickPrompts } from './click-prompts';
 import {
   CELLPOSE_DEFAULTS,
+  CLASS_FILL_OPACITY,
   MAX_CHANNELS,
   cellposeDiameterPx,
   type CellposeParams,
@@ -35,7 +46,6 @@ import {
 } from './micro-sam.service';
 
 /** The classes' fill when shown filled (the region editor's filled look). */
-export const CLASS_FILL_OPACITY = 0.6;
 
 /** The automatic-segmentation parameters the dialog shows, with their help. */
 export const AUTO_FIELDS: {
@@ -140,6 +150,7 @@ type Section = 'auto' | 'propagate' | 'pixel' | 'object';
     SelectButtonModule,
     MultiSelectModule,
     CheckboxModule,
+    SliderModule,
     TooltipModule,
     HexColorPickerComponent,
   ],
@@ -189,6 +200,9 @@ export class MicroSamPanelComponent implements OnInit {
   readonly autoClassify = signal<Record<ClassifierTask, boolean>>({ pixel: false, object: false });
   /** Whether the classes are shown filled. */
   readonly filled = signal(false);
+  /** The classes' fill opacity (see {@link setOpacity}). */
+  readonly opacity = signal(CLASS_FILL_OPACITY);
+  readonly opacityPercent = computed(() => Math.round(this.opacity() * 100));
   /** Whether the pixel classification follows the view (see {@link setFollowView}). */
   readonly followView = signal(true);
 
@@ -237,7 +251,13 @@ export class MicroSamPanelComponent implements OnInit {
       });
     this.autoClassify.set({ ...s.autoClassify });
     this.followView.set(s.followView);
-    this.filled.set((this.looks.getRegionStyle?.()?.fillOpacity ?? 0) > 0);
+    this.opacity.set(s.classOpacity);
+    this.showLook(this.looks.getRegionStyle?.());
+    // The look can change elsewhere too (the Region Editor's).
+    this.looks
+      .getRegionStyle$?.()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((style) => this.showLook(style));
     this.setUpClicks();
     this.setUpLabels();
     // The dialog is mounted again on each slice: classify the new one.
@@ -655,7 +675,27 @@ export class MicroSamPanelComponent implements OnInit {
   setFilled(on: boolean): void {
     this.service().fillClasses = on;
     this.filled.set(on);
-    this.looks.setRegionStyle?.({ fillOpacity: on ? CLASS_FILL_OPACITY : 0 });
+    this.looks.setRegionStyle?.({ fillOpacity: on ? this.opacity() : 0 });
+  }
+
+  /** The classes' fill opacity (the regions' look): filled at once if they were outlines. */
+  setOpacity(value: number): void {
+    const v = Math.min(1, Math.max(0.05, Math.round(value * 100) / 100));
+    this.service().classOpacity = v;
+    this.opacity.set(v);
+    this.service().fillClasses = true;
+    this.filled.set(true);
+    this.looks.setRegionStyle?.({ fillOpacity: v });
+  }
+
+  /** The regions' look as the dialog shows it: filled or not, and the opacity when filled. */
+  private showLook(style: RegionStyle | null | undefined): void {
+    const fill = style?.fillOpacity ?? 0;
+    this.filled.set(fill > 0);
+    if (fill > 0) {
+      this.opacity.set(fill);
+      this.service().classOpacity = fill;
+    }
   }
 
   /** After a classification, the classes filled unless the user chose outlines. */

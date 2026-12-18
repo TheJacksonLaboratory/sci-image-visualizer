@@ -525,20 +525,36 @@
       ></p-checkbox>
       Classify each new image or slice
     </label>
+    <label
+      class="ms-check"
+      pTooltip="Show the regions filled in their class colour, as micro-sam's class map, or as outlines"
+      tooltipPosition="bottom"
+    >
+      <p-checkbox
+        [binary]="true"
+        [ngModel]="filled()"
+        (ngModelChange)="setFilled($event)"
+        size="small"
+      ></p-checkbox>
+      Filled classes
+    </label>
+    <div
+      class="ms-opacity"
+      pTooltip="How opaque the filled classes are (every region's fill)"
+      tooltipPosition="bottom"
+    >
+      <span class="sc-lbl">Opacity</span>
+      <p-slider
+        [ngModel]="opacity()"
+        [min]="0.05"
+        [max]="1"
+        [step]="0.05"
+        (onChange)="setOpacity($event.value ?? opacity())"
+        aria-label="Class fill opacity"
+      ></p-slider>
+      <span class="sc-val">{{ opacityPercent() }}%</span>
+    </div>
     @if (task === 'pixel') {
-      <label
-        class="ms-check"
-        pTooltip="Show the regions filled in their class colour, as micro-sam's class map, or as outlines"
-        tooltipPosition="bottom"
-      >
-        <p-checkbox
-          [binary]="true"
-          [ngModel]="filled()"
-          (ngModelChange)="setFilled($event)"
-          size="small"
-        ></p-checkbox>
-        Filled classes
-      </label>
       <label
         class="ms-check"
         pTooltip="Once the view is classified, classify the parts of it shown as it is panned or zoomed out, in tiles at the scale the classifier classified at"

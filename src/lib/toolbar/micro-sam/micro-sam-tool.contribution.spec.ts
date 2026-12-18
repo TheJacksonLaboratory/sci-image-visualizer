@@ -92,6 +92,7 @@ function fakeService() {
     exportForest: jest.fn(() => '{}'),
     labelArmed: null as number | null,
     fillClasses: true,
+    classOpacity: 0.6,
     autoClassify: { pixel: false, object: false },
     trained: { pixel: false, object: false },
     hasClassifier(t: 'pixel' | 'object') {
@@ -268,6 +269,27 @@ describe('MicroSamToolContribution', () => {
     await panel.predictPixelsEverySlice();
     expect(service.predictPixelsEverySlice).toHaveBeenCalled();
     expect(setRegionStyle).toHaveBeenCalledTimes(2); // outlines chosen: kept
+    teardown();
+  });
+
+  it("sets the classes' fill opacity in both classification sections", () => {
+    const { host, render, setRegionStyle, openSection, teardown } = mount();
+    openSection('Pixel classification');
+    openSection('Object classification');
+    render();
+    expect(host.querySelectorAll('.ms-opacity p-slider').length).toBe(2);
+    const panel = TestBedPanel();
+    expect(panel.opacityPercent()).toBe(60);
+    // Outlines shown: the slider fills them at its opacity.
+    panel.setOpacity(0.3);
+    expect(setRegionStyle).toHaveBeenLastCalledWith({ fillOpacity: 0.3 });
+    expect(panel.filled()).toBe(true);
+    render();
+    expect(host.textContent).toContain('30%');
+    // Outlines, then filled again: at the chosen opacity.
+    panel.setFilled(false);
+    panel.setFilled(true);
+    expect(setRegionStyle).toHaveBeenLastCalledWith({ fillOpacity: 0.3 });
     teardown();
   });
 

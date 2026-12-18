@@ -99,7 +99,7 @@ outlines. A long run shows its progress at the foot of the dialog; the ✕ besid
 **Classify pixels.** Name the classes (two to start, **+ Class** for more), click **Paint** beside a class
 and paint a few strokes of it on the image with the brush; do the same for each class. Click **Train &
 classify**: the view is split into class regions, filled in their colours (**Filled classes** switches to
-outlines). Pan or zoom out and the class map follows: the new parts of the view are classified tile by
+outlines, **Opacity** sets how much of the image shows through). Pan or zoom out and the class map follows: the new parts of the view are classified tile by
 tile, at the scale you trained at (**Extend to the view** turns this off). Paint more where it is wrong and
 train again; strokes on other slices or images add to the
 training. **Classify view** applies the classifier to a new view without training, **Apply to all slices**
