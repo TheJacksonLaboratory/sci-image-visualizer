@@ -249,21 +249,25 @@
     }
   </div>
 
-  <!-- Status -->
+  <!-- Status: kept in sight at the foot of the dialog while it scrolls. -->
   <div class="ms-status">
     @if (busy()) {
-      <div class="sc-row">
+      <div class="ms-progress-row">
         @if (progress() >= 0) {
           <p-progressBar class="ms-progress" [value]="progress() * 100" [showValue]="false"></p-progressBar>
         } @else {
           <p-progressBar class="ms-progress" mode="indeterminate"></p-progressBar>
         }
         <p-button
-          label="Cancel"
+          class="ms-cancel"
           icon="pi pi-times"
           size="small"
           severity="secondary"
-          [outlined]="true"
+          [text]="true"
+          [rounded]="true"
+          [ariaLabel]="cancelLabel()"
+          [pTooltip]="cancelLabel()"
+          tooltipPosition="top"
           (onClick)="cancel()"
         ></p-button>
       </div>

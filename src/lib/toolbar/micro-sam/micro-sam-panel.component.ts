@@ -102,6 +102,8 @@ export class MicroSamPanelComponent implements OnInit {
   readonly modelId = signal('');
   readonly busy = signal(false);
   readonly status = signal('');
+  /** What the run going on does (the Cancel button's tooltip). */
+  readonly running = signal('');
   /** Download progress when downloading, else the run's; -1 is indeterminate. */
   readonly progress = signal(-1);
   readonly message = signal<{ text: string; error: boolean }>({ text: '', error: false });
@@ -130,6 +132,7 @@ export class MicroSamPanelComponent implements OnInit {
     this.refreshClasses();
     s.status.busy$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((b) => this.busy.set(b));
     s.status.status$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((t) => this.status.set(t));
+    s.running$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((t) => this.running.set(t));
     merge(s.status.progress$, s.runProgress$)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
@@ -340,6 +343,12 @@ export class MicroSamPanelComponent implements OnInit {
   label(c: MicroSamClass): void {
     const n = this.service().labelSelected(this.viz, c.id);
     this.say(n ? `${n} labelled ${c.name}.` : 'Select one or more outlines first.', !n);
+  }
+
+  /** The Cancel button's label: what it stops. */
+  cancelLabel(): string {
+    const task = this.running();
+    return task ? `Cancel ${task}` : 'Cancel';
   }
 
   cancel(): void {

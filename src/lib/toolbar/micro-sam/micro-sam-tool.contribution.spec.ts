@@ -46,6 +46,7 @@ function fakeService() {
     clearClicks: jest.fn(() => clicked.splice(0)),
     status: new AsyncToolStatus(),
     runProgress$: new BehaviorSubject(-1),
+    running$: new BehaviorSubject(''),
     changed$: new Subject<void>(),
     models: () => [
       { id: 'microsam2-hvit-t-cells', label: 'T' },
@@ -289,16 +290,25 @@ describe('MicroSamToolContribution', () => {
     expect(message()).toBe('Cancelled.');
   });
 
-  it('disables the buttons while busy and offers Cancel', () => {
-    const { service, button, click } = mount();
-    expect(button('Cancel')).toBeUndefined();
+  it('disables the buttons while busy and offers a cross that names what it cancels', () => {
+    const { service, button, host, render } = mount();
+    const cross = () => {
+      render();
+      return host.querySelector('.ms-cancel button') as HTMLButtonElement | null;
+    };
+    expect(cross()).toBeNull();
+    service.running$.next('tracking through t');
     service.status.busy$.next(true);
     expect(button('Segment slice')!.disabled).toBe(true);
-    click('Cancel');
+    expect(cross()!.textContent?.trim()).toBe('');
+    expect(cross()!.getAttribute('aria-label')).toBe('Cancel tracking through t');
+    expect(TestBedPanel().cancelLabel()).toBe('Cancel tracking through t');
+    cross()!.click();
     expect(service.cancel).toHaveBeenCalled();
+    service.running$.next('');
     service.status.busy$.next(false);
     expect(button('Segment slice')!.disabled).toBe(false);
-    expect(button('Cancel')).toBeUndefined();
+    expect(cross()).toBeNull();
   });
 
   it('switches the model and reloads its defaults; the teardown empties the dialog', () => {

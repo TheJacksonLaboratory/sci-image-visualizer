@@ -612,6 +612,16 @@ describe('MicroSamService', () => {
     expect(viz.enterStackMode).not.toHaveBeenCalled();
   });
 
+  it('says what the run going on does, for its Cancel', async () => {
+    const { service } = setup();
+    frames = stack(3, 1);
+    const seen: string[] = [];
+    service.running$.subscribe((t) => seen.push(t));
+    await service.propagate(fakeViz([rect(4, 4, 8, 8)]).viz, 't');
+    await service.segmentAutomatically(fakeViz().viz, '3d', params);
+    expect(seen).toEqual(['', 'tracking through t', '', 'segmenting the stack in 3-D', '']);
+  });
+
   it('cancel rejects the run with an AbortError', async () => {
     const { service, session } = setup();
     frames = stack(3, 0);
