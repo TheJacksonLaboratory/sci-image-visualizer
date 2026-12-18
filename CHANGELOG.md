@@ -22,6 +22,11 @@ file was added.
     clicks, follow objects and feed the classifiers. Cellpose-SAM segments automatically and takes no
     prompts; its parameters are the cell diameter (image pixels; 0 = as it is) and the cell-probability
     threshold, and the classifiers then use the default micro-sam2 model's features;
+  - **a choice of channels** for a multichannel (non-RGB) image, such as fluorescence channels: up to
+    three, read on their own (the tile server's per-channel tiles, or a serverless image's channel files)
+    and laid in red, green and blue in the order chosen, as micro-sam maps an image's channels (one is
+    read as gray). Every run reads them, whatever the display shows: segmentation, tracking and the
+    classifiers. Hidden for an RGB image;
   - **automatic segmentation** of the view, or inside drawn rectangles as with Cellpose-SAM, on the slice
     on screen or through the whole stack in 3-D (micro-sam2's UniSAM2 head, with micro-sam's
     post-processing ported to JavaScript and each model's default parameters). With Cellpose-SAM a stack
@@ -37,10 +42,19 @@ file was added.
     0.5 in time);
   - **interactive tracking**: the clicked or boxed objects are followed forward through the frames, each
     object one track (`properties.trackId`);
-  - **pixel classification**: paint scribbles of your classes with the brush, train a random forest on
-    the model's features and get class regions;
-  - **object classification**: label outlines, train, predict the others (`properties.confidence`),
-    correct and retrain, then apply to every slice;
+  - **pixel classification**, as micro-sam's: paint a few strokes of each class with the brush, train a
+    random forest on the model's features and get class regions, shown filled in their class colours (a
+    class map; **Filled classes** switches back to outlines). **Apply to all slices** classifies every
+    slice of a stack (micro-sam's Apply to Volume), and **Clear annotations** removes the slice's
+    scribbles;
+  - **object classification**, as micro-sam's: press a class's **Label**, then click objects on the view:
+    each click labels the object under it, marked by a dot in the class colour (selected outlines are
+    labelled at once). Train, predict the others (`properties.confidence`), correct and retrain;
+    **Classify view** predicts without training again, **Apply to all slices** classifies every slice and
+    **Clear annotations** gives the slice's labelled objects back what they were;
+  - **batch classification** (micro-sam's batch annotators): with **Classify each new image or slice**,
+    each image or slice opened is classified with the classifier kept, once, its objects segmented first
+    when it has none; what is labelled on each image trains the classifier together;
   - **import and export of classifiers** as `*.forest.json`, the format the JIT micro-sam worker reads and
     writes, so a classifier trained in the browser runs on the server and the other way round.
     The pixels come from the library's crop engines: the browser slide-crop Cellpose-SAM uses, and the
@@ -67,6 +81,11 @@ file was added.
   - **Cancel stops the work, not just the wait**: the SAM worker stops a cancelled call at its next step
     (between graph runs, and between the post-processing phases) and keeps its model; the classifier
     worker is terminated. `ISamSession` calls take an optional `{ signal }` (`SamCallOptions`).
+- **`IVisualizer.getReadableChannels()` and `.readChannelRegion()`** (optional): the channels of a
+  multichannel image a tool can read on their own, and an area of chosen channels as gray planes, the
+  channel's own values without the display's tints and windows. The OpenSeadragon backend reads them
+  from the tile server's per-channel tiles (the coarsest real level that holds the detail) or a
+  serverless image's channel files; the routing visualizer forwards them to the region backend.
 - **`CellSegmentOptions.cellprobThreshold` and `.signal`**: the cell-probability threshold of a
   Cellpose-SAM run (its flow dynamics' `cellprobThreshold`), and an `AbortSignal` that stops it.
 - **µSAM2 vision encoders load in onnxruntime-web**: the SAM2 engine creates the encoder session with

@@ -3,8 +3,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
+import { CheckboxModule } from 'primeng/checkbox';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
+import { MultiSelectModule } from 'primeng/multiselect';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
@@ -13,11 +15,15 @@ import { merge } from 'rxjs';
 
 import type { SamAutoSegmentParams } from '../../contracts/sam.contract';
 import type { ToolDialogContext } from '../../contracts/toolbar-tool.contract';
+import type { ReadableChannel } from '../../contracts/visualizer.contract';
+import type { IRegionEditorApi } from '../../contracts/region-editor-api.contract';
+import type { RegionStyle } from '../../region-overlay/region-style';
 import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker.component';
 import { MODEL_INFO } from '../model-info';
 import { ClickPrompts } from './click-prompts';
 import {
   CELLPOSE_DEFAULTS,
+  MAX_CHANNELS,
   type CellposeParams,
   type ClassifierTask,
   type DialogModelKind,
@@ -25,6 +31,9 @@ import {
   type MicroSamService,
   type MicroSamTarget,
 } from './micro-sam.service';
+
+/** The classes' fill when shown filled (the region editor's filled look). */
+export const CLASS_FILL_OPACITY = 0.6;
 
 /** The automatic-segmentation parameters the dialog shows, with their help. */
 export const AUTO_FIELDS: {
@@ -119,6 +128,8 @@ type Section = 'auto' | 'propagate' | 'pixel' | 'object';
     ProgressBarModule,
     SelectModule,
     SelectButtonModule,
+    MultiSelectModule,
+    CheckboxModule,
     TooltipModule,
     HexColorPickerComponent,
   ],
@@ -155,6 +166,17 @@ export class MicroSamPanelComponent implements OnInit {
   readonly clicking = signal(false);
   /** The objects clicked on the slice on screen. */
   readonly clickCount = signal(0);
+  /** The image's channels the runs can read on their own (none for an RGB image). */
+  readonly readableChannels = signal<ReadableChannel[]>([]);
+  /** The channels chosen, in the order they go to R, G and B. */
+  readonly channels = signal<readonly number[]>([]);
+  readonly maxChannels = MAX_CHANNELS;
+  /** The object class a click on the view labels with, or null (see {@link label}). */
+  readonly labelling = signal<number | null>(null);
+  /** Classify each image or slice as it opens, per task (micro-sam's batch annotators). */
+  readonly autoClassify = signal<Record<ClassifierTask, boolean>>({ pixel: false, object: false });
+  /** Whether the classes are shown filled. */
+  readonly filled = signal(false);
 
   /** The parameters on screen, per dimensionality; the inputs edit them in place. */
   params!: Record<Dims, SamAutoSegmentParams>;
@@ -164,6 +186,8 @@ export class MicroSamPanelComponent implements OnInit {
 
   private readonly destroyRef = inject(DestroyRef);
   private clicks?: ClickPrompts;
+  /** The object labels' clicks on the view (see {@link label}). */
+  private labels?: ClickPrompts;
   /** Click previews not yet settled: a click while only they run is still taken. */
   private previewing = 0;
 
@@ -185,8 +209,24 @@ export class MicroSamPanelComponent implements OnInit {
     s.changed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.refreshClasses());
     this.ctx()
       .imageInfo$.pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((info) => s.setImage(info));
+      .subscribe((info) => {
+        s.setImage(info);
+        this.refreshChannels();
+      });
+    // A multichannel image's channels are known once its descriptor has landed; a new
+    // image or slice on screen is classified when asked (see classifyNewView).
+    this.ctx()
+      .viewport.settled$.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.refreshChannels();
+        void this.classifyNewView();
+      });
+    this.autoClassify.set({ ...s.autoClassify });
+    this.filled.set((this.looks.getRegionStyle?.()?.fillOpacity ?? 0) > 0);
     this.setUpClicks();
+    this.setUpLabels();
+    // The dialog is mounted again on each slice: classify the new one.
+    void this.classifyNewView();
   }
 
   // ── view helpers ──────────────────────────────────────────────────────────
@@ -218,6 +258,13 @@ export class MicroSamPanelComponent implements OnInit {
     return this.ctx().visualizer;
   }
 
+  /** The regions' look (outlines, or filled), when the visualizer offers it. */
+  private get looks(): Partial<Pick<IRegionEditorApi, 'getRegionStyle$' | 'setRegionStyle'>> & {
+    getRegionStyle?(): RegionStyle;
+  } {
+    return this.ctx().visualizer as never;
+  }
+
   toggle(section: Section): void {
     this.open.update((o) => ({ ...o, [section]: !o[section] }));
   }
@@ -242,6 +289,31 @@ export class MicroSamPanelComponent implements OnInit {
     // Cellpose-SAM takes no prompts.
     if (this.kind() === 'cellpose' && this.clicks?.armed) this.toggleClicks();
     this.params = { '2d': s.autoDefaults('2d'), '3d': s.autoDefaults('3d') };
+  }
+
+  /** Choose the channels the runs read (see `MicroSamService.setChannels`). */
+  setChannels(channels: readonly number[] | null): void {
+    this.service().setChannels(channels ?? []);
+    this.channels.set([...this.service().getChannels()]);
+  }
+
+  /** The channel names for the hint: `DAPI → R, GFP → G`, or `DAPI alone (as gray)`. */
+  channelMapping(): string {
+    const names = new Map(this.readableChannels().map((c) => [c.index, c.name]));
+    const name = (c: number) => names.get(c) ?? `Channel ${c + 1}`;
+    const chosen = this.channels();
+    if (chosen.length === 1) return `${name(chosen[0])} alone (as gray)`;
+    return chosen.map((c, i) => `${name(c)} → ${'RGB'[i]}`).join(', ');
+  }
+
+  private refreshChannels(): void {
+    const s = this.service();
+    const next = s.readableChannels(this.viz);
+    const prev = this.readableChannels();
+    if (next.length !== prev.length || next.some((c, i) => c.name !== prev[i].name || c.index !== prev[i].index)) {
+      this.readableChannels.set(next);
+    }
+    this.channels.set([...s.getChannels()]);
   }
 
   setParam(key: keyof SamAutoSegmentParams, value: number | null): void {
@@ -306,6 +378,7 @@ export class MicroSamPanelComponent implements OnInit {
       s.clickArmed = false;
     } else {
       this.ctx().tools.disarm();
+      this.stopLabelling();
       if (!clicks.arm()) {
         this.say('The view is not ready yet.', true);
         return;
@@ -319,6 +392,45 @@ export class MicroSamPanelComponent implements OnInit {
   clearClicks(): void {
     this.service().clearClicks(this.viz);
     this.redrawClicks();
+  }
+
+  /** Object labelling by clicks: a click on an object labels it with the armed class. */
+  private setUpLabels(): void {
+    const s = this.service();
+    const ctx = this.ctx();
+    const labels = (this.labels = new ClickPrompts(ctx.viewport, {
+      objects: () => [],
+      dots: () => s.labelDots(this.viz),
+      click: (x, y) => this.onLabelClick(x, y),
+      clear: () => this.stopLabelling(),
+    }));
+    this.destroyRef.onDestroy(() => labels.disarm());
+    if (s.labelArmed !== null && s.getClasses('object').some((c) => c.id === s.labelArmed) && labels.arm()) {
+      this.labelling.set(s.labelArmed);
+    } else {
+      s.labelArmed = null;
+    }
+    ctx.tools.activeTool$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((tool) => {
+      if (tool && labels.armed) this.stopLabelling();
+    });
+  }
+
+  private onLabelClick(x: number, y: number): void {
+    const id = this.labelling();
+    if (id === null || this.busy()) return;
+    const c = this.service()
+      .getClasses('object')
+      .find((k) => k.id === id);
+    const r = this.service().labelObjectAt(this.viz, x, y, id);
+    this.say(r ? `${r.label} labelled.` : 'No object there: segment the objects first, or click inside one.', !r);
+    if (r && c) this.labels?.draw();
+  }
+
+  /** Stop labelling objects by clicks. */
+  stopLabelling(): void {
+    this.labels?.disarm();
+    this.service().labelArmed = null;
+    this.labelling.set(null);
   }
 
   private setUpClicks(): void {
@@ -373,23 +485,40 @@ export class MicroSamPanelComponent implements OnInit {
     this.clickCount.set(this.service().clickObjects(this.viz).length);
   }
 
-  trainPixels(): Promise<void> {
-    return this.act(
+  async trainPixels(): Promise<void> {
+    await this.act(
       () => this.service().trainPixels(this.viz),
       (n) => `${n} class regions.`,
     );
+    this.fillAfterClassifying();
   }
 
-  predictPixels(): Promise<void> {
-    return this.act(
+  async predictPixels(): Promise<void> {
+    await this.act(
       () => this.service().predictPixels(this.viz),
       (n) => `${n} class regions.`,
     );
+    this.fillAfterClassifying();
+  }
+
+  async predictPixelsEverySlice(): Promise<void> {
+    await this.act(
+      () => this.service().predictPixelsEverySlice(this.viz),
+      (n) => `${n} class regions on every slice.`,
+    );
+    this.fillAfterClassifying();
   }
 
   trainObjects(): Promise<void> {
     return this.act(
       () => this.service().trainObjects(this.viz),
+      (n) => `${n} objects classified.`,
+    );
+  }
+
+  classifyObjects(): Promise<void> {
+    return this.act(
+      () => this.service().classifyObjects(this.viz),
       (n) => `${n} objects classified.`,
     );
   }
@@ -421,9 +550,83 @@ export class MicroSamPanelComponent implements OnInit {
     this.ctx().tools.armBrush({ label: c.name, color: c.color });
   }
 
+  /**
+   * Label objects with class `c`, as micro-sam's object classifier: the selected outlines
+   * at once, then each object clicked on the view (a dot in the class colour marks it)
+   * until the button is pressed again, another class is chosen or Esc.
+   */
   label(c: MicroSamClass): void {
-    const n = this.service().labelSelected(this.viz, c.id);
-    this.say(n ? `${n} labelled ${c.name}.` : 'Select one or more outlines first.', !n);
+    const s = this.service();
+    const n = s.labelSelected(this.viz, c.id);
+    if (this.labelling() === c.id) {
+      this.stopLabelling();
+      if (n) this.say(`${n} labelled ${c.name}.`);
+      return;
+    }
+    if (this.clicks?.armed) this.toggleClicks();
+    this.ctx().tools.disarm();
+    if (!this.labels?.armed && !this.labels?.arm()) {
+      this.say('The view is not ready yet.', true);
+      return;
+    }
+    s.labelArmed = c.id;
+    this.labelling.set(c.id);
+    this.labels?.draw();
+    this.say(
+      n
+        ? `${n} labelled ${c.name}. Click more objects to label them ${c.name}.`
+        : `Click objects to label them ${c.name}.`,
+    );
+  }
+
+  /** Clear the annotations of the slice on screen (scribbles, or object labels). */
+  clearAnnotations(task: ClassifierTask): void {
+    const n = this.service().clearAnnotations(this.viz, task);
+    this.labels?.draw();
+    this.say(n ? `${n} annotations cleared.` : 'No annotations on this slice.');
+  }
+
+  /** Whether each new image or slice is classified for `task`. */
+  autoOn(task: ClassifierTask): boolean {
+    return this.autoClassify()[task];
+  }
+
+  setAutoClassify(task: ClassifierTask, on: boolean): void {
+    this.service().autoClassify[task] = on;
+    this.autoClassify.update((a) => ({ ...a, [task]: on }));
+    if (on) void this.classifyNewView();
+  }
+
+  /** Show the classes filled (micro-sam's class map) or as outlines: the regions' look. */
+  setFilled(on: boolean): void {
+    this.service().fillClasses = on;
+    this.filled.set(on);
+    this.looks.setRegionStyle?.({ fillOpacity: on ? CLASS_FILL_OPACITY : 0 });
+  }
+
+  /** After a classification, the classes filled unless the user chose outlines. */
+  private fillAfterClassifying(): void {
+    if (this.service().fillClasses && !this.filled()) this.setFilled(true);
+  }
+
+  /** Classify the image or slice on screen if it is new to a classifier kept for it. */
+  private async classifyNewView(): Promise<void> {
+    const s = this.service();
+    for (const task of ['pixel', 'object'] as const) {
+      if (!s.autoClassify[task] || !s.hasClassifier(task)) continue;
+      const segment =
+        this.kind() === 'cellpose'
+          ? () => s.segmentCellpose(this.viz, '2d', this.cellposeParams)
+          : this.kind() === 'sam2'
+            ? () => s.segmentAutomatically(this.viz, '2d', this.params['2d'])
+            : undefined;
+      await this.act(
+        () => s.classifyNewView(this.viz, task, segment),
+        (n) =>
+          task === 'pixel' ? `${n} class regions on the new view.` : `${n} objects classified on the new view.`,
+      );
+      if (task === 'pixel') this.fillAfterClassifying();
+    }
   }
 
   /** The Cancel button's label: what it stops. */

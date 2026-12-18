@@ -32,7 +32,9 @@ import {
   IIntensitySampling,
   IOsdViewOptions,
   IVolumeResolution,
+  ChannelRect,
   CropBox,
+  ReadableChannel,
   ImageCrop,
   RegionPolygons,
   RegionPolygonsOptions,
@@ -1656,6 +1658,19 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
    *  regions are edited on (the slice pane while the volume view is split). */
   cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     return this.regionBackend().cropImageRegion?.(box, z) ?? Promise.resolve(null);
+  }
+  /** The region backend's channels, like its crop: the image the regions are edited on. */
+  getReadableChannels(): ReadableChannel[] | null {
+    return this.regionBackend().getReadableChannels?.() ?? null;
+  }
+  readChannelRegion(
+    rect: ChannelRect,
+    width: number,
+    height: number,
+    z: number,
+    channels: readonly number[],
+  ): Promise<Uint8ClampedArray[] | null> {
+    return this.regionBackend().readChannelRegion?.(rect, width, height, z, channels) ?? Promise.resolve(null);
   }
   /** The region backend's, like the Cellpose runs: the pixel size of the image they segment. */
   getMicronsPerPixel(): number | null {

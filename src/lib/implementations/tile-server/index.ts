@@ -3,3 +3,4 @@ export * from './tile-protocol';
 export * from './transport';
 export * from './poll-descriptor';
 export * from './native-histogram';
+export * from './channel-region';

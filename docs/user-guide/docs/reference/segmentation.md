@@ -107,19 +107,21 @@ field, in the unit the image supports:
 A diameter of 0 segments the pixels as displayed. The Cellpose-SAM model is large (about 588 MB) and
 downloads on first use.
 
-## micro-sam
+## SAM segmentation
 
-<i class="pi pi-sparkles"></i> **micro-sam** opens a dialog over the Image view with micro-sam2 (SAM 2.1
-Hiera models fine-tuned by [micro-sam](https://github.com/computational-cell-analytics/micro-sam)). It
-works on the **view on screen**: the area you see, as displayed (or the drawn rectangles in it, for automatic
-segmentation), cut out the same way as Cellpose-SAM's rectangles. For a stack, the same area of every
+<i class="pi pi-sparkles"></i> **SAM segmentation** opens a dialog over the Image view with micro-sam2 (SAM
+2.1 Hiera models fine-tuned by [micro-sam](https://github.com/computational-cell-analytics/micro-sam)),
+micro-sam and patho-sam (SAM 1), and Cellpose-SAM. It works on the **view on screen**: the area you see, as
+displayed or in the channels chosen (or the drawn rectangles in it, for automatic segmentation), cut out the
+same way as Cellpose-SAM's rectangles. For a stack, the same area of every
 slice is read from the viewer when it holds every slice, else from the tile server; without either, only the
 slice on screen can be used.
 One run at a time; **Cancel** stops a long one.
 
 | Section | Control | What it does |
 | --- | --- | --- |
-| Model | model list | The micro-sam2 model for every section. Changing it drops the trained classifiers. |
+| Model | model list | The model for every section: micro-sam2 (automatic, clicks, memory propagation), micro-sam / patho-sam (clicks and classifiers; propagation carries each outline on, stopping when the object is gone or changes too much), or Cellpose-SAM (automatic only: **Cell diameter**, image pixels, 0 = as it is; **Cell threshold**, −6 to 6, lower finds more cells). A change of features drops the trained classifiers. |
+| Channels | channel list | For a multichannel (non-RGB) image: up to three channels the models read, in red, green and blue in the order chosen (one: gray). None: the image as displayed. Changing them drops the trained classifiers. |
 | Automatic segmentation | **Segment slice** | Every object in the view, on this slice; with rectangles drawn, inside each rectangle, which its objects replace (as Cellpose-SAM does). Replaces earlier automatic outlines in the same area. |
 | | **Segment stack (3-D)** | Every object through the stack, in 3-D: an object keeps its `objectId` on every slice. |
 | | **Parameters** | Foreground threshold, seed density, minimum size (pixels of the view), smoothing, foreground weight, separately for 2-D and 3-D. **Model defaults** resets them. |
@@ -129,9 +131,15 @@ One run at a time; **Cancel** stops a long one.
 | Pixel classification | **Paint** | Arms the brush with that class: scribbles are regions with the class's name. |
 | | **Train & classify** | Trains a random forest (200 trees, depth 10) on the scribbles, then splits the view into class regions. |
 | | **Classify view** | Classifies the view with the current classifier. |
-| Object classification | **Label** | Gives the selected outlines that class, as training labels (`properties.microSam = "labelled"`). |
+| | **Apply to all slices** | Classifies every slice of the stack (micro-sam's Apply to Volume). |
+| | **Clear annotations** | Removes this slice's scribbles; the classifier stays. |
+| | **Filled classes** | Shows the regions filled in their class colours (the default after classifying), or as outlines. |
+| Object classification | **Label** | While pressed, a click on an object gives it that class, as a training label (`properties.microSam = "labelled"`), marked by a dot in the class colour; selected outlines are labelled at once. Esc or **Label** again stops. |
 | | **Train & predict** | Trains on the labelled outlines, then classifies the others in the view (`"predicted"`, with `confidence`). |
+| | **Classify view** | Classifies the unlabelled outlines of the view without training. |
 | | **Apply to all slices** | Classifies the unlabelled outlines of every slice. |
+| | **Clear annotations** | Gives this slice's labelled outlines back what they were, and removes their dots; the classifier stays. |
+| Both classifiers | **Classify each new image or slice** | With a classifier kept, classifies each image or slice as it opens, once (objects: segmented first when there are none). |
 | Both classifiers | **Export** / **Import** | Saves or loads a `.forest.json` classifier (shared with the JIT micro-sam worker). |
 
 Regions it adds are in source `micro-sam` (class regions: `micro-sam-pixel`). The micro-sam2 models are

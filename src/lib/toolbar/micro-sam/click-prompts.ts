@@ -45,9 +45,11 @@ export class ClickPrompts {
     private readonly handlers: {
       /** The objects clicked so far, to draw. */
       objects(): readonly ClickObject[];
+      /** Dots of their own colour to draw as well (the objects labelled for a classifier). */
+      dots?(): readonly { x: number; y: number; color: string }[];
       /** A click at image pixel (`x`, `y`); `exclude` for Shift- or Alt-click. */
       click(x: number, y: number, exclude: boolean): void;
-      /** Esc: forget the clicks. */
+      /** Esc: forget the clicks (or stop, for a caller whose clicks are kept). */
       clear(): void;
     },
   ) {}
@@ -88,19 +90,20 @@ export class ClickPrompts {
     if (!g) return;
     g.clearRect(0, 0, this.overlay.cssWidth, this.overlay.cssHeight);
     if (!this.viewport.isReady()) return;
-    for (const o of this.handlers.objects()) {
-      for (const p of o.points) {
-        const c = this.viewport.dataToClient(p.x, p.y);
-        const { x, y } = this.overlay.toLocal({ clientX: c.x, clientY: c.y });
-        g.beginPath();
-        g.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
-        g.fillStyle = p.label ? POSITIVE : NEGATIVE;
-        g.fill();
-        g.lineWidth = 1;
-        g.strokeStyle = 'rgba(0, 0, 0, 0.6)';
-        g.stroke();
-      }
-    }
+    const dot = (px: number, py: number, color: string) => {
+      const c = this.viewport.dataToClient(px, py);
+      const { x, y } = this.overlay.toLocal({ clientX: c.x, clientY: c.y });
+      g.beginPath();
+      g.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
+      g.fillStyle = color;
+      g.fill();
+      g.lineWidth = 1;
+      g.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+      g.stroke();
+    };
+    for (const o of this.handlers.objects())
+      for (const p of o.points) dot(p.x, p.y, p.label ? POSITIVE : NEGATIVE);
+    for (const d of this.handlers.dots?.() ?? []) dot(d.x, d.y, d.color);
   }
 
   private onDown(e: PointerEvent): void {

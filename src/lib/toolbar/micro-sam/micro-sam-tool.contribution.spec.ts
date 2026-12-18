@@ -65,6 +65,17 @@ function fakeService() {
       this.kind = id === 'cellpose-sam' ? 'cellpose' : id.startsWith('microsam2') ? 'sam2' : 'sam1';
     }),
     setImage: jest.fn(),
+    readable: [] as { index: number; name: string; color?: string }[],
+    chosen: [] as number[],
+    readableChannels() {
+      return this.readable;
+    },
+    getChannels() {
+      return this.chosen;
+    },
+    setChannels: jest.fn(function (this: { chosen: number[] }, c: number[]) {
+      this.chosen = c.slice(0, 3);
+    }),
     autoDefaults: jest.fn(() => ({ ...DEFAULTS })),
     cancel: jest.fn(),
     segmentAutomatically: jest.fn(async () => 4),
@@ -79,6 +90,31 @@ function fakeService() {
     trainObjects: jest.fn(async () => 5),
     applyObjectsToAll: jest.fn(async () => 7),
     exportForest: jest.fn(() => '{}'),
+    labelArmed: null as number | null,
+    fillClasses: true,
+    autoClassify: { pixel: false, object: false },
+    trained: { pixel: false, object: false },
+    hasClassifier(t: 'pixel' | 'object') {
+      return this.trained[t];
+    },
+    dots: [] as { x: number; y: number; color: string }[],
+    labelDots() {
+      return this.dots;
+    },
+    labelObjectAt: jest.fn(function (
+      this: { dots: { x: number; y: number; color: string }[] },
+      _v: unknown,
+      x: number,
+      y: number,
+    ) {
+      if (x > 100) return null;
+      this.dots.push({ x, y, color: '#ff0000' });
+      return { label: 'A' };
+    }),
+    clearAnnotations: jest.fn(() => 2),
+    classifyObjects: jest.fn(async () => 4),
+    classifyNewView: jest.fn(async () => 5),
+    predictPixelsEverySlice: jest.fn(async () => 8),
     importForest: jest.fn(),
   };
 }
@@ -89,19 +125,22 @@ function mount(armed = false) {
   const view = document.createElement('div');
   document.body.append(view);
   const activeTool$ = new BehaviorSubject<string | null>(null);
+  const settled$ = new Subject<void>();
   const disarm = jest.fn();
   TestBed.configureTestingModule({ imports: [NoopAnimationsModule] });
   const injector = TestBed.inject(Injector);
   const tool = new MicroSamToolContribution(service as unknown as MicroSamService, injector);
   const armBrush = jest.fn();
+  const setRegionStyle = jest.fn();
   const ctx = {
-    visualizer: {},
+    visualizer: { getRegionStyle: () => ({ fillOpacity: 0 }), setRegionStyle },
     viewport: {
       getOverlayContainer: () => view,
       dataToClient: (x: number, y: number) => ({ x, y }),
       clientToData: (x: number, y: number) => ({ x: x * 2, y: y * 2 }),
       isReady: () => true,
       frame$: new Subject(),
+      settled$,
     },
     imageInfo$: of({ urls: ['a.png'] }),
     tools: { armBrush, disarm, activeTool$ },
@@ -137,6 +176,8 @@ function mount(armed = false) {
   };
   return {
     service,
+    settled$,
+    setRegionStyle,
     host,
     view,
     button,
@@ -161,6 +202,71 @@ describe('MicroSamToolContribution', () => {
     const { service, render, teardown } = mount();
     render();
     expect(service.setImage).toHaveBeenCalledWith({ urls: ['a.png'] });
+    teardown();
+  });
+
+  it('offers the channels of a multichannel image once they are known, and maps the chosen ones to R, G, B', () => {
+    const { service, settled$, host, render, teardown } = mount();
+    render();
+    expect(host.querySelector('p-multiselect')).toBeNull(); // RGB / single channel: nothing to choose
+    service.readable = [
+      { index: 0, name: 'DAPI', color: '#0000ff' },
+      { index: 1, name: 'GFP', color: '#00ff00' },
+    ];
+    settled$.next(); // the descriptor has landed
+    render();
+    expect(host.querySelector('p-multiselect')).not.toBeNull();
+    expect(host.textContent).toContain('as it is displayed');
+    TestBedPanel().setChannels([1, 0]);
+    render();
+    expect(service.setChannels).toHaveBeenCalledWith([1, 0]);
+    expect(host.textContent).toContain('GFP → R, DAPI → G');
+    TestBedPanel().setChannels([0]);
+    render();
+    expect(host.textContent).toContain('DAPI alone (as gray)');
+    teardown();
+  });
+
+  it("labels objects by clicks with a class's Label until pressed again, and clears them", async () => {
+    const { service, view, render, openSection, message, teardown } = mount();
+    openSection('Object classification');
+    const panel = TestBedPanel();
+    panel.label(service.getClasses('object')[0]);
+    render();
+    expect(panel.labelling()).toBe(1);
+    const canvas = view.querySelector('canvas')!;
+    canvas.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 10, clientY: 20 }));
+    expect(service.labelObjectAt).toHaveBeenCalledWith(expect.anything(), 20, 40, 1);
+    expect(message()).toBe('A labelled.');
+    canvas.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 20 }));
+    expect(message()).toContain('No object there');
+    panel.clearAnnotations('object');
+    expect(service.clearAnnotations).toHaveBeenCalledWith(expect.anything(), 'object');
+    expect(message()).toBe('2 annotations cleared.');
+    // Click prompts and labelling take turns on the view.
+    panel.toggleClicks();
+    expect(panel.labelling()).toBeNull();
+    expect(service.labelArmed).toBeNull();
+    teardown();
+  });
+
+  it('classifies each new view when asked, and shows the classes filled after classifying', async () => {
+    const { service, settled$, setRegionStyle, openSection, teardown } = mount();
+    openSection('Pixel classification');
+    const panel = TestBedPanel();
+    panel.setAutoClassify('pixel', true);
+    await flush();
+    expect(service.classifyNewView).not.toHaveBeenCalled(); // no classifier yet
+    service.trained.pixel = true;
+    settled$.next();
+    await flush();
+    expect(service.classifyNewView).toHaveBeenCalledWith(expect.anything(), 'pixel', expect.any(Function));
+    expect(setRegionStyle).toHaveBeenCalledWith({ fillOpacity: 0.6 });
+    panel.setFilled(false);
+    expect(setRegionStyle).toHaveBeenLastCalledWith({ fillOpacity: 0 });
+    await panel.predictPixelsEverySlice();
+    expect(service.predictPixelsEverySlice).toHaveBeenCalled();
+    expect(setRegionStyle).toHaveBeenCalledTimes(2); // outlines chosen: kept
     teardown();
   });
 
@@ -308,11 +414,11 @@ describe('MicroSamToolContribution', () => {
     openSection('Object classification');
     click('Label', 1);
     expect(service.labelSelected).toHaveBeenCalledWith(expect.anything(), 2);
-    expect(message()).toBe('2 labelled B.');
+    expect(message()).toBe('2 labelled B. Click more objects to label them B.');
     click('Train & predict');
     await flush();
     expect(service.trainObjects).toHaveBeenCalled();
-    click('Apply to all slices');
+    click('Apply to all slices', 1);
     await flush();
     expect(message()).toBe('7 objects classified.');
   });

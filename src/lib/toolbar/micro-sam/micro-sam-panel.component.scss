@@ -155,3 +155,32 @@
     color: var(--p-primary-color, #3b82f6);
   }
 }
+
+.ms-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ms-swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+  flex: none;
+  border: 1px solid rgba(0, 0, 0, 0.3);
+}
+
+.ms-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin-top: 0.4rem;
+}
+
+.ms-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}

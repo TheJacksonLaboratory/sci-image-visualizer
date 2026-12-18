@@ -13,7 +13,7 @@ import {
   type SamPrompt,
   type SamTrackMask,
 } from '../../contracts/sam.contract';
-import type { IVisualizer } from '../../contracts/visualizer.contract';
+import type { IVisualizer, ReadableChannel } from '../../contracts/visualizer.contract';
 import { Rectangle, Region } from '../../models/region';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
 import type { ImageRect } from '../segmentation/view-at-scale';
@@ -44,10 +44,11 @@ import {
 import { PropagationOptions, projectPrompts, propagatePrompts } from './propagation';
 import type { ClickObject, ClickPoint } from './click-prompts';
 import { RegionScopeCache } from '../../store/region-scope-cache';
+import { topmostRegionAt } from '../../region-overlay/region-geometry';
 import type { IImageInfo } from '../../contracts/image.contract';
 import { SimpleSliceAccessService } from '../../implementations/simple-slice-access.service';
 import { sliceFileReader } from './slice-files';
-import { FramePixels, StackFrames, openStackFrames, stackBounds } from './stack-frames';
+import { ChannelReader, FramePixels, StackFrames, openStackFrames, stackBounds } from './stack-frames';
 import { autoSegmentDefaults } from './unisam2-postprocess';
 
 /** A class of the pixel or object classifier. `id` is 1-based and stable. */
@@ -70,7 +71,19 @@ export type MicroSamTarget = SliceTarget &
     | 'getSelectedShapeIndices$'
     | 'setClassificationColor'
     | 'cropImageRegion'
+    | 'getReadableChannels'
+    | 'readChannelRegion'
   >;
+
+/** An object labelled by a click (micro-sam's one dot per object), drawn where it was clicked. */
+export interface LabelDot {
+  x: number;
+  y: number;
+  color: string;
+}
+
+/** Most channels the dialog reads: the three a SAM model's image has (R, G, B). */
+export const MAX_CHANNELS = 3;
 
 /** Cellpose-SAM's id among the dialog's models. */
 export const CELLPOSE_SAM_ID = 'cellpose-sam';
@@ -195,10 +208,26 @@ export class MicroSamService {
   private previews: Promise<unknown> = Promise.resolve();
   /** Whether the dialog's click prompts are armed; kept when the dialog is mounted again. */
   clickArmed = false;
+  /** The object class a click on the view labels with (see {@link labelObjectAt}), or null;
+   *  kept when the dialog is mounted again. */
+  labelArmed: number | null = null;
+  /** Whether the classes are shown filled once classified (micro-sam's class map look). */
+  fillClasses = true;
   /** The outlines and the classifiers, off the main thread. */
   private readonly compute = new MicroSamComputeClient();
   /** The image the dialog works on (see {@link setImage}). */
   private image: IImageInfo | null = null;
+  /** The channels chosen for the runs, per image (see {@link setChannels}). */
+  private readonly channelChoice = new Map<string, number[]>();
+  /** The objects labelled by a click, per image and slice (`image|slice`). */
+  private readonly dots = new Map<string, LabelDot[]>();
+  /**
+   * Classify each image or slice newly opened with the classifier kept (micro-sam's batch
+   * annotators, which predict on the next image as it opens), per task.
+   */
+  readonly autoClassify: Record<ClassifierTask, boolean> = { pixel: false, object: false };
+  /** The image and slice each task last classified (see {@link classifyNewView}). */
+  private readonly classified: Record<ClassifierTask, string> = { pixel: '', object: '' };
 
   constructor(
     private readonly sam: SamSessionService,
@@ -636,6 +665,40 @@ export class MicroSamService {
     return RegionScopeCache.imageKey(this.image ?? undefined) ?? '';
   }
 
+  // ── channels ──────────────────────────────────────────────────────────────
+
+  /** The channels of the image on screen the runs can read on their own: a multichannel,
+   *  non-RGB image's (none for an RGB or single-channel one). */
+  readableChannels(viz: MicroSamTarget | null | undefined): ReadableChannel[] {
+    const all = viz?.getReadableChannels?.() ?? null;
+    return all && all.length > 1 && viz?.readChannelRegion ? all : [];
+  }
+
+  /** The channels the runs read on this image, in the order they go to R, G and B; empty
+   *  for the image as it is displayed. */
+  getChannels(): readonly number[] {
+    return this.channelChoice.get(this.imageId()) ?? [];
+  }
+
+  /**
+   * Choose the channels the runs read (at most {@link MAX_CHANNELS}, laid in R, G and B as
+   * micro-sam lays an image's channels); empty reads the image as it is displayed. The
+   * classifiers were trained on the other channels' features, so they go.
+   */
+  setChannels(channels: readonly number[]): void {
+    const next = [...new Set(channels)].slice(0, MAX_CHANNELS);
+    const prev = this.getChannels();
+    if (next.length === prev.length && next.every((c, i) => c === prev[i])) return;
+    if (next.length) this.channelChoice.set(this.imageId(), next);
+    else this.channelChoice.delete(this.imageId());
+    this.view = null;
+    for (const task of ['pixel', 'object'] as const) {
+      this.forests[task] = null;
+      this.samples[task].clear();
+    }
+    this.changed$.next();
+  }
+
   // ── classes ───────────────────────────────────────────────────────────────
 
   getClasses(task: ClassifierTask): readonly MicroSamClass[] {
@@ -733,6 +796,7 @@ export class MicroSamService {
     signal.throwIfAborted(); // a cancelled run writes nothing
     const z = view.current;
     const frame = view.frame;
+    this.markClassified(viz, 'pixel');
     for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
     commitSlices(
       viz,
@@ -741,6 +805,52 @@ export class MicroSamService {
       (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, frame),
     );
     return regions.length;
+  }
+
+  /**
+   * Classify the pixels of every slice (the view's area) with the current pixel
+   * classifier, as micro-sam's Apply to Volume. Without a stack source only the slice on
+   * screen. Resolves with the class regions added.
+   */
+  predictPixelsEverySlice(viz: MicroSamTarget): Promise<number | undefined> {
+    return this.run(
+      'Classifying pixels on every slice…',
+      'classifying the pixels of every slice',
+      async (session, signal) => {
+        const forest = this.requireForest('pixel');
+        const featureMap = requireFeatureMap(session);
+        const frames = await this.frames(viz);
+        const zs = Array.from({ length: frames.depth }, (_, z) => (frames.depth > 1 ? z : frames.current));
+        const added = new Map<number, Region[]>();
+        for (const [i, z] of zs.entries()) {
+          signal.throwIfAborted();
+          this.runProgress$.next(i / zs.length);
+          this.status.status$.next(`Classifying pixels… slice ${z + 1} (${i + 1} of ${zs.length})`);
+          const pixels = await frames.read(z);
+          const frame = { rect: frames.rect, width: pixels.width, height: pixels.height };
+          const embedding = await session.embed(pixels, { signal });
+          const image = toEmbeddingImage(await featureMap(embedding, { signal }), frame);
+          const outlines = await this.compute.run({ op: 'pixelClassify', image, forest, frame }, { signal });
+          const regions: Region[] = [];
+          await buildInSlices(
+            outlines,
+            (o) => regions.push(outlineRegion(o, classStyle(forest.classes[o.classIndex]))),
+            signal,
+          );
+          added.set(z, regions);
+        }
+        signal.throwIfAborted(); // a cancelled run writes nothing
+        for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
+        const area = { rect: frames.rect, width: frames.width, height: frames.height };
+        commitSlices(
+          viz,
+          frames.current,
+          added,
+          (r, rz) => added.has(rz) && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, area),
+        );
+        return countRegions(added);
+      },
+    );
   }
 
   // ── object classification ─────────────────────────────────────────────────
@@ -757,17 +867,78 @@ export class MicroSamService {
     const picked = selectedIndices(viz)
       .map((i) => regions[i])
       .filter((r): r is Region => !!r && isObject(r, this.classes.pixel));
-    for (const r of picked) {
-      r.label = c.name;
-      r.color = c.color;
-      const { confidence: _dropped, ...rest } = r.properties ?? {};
-      r.properties = { ...rest, microSam: LABELLED };
-    }
+    for (const r of picked) labelRegion(r, c);
     if (picked.length) {
       viz.setClassificationColor(c.name, c.color);
       viz.setRegions(regions);
     }
     return picked.length;
+  }
+
+  /**
+   * Label the object under image point (`x`, `y`) of the slice on screen with class
+   * `classId`, as micro-sam's object classifier takes one dot per object: the dot is kept
+   * (see {@link labelDots}) and drawn where it was clicked. A click on an object labelled
+   * before gives it the new class. Null when no object is there.
+   */
+  labelObjectAt(viz: MicroSamTarget, x: number, y: number, classId: number): Region | null {
+    const c = this.classes.object.find((k) => k.id === classId);
+    if (!c) return null;
+    const regions = viz.getRegions();
+    const i = topmostRegionAt(regions, x, y, { skip: (r) => !isObject(r, this.classes.pixel) });
+    if (i < 0) return null;
+    const r = regions[i];
+    labelRegion(r, c);
+    const key = this.viewKey(displaySlice(viz));
+    const dots = (this.dots.get(key) ?? []).filter((d) => !regionContainsDot(r, d));
+    this.dots.set(key, [...dots, { x, y, color: c.color }]);
+    viz.setClassificationColor(c.name, c.color);
+    viz.setRegions(regions);
+    return r;
+  }
+
+  /** The objects labelled by a click on the slice on screen, as dots. */
+  labelDots(viz: MicroSamTarget): readonly LabelDot[] {
+    return this.dots.get(this.viewKey(displaySlice(viz))) ?? [];
+  }
+
+  /**
+   * Clear the annotations of the slice on screen, as micro-sam's Clear Annotations: the
+   * pixel classifier's scribbles, or the object classifier's labels (an object gets back
+   * what it was before labelling) and their dots. What the slice gave the classifier goes
+   * too; the classifier stays. Returns how many annotations were cleared.
+   */
+  clearAnnotations(viz: MicroSamTarget, task: ClassifierTask): number {
+    const z = displaySlice(viz);
+    const prefix = `${this.viewKey(z)}|`;
+    for (const key of [...this.samples[task].keys()]) if (key.startsWith(prefix)) this.samples[task].delete(key);
+    const regions = viz.getRegions();
+    let n = 0;
+    if (task === 'pixel') {
+      const kept = regions.filter((r) => !isScribble(r, this.classes.pixel));
+      n = regions.length - kept.length;
+      if (n) viz.setRegions(kept);
+      return n;
+    }
+    for (const r of regions) {
+      if (r.properties?.['microSam'] !== LABELLED) continue;
+      const { microSam: _m, microSamWas: was, ...rest } = r.properties ?? {};
+      const before = was as { label?: string; color?: string } | undefined;
+      if (before) {
+        r.label = before.label ?? '';
+        if (before.color) r.color = before.color;
+      }
+      r.properties = rest;
+      n++;
+    }
+    this.dots.delete(this.viewKey(z));
+    if (n) viz.setRegions(regions);
+    return n;
+  }
+
+  /** The image and slice a key of the classifiers' state starts with. */
+  private viewKey(slice: number): string {
+    return `${this.imageId()}|${slice}`;
   }
 
   /**
@@ -804,11 +975,62 @@ export class MicroSamService {
         const predictions = await this.predictObjects(view.image, view.frame, unlabelled, forest, signal);
         signal.throwIfAborted(); // a cancelled run writes nothing
         const n = applyPredictions(predictions);
+        this.markClassified(viz, 'object');
         for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
         viz.setRegions(viz.getRegions());
         return n;
       },
     );
+  }
+
+  /**
+   * Classify the view's objects with the current object classifier (trained or imported),
+   * without training it again; labelled objects keep their label. Resolves with the number
+   * of objects classified.
+   */
+  classifyObjects(viz: MicroSamTarget): Promise<number | undefined> {
+    return this.run('Classifying objects…', 'classifying the objects', async (session, signal) => {
+      const forest = this.requireForest('object');
+      const view = await this.viewEmbedding(viz, session, signal);
+      const objects = sliceRegions(viz, view.current, view.current).filter(
+        (r) =>
+          isObject(r, this.classes.pixel) && r.properties?.['microSam'] !== LABELLED && insideRect(r, view.frame),
+      );
+      const predictions = await this.predictObjects(view.image, view.frame, objects, forest, signal);
+      signal.throwIfAborted(); // a cancelled run writes nothing
+      const n = applyPredictions(predictions);
+      this.markClassified(viz, 'object');
+      for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
+      viz.setRegions(viz.getRegions());
+      return n;
+    });
+  }
+
+  /**
+   * Classify the image or slice on screen when it is new to the task's classifier, as
+   * micro-sam's batch annotators do when the next image opens: with {@link autoClassify}
+   * on and a classifier kept, once per image and slice. Objects need objects: `segment`
+   * (the dialog's automatic segmentation) runs first on a slice without any. Undefined when
+   * there was nothing to do.
+   */
+  async classifyNewView(
+    viz: MicroSamTarget,
+    task: ClassifierTask,
+    segment?: () => Promise<unknown>,
+  ): Promise<number | undefined> {
+    const key = this.viewKey(displaySlice(viz));
+    if (!this.autoClassify[task] || !this.forests[task] || this.classified[task] === key) return undefined;
+    if (this.status.busy$.value) return undefined;
+    this.classified[task] = key;
+    if (task === 'pixel') return this.predictPixels(viz);
+    const hasObjects = viz.getRegions().some((r) => isObject(r, this.classes.pixel));
+    if (!hasObjects && segment) await segment();
+    return this.classifyObjects(viz);
+  }
+
+  /** Remember the view on screen as classified (a run the user started on it). */
+  private markClassified(viz: MicroSamTarget, task: ClassifierTask): void {
+    this.classified[task] = this.viewKey(displaySlice(viz));
   }
 
   /**
@@ -973,7 +1195,19 @@ export class MicroSamService {
   /** The view (or the drawn `area` of it) as a stack of frames, from the library's crop engines. */
   private async frames(viz: MicroSamTarget, area?: ImageRect | null): Promise<StackFrames> {
     const files = sliceFileReader(this.image, (url) => this.fetchSlice(url));
-    const frames = await openStackFrames(viz, { current: displaySlice(viz), tiles: this.tiles, area, files });
+    const readable = this.readableChannels(viz).map((c) => c.index);
+    const chosen = this.getChannels().filter((c) => readable.includes(c));
+    const channels: ChannelReader | null =
+      chosen.length && viz.readChannelRegion
+        ? (rect, w, h, z) => viz.readChannelRegion!(rect, w, h, z, chosen)
+        : null;
+    const frames = await openStackFrames(viz, {
+      current: displaySlice(viz),
+      tiles: this.tiles,
+      area,
+      files,
+      channels,
+    });
     if (!frames) throw new Error(area ? 'The rectangle is outside the view.' : 'Nothing on screen to work on.');
     return frames;
   }
@@ -1025,7 +1259,12 @@ export class MicroSamService {
     const featureMap = requireFeatureMap(session);
     const view = await this.encodeView(viz, session, signal);
     view.image ??= toEmbeddingImage(await featureMap(view.embedding, { signal }), view.frame);
-    return { key: `${view.current}|${view.key}`, current: view.current, frame: view.frame, image: view.image };
+    return {
+      key: `${this.viewKey(view.current)}|${view.key}`,
+      current: view.current,
+      frame: view.frame,
+      image: view.image,
+    };
   }
 
   /** Train the task's forest on all its samples; needs two classes with samples. */
@@ -1039,7 +1278,7 @@ export class MicroSamService {
       throw new Error(
         task === 'pixel'
           ? 'Paint scribbles of at least two classes (choose a class, then paint with the brush).'
-          : 'Label objects of at least two classes (select them, then press a class).',
+          : "Label objects of at least two classes (press a class's Label, then click the objects).",
       );
     }
     const X = new Float32Array(n * dim);
@@ -1224,6 +1463,21 @@ interface ObjectPrediction {
   name: string;
   color: string;
   confidence: number;
+}
+
+/** Label `r` with class `c` for the object classifier, keeping what it was (see `clearAnnotations`). */
+function labelRegion(r: Region, c: MicroSamClass): void {
+  const { confidence: _dropped, microSamWas, ...rest } = r.properties ?? {};
+  // Labelled before: what it was before that; else what it is (an object, or a prediction).
+  const was = r.properties?.['microSam'] === LABELLED ? microSamWas : { label: r.label, color: r.color };
+  r.label = c.name;
+  r.color = c.color;
+  r.properties = { ...rest, microSam: LABELLED, ...(was ? { microSamWas: was } : {}) };
+}
+
+/** Whether a label dot lies on object `r`. */
+function regionContainsDot(r: Region, d: LabelDot): boolean {
+  return topmostRegionAt([r], d.x, d.y) === 0;
 }
 
 /** Write the predicted classes to their regions, in place; returns how many. */

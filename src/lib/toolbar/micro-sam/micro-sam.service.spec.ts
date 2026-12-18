@@ -195,6 +195,42 @@ const params: SamAutoSegmentParams = {
 describe('MicroSamService', () => {
   afterEach(() => (frames = null));
 
+  it('offers the channels of a multichannel image and reads the chosen ones, per image', async () => {
+    const { service } = setup();
+    const { viz } = fakeViz();
+    expect(service.readableChannels(viz)).toEqual([]); // the backend reads none
+    const channels = [
+      { index: 0, name: 'DAPI' },
+      { index: 1, name: 'GFP' },
+      { index: 2, name: 'RFP' },
+      { index: 3, name: 'Cy5' },
+    ];
+    const read = jest.fn(async () => [new Uint8ClampedArray(1)]);
+    const multi = Object.assign(viz, { getReadableChannels: () => channels, readChannelRegion: read });
+    expect(service.readableChannels(multi)).toEqual(channels);
+    service.setImage({ fileName: 'a.ome.tif' } as never);
+    const changed = jest.fn();
+    service.changed$.subscribe(changed);
+    service.setChannels([3, 1, 3, 0, 2]);
+    expect(service.getChannels()).toEqual([3, 1, 0]); // at most three, each once, in order
+    expect(changed).toHaveBeenCalledTimes(1);
+    service.setChannels([3, 1, 0]);
+    expect(changed).toHaveBeenCalledTimes(1); // unchanged
+
+    frames = stack(1);
+    await service.segmentAutomatically(multi, '2d', params);
+    const opts = openStackFrames.mock.calls.at(-1)![1] as unknown as {
+      channels: (r: unknown, w: number, h: number, z: number) => Promise<unknown>;
+    };
+    await opts.channels({ x: 0, y: 0, width: 4, height: 4 }, 4, 4, 2);
+    expect(read).toHaveBeenCalledWith({ x: 0, y: 0, width: 4, height: 4 }, 4, 4, 2, [3, 1, 0]);
+
+    service.setImage({ fileName: 'b.ome.tif' } as never);
+    expect(service.getChannels()).toEqual([]); // another image: as displayed
+    service.setImage({ fileName: 'a.ome.tif' } as never);
+    expect(service.getChannels()).toEqual([3, 1, 0]);
+  });
+
   it("runs on the dialog's model without changing the Segment toolbar's model", async () => {
     const { sam, service, loads } = setup();
     sam.setModel('microsam-vit-t-lm');
@@ -533,6 +569,82 @@ describe('MicroSamService', () => {
     expect(live()[3].properties?.['microSam']).toBe(LABELLED);
     expect(live()[3].properties?.['confidence']).toBeUndefined();
     expect(await service.trainObjects(viz)).toBe(1);
+  });
+
+  it('labels objects by a click (one dot each), classifies without retraining, and clears the labels', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const objs = [square(1, 4, 6, 6, 'Object 1'), square(25, 4, 6, 6), square(1, 20, 6, 6), square(25, 20, 6, 6)];
+    const { viz, live } = fakeViz(objs);
+    const [a, b] = service.getClasses('object');
+    expect(service.labelObjectAt(viz, 16, 16, a.id)).toBeNull(); // between the objects
+    expect(service.labelObjectAt(viz, 3, 6, a.id)).toBe(live()[0]);
+    expect(service.labelObjectAt(viz, 27, 6, b.id)!.label).toBe(b.name);
+    // A second click on an object relabels it: one dot per object.
+    service.labelObjectAt(viz, 4, 8, b.id);
+    service.labelObjectAt(viz, 3, 6, a.id);
+    expect(service.labelDots(viz).map((d) => [d.x, d.y, d.color])).toEqual([
+      [27, 6, b.color],
+      [3, 6, a.color],
+    ]);
+    await service.trainObjects(viz);
+    expect(live()[2].properties?.['microSam']).toBe(PREDICTED);
+    live()[2].label = 'edited';
+    expect(await service.classifyObjects(viz)).toBe(2); // the unlabelled two
+    expect(live()[2].label).toBe(a.name);
+    // Clear: the labelled objects get back what they were, and their dots go; the classifier stays.
+    expect(service.clearAnnotations(viz, 'object')).toBe(2);
+    expect(live()[0].label).toBe('Object 1');
+    expect(live()[0].properties?.['microSam']).toBeUndefined();
+    expect(service.labelDots(viz)).toEqual([]);
+    expect(service.hasClassifier('object')).toBe(true);
+  });
+
+  it("clears the slice's scribbles; classifies the pixels of every slice", async () => {
+    const { service } = setup();
+    frames = stack(3, 0);
+    const [a, b] = service.getClasses('pixel');
+    const { viz, live, slices } = fakeViz([
+      square(2, 2, 6, 20, a.name),
+      square(22, 2, 6, 20, b.name),
+      square(9, 9, 2, 2),
+    ]);
+    await service.trainPixels(viz);
+    expect(await service.predictPixelsEverySlice(viz)).toBeGreaterThanOrEqual(6);
+    expect([...slices()!.keys()].sort()).toEqual([0, 1, 2]);
+    for (const z of [1, 2]) {
+      expect(
+        new Set(
+          slices()!
+            .get(z)!
+            .map((r) => r.label),
+        ),
+      ).toEqual(new Set([a.name, b.name]));
+    }
+    expect(service.clearAnnotations(viz, 'pixel')).toBe(2);
+    expect(live().filter((r) => r.label === a.name && !r.source)).toEqual([]);
+    expect(live().some((r) => !r.source && !r.label)).toBe(true); // other regions stay
+  });
+
+  it('classifies each new view once, when asked and a classifier is kept, segmenting first for objects', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const { viz, live } = fakeViz([square(1, 4, 6, 6), square(25, 4, 6, 6)]);
+    const [a, b] = service.getClasses('object');
+    service.labelObjectAt(viz, 3, 6, a.id);
+    service.labelObjectAt(viz, 27, 6, b.id);
+    await service.trainObjects(viz);
+    expect(await service.classifyNewView(viz, 'object')).toBeUndefined(); // not asked
+    service.autoClassify.object = true;
+    expect(await service.classifyNewView(viz, 'object')).toBeUndefined(); // already classified
+    // The next image: no objects yet, so they are segmented first.
+    service.setImage({ fileName: 'next.tif' } as never);
+    viz.setRegions([]);
+    const segment = jest.fn(async () => viz.setRegions([square(2, 4, 6, 6), square(24, 4, 6, 6)]));
+    expect(await service.classifyNewView(viz, 'object', segment)).toBe(2);
+    expect(segment).toHaveBeenCalled();
+    expect(live().map((r) => r.label)).toEqual([a.name, b.name]);
+    expect(await service.classifyNewView(viz, 'object', segment)).toBeUndefined(); // once
   });
 
   it('applies the object classifier to every slice of a stack', async () => {

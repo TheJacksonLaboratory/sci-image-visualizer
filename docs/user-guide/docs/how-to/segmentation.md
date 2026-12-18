@@ -61,11 +61,25 @@ Set the diameter to 0 to segment the pixels as displayed.
     view was too large to read at the cells' best scale: zoom in, or draw rectangles. A run can be undone
     in one step with ++ctrl+z++.
 
-## Segment, follow and classify with micro-sam
+## Segment, follow and classify with SAM segmentation
 
-Click <i class="pi pi-sparkles"></i> **micro-sam** at the start of the toolbar (Image view). A dialog opens;
-it stays open while you change slices. Choose a model at the top: its features are what the classifiers
-learn from, so a classifier belongs to the model it was trained with.
+Click <i class="pi pi-sparkles"></i> **SAM segmentation** at the start of the toolbar (Image view). A dialog
+opens; it stays open while you change slices. Choose a model at the top:
+
+- a **micro-sam2** model segments automatically, takes clicks and follows objects through a stack with
+  SAM2's memory;
+- **micro-sam** (ViT-T, ViT-B) and **patho-sam** take clicks and feed the classifiers, and follow objects by
+  carrying each object's outline on to the next slice; they have no automatic segmentation;
+- **Cellpose-SAM** segments automatically, a slice or every slice of a stack (the slices' cells joined
+  where they overlap), with two parameters: the cell diameter and the cell threshold.
+
+The model's features are what the classifiers learn from, so a classifier belongs to the model it was
+trained with (with Cellpose-SAM chosen, the classifiers use micro-sam2 Hiera-T's).
+
+**Choose channels.** For an image with several channels of different data (a multi-fluorescence image),
+the **Channels** list picks up to three for the models, in red, green and blue in the order chosen (one
+alone is read as gray), whatever the display shows. With none chosen, the models read the image as it is
+displayed. Changing the channels drops the trained classifiers. An RGB image has no list.
 
 **Segment every object automatically.** Zoom to the objects, then click **Segment slice**, or **Segment
 stack (3-D)** for every slice of a stack (one object keeps its number from slice to slice). To segment
@@ -82,14 +96,22 @@ last, each slice the next time frame, each object one track). The clicks and rec
 outlines. A long run shows its progress at the foot of the dialog; the ✕ beside it stops the run.
 
 **Classify pixels.** Name the classes (two to start, **+ Class** for more), click **Paint** beside a class
-and paint scribbles on the image with the brush, a few on each class. Click **Train & classify**: the view
-is split into class regions. Paint more where it is wrong and train again; scribbles on other slices or
-views add to the training. **Classify view** applies the classifier to a new view without training.
+and paint a few strokes of it on the image with the brush; do the same for each class. Click **Train &
+classify**: the view is split into class regions, filled in their colours (**Filled classes** switches to
+outlines). Paint more where it is wrong and train again; strokes on other slices or images add to the
+training. **Classify view** applies the classifier to a new view without training, **Apply to all slices**
+to every slice of a stack, and **Clear annotations** removes this slice's strokes.
 
-**Classify objects.** Segment objects first (automatically, with Cellpose-SAM, or by hand). Select a few
-outlines of one class and click **Label** beside it; do the same for each class. Click **Train & predict**:
-the other outlines in the view get a class and a confidence. To correct one, select it and click **Label**
-beside the right class, then train again. **Apply to all slices** classifies every slice's outlines.
+**Classify objects.** Segment objects first (automatically, with Cellpose-SAM, or by hand). Click **Label**
+beside a class, then click a few objects of that class on the view: each one clicked is labelled, and a dot
+in the class colour marks it. Do the same for each class (Esc, or **Label** again, stops). Click **Train &
+predict**: the other objects in the view get a class and a confidence. To correct one, label it with the
+right class and train again. **Classify view** classifies a new view without training, **Apply to all
+slices** every slice's objects, and **Clear annotations** removes this slice's labels.
+
+**Classify image after image.** Train on a first image, then turn on **Classify each new image or slice**:
+each image or slice you open is classified at once with the classifier kept (its objects segmented first,
+when it has none). Correct it, train again, and go on: the labels of every image train the classifier.
 
 **Keep a classifier.** **Export** saves it as a `.forest.json` file; **Import** loads one, trained here or
 by the micro-sam step of a JAX Image Tools pipeline. Select the model it was trained with first.

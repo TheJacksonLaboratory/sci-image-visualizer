@@ -1,6 +1,7 @@
 import { Injectable, Inject, Optional } from '@angular/core';
 import { cropCachedRegion } from '../../toolbar/crop/slide-crop';
-import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
+import type { ChannelRect, CropBox, ImageCrop, ReadableChannel } from '../../contracts/visualizer.contract';
+import { cropChannelPlanes, readTiledChannelRegion } from '../tile-server/channel-region';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, EMPTY, Observable, of } from 'rxjs';
 import { Image } from 'image-js';
@@ -39,6 +40,7 @@ import { OsdTileRecolorer } from './tile-recolor';
 import { OsdLoaded, OsdSimpleSource } from './simple-source';
 import { readDrawerPixels, readbackViewportFrame, saveDrawerSnapshot } from './osd-pixel-readback';
 import { fetchTiffExport, fileStem, renderCompositePng } from './osd-export';
+import { buildTileUrl, fetchTileBitmap } from './tile-client';
 import { HistogramSampler } from './histogram-sampler';
 import {
   TileDescriptor,
@@ -785,6 +787,54 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
   async cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     this.viewportPixels = null; // crop against the current viewport readback
     return cropCachedRegion(this.readbackViewport(), this.currentZ, box, z);
+  }
+  /** A multichannel image's channels (tiled, or serverless with a file per channel), as the
+   *  Channels pane lists them; none for an RGB or single-channel image. */
+  getReadableChannels(): ReadableChannel[] | null {
+    if (!this.descriptor || !(this.isMultiChannel || this.simple.multichannel)) return null;
+    const states = this.recolor.channelStates;
+    const n = Math.max(states.length, this.descriptor.channels ?? 0);
+    if (n < 2) return null;
+    return Array.from({ length: n }, (_, c) => ({
+      index: c,
+      name: states[c]?.name || `Channel ${c + 1}`,
+      color: states[c]?.color,
+    }));
+  }
+  /** Chosen channels of an area: the tile server's per-channel tiles, or a serverless
+   *  image's channel files (the slice on screen's already decoded). */
+  async readChannelRegion(
+    rect: ChannelRect,
+    width: number,
+    height: number,
+    z: number,
+    channels: readonly number[],
+  ): Promise<Uint8ClampedArray[] | null> {
+    const d = this.descriptor;
+    if (!d || !channels.length) return null;
+    if (this.simple.multichannel) {
+      const loaded =
+        z === this.currentZ && this.simple.channelPlanes.length
+          ? this.simple.channelPlanes
+          : await this.simple.loadChannelPlanes(this.simple.channelUrls[z]);
+      const planes = channels.map((c) => loaded[c] ?? { data: new Uint8ClampedArray(0), width: 0, height: 0 });
+      return cropChannelPlanes(planes, d.width, d.height, rect, width, height);
+    }
+    if (!this.isMultiChannel || !this.infoB64) return null;
+    const infoB64 = this.infoB64;
+    return readTiledChannelRegion(
+      {
+        descriptor: d,
+        realLevels: this.realLevels,
+        tileUrl: (c) => buildTileUrl(this.api, infoB64, c),
+        fetchBitmap: (url) => fetchTileBitmap(this.http, url, 30000),
+      },
+      rect,
+      width,
+      height,
+      z,
+      channels,
+    );
   }
   segmentRectanglesCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);

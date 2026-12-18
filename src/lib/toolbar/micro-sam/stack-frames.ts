@@ -11,6 +11,7 @@ import {
   sampleCaptureRect,
 } from '../segmentation/view-at-scale';
 import type { SliceFileReader } from './slice-files';
+import { channelsToRgba } from '../../implementations/tile-server/channel-region';
 
 /** RGBA pixels of one frame. */
 export interface FramePixels {
@@ -37,8 +38,9 @@ export interface StackFrames {
   height: number;
   /** Where the other slices come from: none (`screen`: the slice on screen only), the
    *  backend's loaded slices (`cache`), the tile server's crops (`tiles`) or each slice's own
-   *  image file (`files`: every slice, the one on screen too). */
-  source: 'screen' | 'cache' | 'tiles' | 'files';
+   *  image file (`files`: every slice, the one on screen too), or chosen channels of a
+   *  multichannel image read one by one (`channels`: every slice, see {@link ChannelReader}). */
+  source: 'screen' | 'cache' | 'tiles' | 'files' | 'channels';
   /** Read slice `z` (a fresh buffer: it may be transferred to a worker). */
   read(z: number): Promise<FramePixels>;
 }
@@ -48,6 +50,17 @@ export type StackSource = Pick<
   IVisualizer,
   'getDisplayedPixelData' | 'getDisplayedSourceRect' | 'getTrueImageSize' | 'getImageMeta' | 'cropImageRegion'
 >;
+
+/**
+ * Chosen channels of a multichannel image: the `rect` area (full-resolution pixels) of slice
+ * `z`, each channel as a gray plane of `width × height` bytes (`IVisualizer.readChannelRegion`).
+ */
+export type ChannelReader = (
+  rect: ImageRect,
+  width: number,
+  height: number,
+  z: number,
+) => Promise<Uint8ClampedArray[] | null>;
 
 /** Most frame pixels: the model reads 1024² anyway, so a larger area is read coarser. */
 export const MAX_FRAME_PIXELS = 2048 * 2048;
@@ -66,6 +79,11 @@ export const MAX_FRAME_PIXELS = 2048 * 2048;
  *   server holds it) is read from those files, every slice (the one on screen too), at full
  *   resolution up to {@link MAX_FRAME_PIXELS}: so its slices line up and are read alike.
  *
+ * - chosen channels of a multichannel image (`channels`) are read on their own, every slice
+ *   (the one on screen too), at the screen's detail up to {@link MAX_FRAME_PIXELS}, and laid
+ *   in R, G and B as micro-sam lays an image's channels (see `channelsToRgba`): so the models
+ *   see those channels, whatever the display shows.
+ *
  * `area` (image coordinates) is a drawn region: the frames cover its part inside the
  * view. Null when nothing is on screen or the area misses the view.
  */
@@ -76,6 +94,7 @@ export async function openStackFrames(
     tiles?: TileAccessPort | null;
     area?: ImageRect | null;
     files?: SliceFileReader | null;
+    channels?: ChannelReader | null;
   },
 ): Promise<StackFrames | null> {
   const capture = captureView(viz);
@@ -84,6 +103,13 @@ export async function openStackFrames(
   if (!area) return null;
   const box = { x0: area.x, y0: area.y, x1: area.x + area.width, y1: area.y + area.height };
   const depth = Math.max(1, currentSliceCount(viz));
+  if (opts.channels) {
+    const factor = Math.max(
+      capture.rect.width / capture.width,
+      Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS),
+    );
+    return channelFrames(opts.channels, area, factor, depth, opts.current);
+  }
   if (opts.files && depth > 1) return fileFrames(opts.files, area, depth, opts.current);
 
   // The slice on screen: the slide-crop, else the screen readback.
@@ -158,6 +184,31 @@ function fileFrames(files: SliceFileReader, area: ImageRect, depth: number, curr
   const width = Math.max(1, Math.floor(rect.width * k));
   const height = Math.max(1, Math.floor(rect.height * k));
   return { depth, current, rect, width, height, source: 'files', read: (z) => files(z, rect, width, height) };
+}
+
+/** Chosen channels of every slice, `factor` image pixels per frame pixel. */
+function channelFrames(
+  channels: ChannelReader,
+  rect: ImageRect,
+  factor: number,
+  depth: number,
+  current: number,
+): StackFrames {
+  const width = Math.max(1, Math.round(rect.width / factor));
+  const height = Math.max(1, Math.round(rect.height / factor));
+  return {
+    depth,
+    current,
+    rect,
+    width,
+    height,
+    source: 'channels',
+    read: async (z) => {
+      const planes = await channels(rect, width, height, z);
+      if (!planes?.length) throw new Error(`Could not read the channels of slice ${z + 1}.`);
+      return { data: channelsToRgba(planes, width, height), width, height };
+    },
+  };
 }
 
 /** A cut-out within {@link MAX_FRAME_PIXELS} (area-averaged down when larger). */

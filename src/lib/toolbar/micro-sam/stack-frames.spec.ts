@@ -34,6 +34,23 @@ describe('stack frames', () => {
     expect((await f.read(0)).data[0]).toBe(90);
   });
 
+  it('chosen channels are read on their own, every slice, at the screen detail, in R, G and B', async () => {
+    const reader = jest.fn(async (_r: unknown, w: number, h: number, z: number) => [
+      new Uint8ClampedArray(w * h).fill(10 + z),
+      new Uint8ClampedArray(w * h).fill(20 + z),
+    ]);
+    const tiles = { zoomOnRegion: jest.fn() } as unknown as TileAccessPort;
+    const f = (await openStackFrames(viz(5), { current: 2, tiles, channels: reader }))!;
+    expect(f).toMatchObject({ depth: 5, current: 2, source: 'channels', width: 4, height: 4 });
+    expect(f.rect).toEqual({ x: 0, y: 0, width: 8, height: 8 });
+    const px = await f.read(3);
+    expect(Array.from(px.data.subarray(0, 4))).toEqual([13, 23, 0, 255]);
+    expect(reader).toHaveBeenCalledWith({ x: 0, y: 0, width: 8, height: 8 }, 4, 4, 3);
+    expect(tiles.zoomOnRegion).not.toHaveBeenCalled();
+    reader.mockResolvedValueOnce([]);
+    await expect(f.read(0)).rejects.toThrow('channels of slice 1');
+  });
+
   it('an area outside the view gives no frames', async () => {
     expect(await openStackFrames(viz(1), { current: 0, area: { x: 20, y: 20, width: 4, height: 4 } })).toBeNull();
   });

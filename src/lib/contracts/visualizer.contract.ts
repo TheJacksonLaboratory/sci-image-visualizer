@@ -105,6 +105,23 @@ export interface ImageCrop {
   origin: CropOrigin;
 }
 
+/** A channel a tool can read on its own (`IVisualizer.readChannelRegion`): a multichannel,
+ *  non-RGB image's, such as one fluorescence channel. */
+export interface ReadableChannel {
+  index: number;
+  name: string;
+  /** Display tint, `#rrggbb`, when known. */
+  color?: string;
+}
+
+/** An area of the image in full-resolution (level-0) pixels. */
+export interface ChannelRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /**
  * The render/viewport role: load data, render it (image or plot), and handle
  * zoom, stack navigation, and pixel readback.
@@ -358,6 +375,25 @@ export interface IToolController {
    * backend without cached pixels has none.
    */
   cropImageRegion?(box: CropBox, z?: number): Promise<ImageCrop | null>;
+  /**
+   * The channels {@link readChannelRegion} reads: a multichannel, non-RGB image's (such as
+   * fluorescence channels), in order. Null or empty for an RGB or single-channel image, or a
+   * backend that cannot read them. Optional.
+   */
+  getReadableChannels?(): ReadableChannel[] | null;
+  /**
+   * Channels `channels` of the `rect` area (full-resolution pixels) of slice `z`, each as a
+   * gray plane of `width × height` bytes: the channel's own 8-bit values, without the
+   * display's tints, windows or hidden channels. For tools that work on chosen channels
+   * (the SAM segmentation dialog). Null when the image has no channels to read. Optional.
+   */
+  readChannelRegion?(
+    rect: ChannelRect,
+    width: number,
+    height: number,
+    z: number,
+    channels: readonly number[],
+  ): Promise<Uint8ClampedArray[] | null>;
   /**
    * µm per full-resolution pixel of the image the region tools work on (the slice pane while
    * the volume view is split), as the backend's scale bar measures it: the tile server's

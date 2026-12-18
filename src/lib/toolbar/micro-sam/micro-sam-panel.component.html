@@ -22,6 +22,45 @@
     }
   </div>
 
+  <!-- Channels: a multichannel (non-RGB) image's, read on their own -->
+  @if (readableChannels().length > 1) {
+    <div class="sc-section">
+      <span class="sc-lbl">Channels</span>
+      <p-multiselect
+        class="sc-full"
+        [options]="readableChannels()"
+        optionLabel="name"
+        optionValue="index"
+        [ngModel]="channels()"
+        (ngModelChange)="setChannels($event)"
+        [selectionLimit]="maxChannels"
+        [showToggleAll]="false"
+        [filter]="readableChannels().length > 8"
+        display="chip"
+        placeholder="As displayed"
+        [disabled]="busy()"
+        appendTo="body"
+        ariaLabel="Channels"
+        size="small"
+      >
+        <ng-template let-c #item>
+          <span class="ms-channel">
+            <span class="ms-swatch" [style.background]="c.color || '#888'"></span>{{ c.name }}
+          </span>
+        </ng-template>
+      </p-multiselect>
+      <small class="sc-hint">
+        @if (channels().length) {
+          The models read {{ channelMapping() }}, whatever the display shows: segmentation, tracking and the
+          classifiers.
+        } @else {
+          The models read the image as it is displayed. Choose up to {{ maxChannels }} channels to read them on
+          their own, in red, green and blue in the order chosen (one is read as gray).
+        }
+      </small>
+    </div>
+  }
+
   <!-- Automatic segmentation -->
   <div class="sc-panel" [class.open]="open().auto">
     <div class="sc-panel-head" (click)="toggle('auto')">
@@ -244,7 +283,10 @@
     </div>
     @if (open().pixel) {
       <div class="sc-panel-body">
-        <small class="sc-hint">Pick a class's brush and paint scribbles on the image, then train.</small>
+        <small class="sc-hint">
+          Pick a class's brush and paint a few strokes of each class on the image, then train: the view is
+          classified pixel by pixel. Paint more where it is wrong and train again.
+        </small>
         @if (featuresModel) {
           <small class="sc-hint">Uses {{ featuresModel }}'s features.</small>
         }
@@ -269,7 +311,32 @@
             tooltipPosition="bottom"
             (onClick)="predictPixels()"
           ></p-button>
+          <p-button
+            label="Apply to all slices"
+            icon="pi pi-clone"
+            size="small"
+            severity="secondary"
+            [disabled]="busy()"
+            pTooltip="Classify the pixels of every slice with the current classifier (micro-sam's Apply to Volume)"
+            tooltipPosition="bottom"
+            (onClick)="predictPixelsEverySlice()"
+          ></p-button>
+          <p-button
+            label="Clear annotations"
+            icon="pi pi-eraser"
+            size="small"
+            severity="secondary"
+            [text]="true"
+            [disabled]="busy()"
+            pTooltip="Remove the scribbles of this slice (the classifier stays)"
+            tooltipPosition="bottom"
+            (onClick)="clearAnnotations('pixel')"
+          ></p-button>
         </div>
+        <ng-container
+          [ngTemplateOutlet]="classifierOptions"
+          [ngTemplateOutletContext]="{ task: 'pixel' }"
+        ></ng-container>
         <ng-container [ngTemplateOutlet]="forestIo" [ngTemplateOutletContext]="{ task: 'pixel' }"></ng-container>
       </div>
     }
@@ -285,8 +352,9 @@
     @if (open().object) {
       <div class="sc-panel-body">
         <small class="sc-hint">
-          Select objects (outlines) and press their class to label them, then train. Correct a prediction the same
-          way and train again.
+          Segment the objects first. Press a class's Label, then click objects on the view: each click labels the
+          object under it (a dot in the class colour; selected outlines are labelled at once). Label a few of each
+          class and train; correct a prediction the same way and train again. Esc stops labelling.
         </small>
         <ng-container [ngTemplateOutlet]="classList" [ngTemplateOutletContext]="{ task: 'object' }"></ng-container>
         <div class="ms-buttons">
@@ -300,6 +368,16 @@
             (onClick)="trainObjects()"
           ></p-button>
           <p-button
+            label="Classify view"
+            icon="pi pi-eye"
+            size="small"
+            severity="secondary"
+            [disabled]="busy()"
+            pTooltip="Classify the view's objects with the current classifier"
+            tooltipPosition="bottom"
+            (onClick)="classifyObjects()"
+          ></p-button>
+          <p-button
             label="Apply to all slices"
             icon="pi pi-clone"
             size="small"
@@ -309,7 +387,22 @@
             tooltipPosition="bottom"
             (onClick)="applyObjectsToAll()"
           ></p-button>
+          <p-button
+            label="Clear annotations"
+            icon="pi pi-eraser"
+            size="small"
+            severity="secondary"
+            [text]="true"
+            [disabled]="busy()"
+            pTooltip="Remove the labels given on this slice (the classifier stays)"
+            tooltipPosition="bottom"
+            (onClick)="clearAnnotations('object')"
+          ></p-button>
         </div>
+        <ng-container
+          [ngTemplateOutlet]="classifierOptions"
+          [ngTemplateOutletContext]="{ task: 'object' }"
+        ></ng-container>
         <ng-container [ngTemplateOutlet]="forestIo" [ngTemplateOutletContext]="{ task: 'object' }"></ng-container>
       </div>
     }
@@ -376,9 +469,14 @@
             label="Label"
             icon="pi pi-tag"
             size="small"
-            [outlined]="true"
+            [outlined]="labelling() !== c.id"
             [disabled]="busy()"
-            [pTooltip]="'Give the selected objects the class ' + c.name"
+            [ariaPressed]="labelling() === c.id"
+            [pTooltip]="
+              labelling() === c.id
+                ? 'Stop labelling ' + c.name
+                : 'Click objects on the view to label them ' + c.name + ' (and the selected ones)'
+            "
             tooltipPosition="bottom"
             (onClick)="label(c)"
           ></p-button>
@@ -405,6 +503,40 @@
       class="ms-add"
       (onClick)="addClass(task)"
     ></p-button>
+  </div>
+</ng-template>
+
+<!-- A classifier's options: classify each new image or slice (batch), and the classes' look. -->
+<ng-template #classifierOptions let-task="task">
+  <div class="ms-options">
+    <label
+      class="ms-check"
+      pTooltip="With a classifier trained, classify each image or slice as it opens (micro-sam's batch annotators): segmenting a slice without objects first"
+      tooltipPosition="bottom"
+    >
+      <p-checkbox
+        [binary]="true"
+        [ngModel]="autoOn(task)"
+        (ngModelChange)="setAutoClassify(task, $event)"
+        size="small"
+      ></p-checkbox>
+      Classify each new image or slice
+    </label>
+    @if (task === 'pixel') {
+      <label
+        class="ms-check"
+        pTooltip="Show the regions filled in their class colour, as micro-sam's class map, or as outlines"
+        tooltipPosition="bottom"
+      >
+        <p-checkbox
+          [binary]="true"
+          [ngModel]="filled()"
+          (ngModelChange)="setFilled($event)"
+          size="small"
+        ></p-checkbox>
+        Filled classes
+      </label>
+    }
   </div>
 </ng-template>
 

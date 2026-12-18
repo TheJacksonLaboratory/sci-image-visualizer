@@ -97,6 +97,13 @@ describe('ClickPrompts', () => {
     expect(dots[0]).toEqual({ x: 20, y: 40, fill: '#00ff00' });
   });
 
+  it('draws the dots of their own colour as well', () => {
+    const withDots = new ClickPrompts(viewport, { ...handlers, dots: () => [{ x: 40, y: 20, color: '#123456' }] });
+    withDots.arm();
+    expect(dots).toEqual([{ x: 20, y: 10, fill: '#123456' }]);
+    withDots.disarm();
+  });
+
   it('Esc clears while armed; disarmed, it lets the view have the pointer and the keys', () => {
     prompts.arm();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
