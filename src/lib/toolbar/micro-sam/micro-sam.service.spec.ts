@@ -696,6 +696,46 @@ describe('MicroSamService', () => {
     expect(await service.trainObjects(viz)).toBe(1);
   });
 
+  it('clears the classification: class regions, or predicted objects back to what they were', async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const [pa, pb] = service.getClasses('pixel');
+    const scribbles = [square(2, 2, 6, 20, pa.name), square(22, 2, 6, 20, pb.name)];
+    const objs = [
+      square(1, 4, 6, 6, 'Object 1'),
+      square(25, 4, 6, 6),
+      square(1, 20, 6, 6, 'Object 3'),
+      square(25, 20, 6, 6),
+    ];
+    const { viz, live } = fakeViz([...scribbles, ...objs]);
+    await service.trainPixels(viz);
+    const pixel = () => live().filter((r) => r.source === MICRO_SAM_PIXEL_SOURCE).length;
+    const n = pixel();
+    expect(n).toBeGreaterThan(0);
+    expect(service.clearClassification(viz, 'pixel')).toBe(n);
+    expect(pixel()).toBe(0);
+    expect(live().filter((r) => isScribble(r, service.getClasses('pixel')))).toHaveLength(2); // annotations stay
+    expect(service.hasClassifier('pixel')).toBe(true);
+    // The class map no longer follows the view until classified again.
+    expect(await service.extendPixelsToView(viz)).toBeUndefined();
+
+    const [a, b] = service.getClasses('object');
+    const object = (k: number) => live()[2 + k];
+    service.labelObjectAt(viz, 3, 6, a.id);
+    service.labelObjectAt(viz, 27, 6, b.id);
+    await service.trainObjects(viz);
+    expect(object(2).label).toBe(a.name);
+    expect(object(2).properties?.['microSam']).toBe(PREDICTED);
+    expect(service.clearClassification(viz, 'object')).toBe(2);
+    expect(object(2).label).toBe('Object 3');
+    expect(object(3).label).toBe('');
+    expect(object(2).properties?.['microSam']).toBeUndefined();
+    expect(object(2).properties?.['confidence']).toBeUndefined();
+    // The labels stay.
+    expect(object(0).properties?.['microSam']).toBe(LABELLED);
+    expect(service.clearClassification(viz, 'object')).toBe(0);
+  });
+
   it('labels objects by a click (one dot each), classifies without retraining, and clears the labels', async () => {
     const { service } = setup();
     frames = stack(1);

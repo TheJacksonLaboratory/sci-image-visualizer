@@ -324,17 +324,30 @@
             tooltipPosition="bottom"
             (onClick)="predictPixelsEverySlice()"
           ></p-button>
-          <p-button
-            label="Clear annotations"
-            icon="pi pi-eraser"
-            size="small"
-            severity="secondary"
-            [text]="true"
-            [disabled]="busy()"
-            pTooltip="Remove the scribbles of this slice (the classifier stays)"
-            tooltipPosition="bottom"
-            (onClick)="clearAnnotations('pixel')"
-          ></p-button>
+          <div class="ms-clear">
+            <p-button
+              label="Clear annotations"
+              icon="pi pi-eraser"
+              size="small"
+              severity="secondary"
+              [text]="true"
+              [disabled]="busy()"
+              pTooltip="Remove the scribbles of this slice (the classifier stays)"
+              tooltipPosition="bottom"
+              (onClick)="clearAnnotations('pixel')"
+            ></p-button>
+            <p-button
+              label="Clear classification"
+              icon="pi pi-times-circle"
+              size="small"
+              severity="secondary"
+              [text]="true"
+              [disabled]="busy()"
+              pTooltip="Remove the class regions of this slice; the scribbles and the classifier stay"
+              tooltipPosition="bottom"
+              (onClick)="clearClassification('pixel')"
+            ></p-button>
+          </div>
         </div>
         <ng-container
           [ngTemplateOutlet]="classifierOptions"
@@ -390,17 +403,30 @@
             tooltipPosition="bottom"
             (onClick)="applyObjectsToAll()"
           ></p-button>
-          <p-button
-            label="Clear annotations"
-            icon="pi pi-eraser"
-            size="small"
-            severity="secondary"
-            [text]="true"
-            [disabled]="busy()"
-            pTooltip="Remove the labels given on this slice (the classifier stays)"
-            tooltipPosition="bottom"
-            (onClick)="clearAnnotations('object')"
-          ></p-button>
+          <div class="ms-clear">
+            <p-button
+              label="Clear annotations"
+              icon="pi pi-eraser"
+              size="small"
+              severity="secondary"
+              [text]="true"
+              [disabled]="busy()"
+              pTooltip="Remove the labels given on this slice (the classifier stays)"
+              tooltipPosition="bottom"
+              (onClick)="clearAnnotations('object')"
+            ></p-button>
+            <p-button
+              label="Clear classification"
+              icon="pi pi-times-circle"
+              size="small"
+              severity="secondary"
+              [text]="true"
+              [disabled]="busy()"
+              pTooltip="Give this slice's predicted objects back what they were; the labels and the classifier stay"
+              tooltipPosition="bottom"
+              (onClick)="clearClassification('object')"
+            ></p-button>
+          </div>
         </div>
         <ng-container
           [ngTemplateOutlet]="classifierOptions"

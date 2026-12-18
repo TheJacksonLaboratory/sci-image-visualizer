@@ -113,6 +113,7 @@ function fakeService() {
       return { label: 'A' };
     }),
     clearAnnotations: jest.fn(() => 2),
+    clearClassification: jest.fn(() => 3),
     classifyObjects: jest.fn(async () => 4),
     classifyNewView: jest.fn(async () => 5),
     predictPixelsEverySlice: jest.fn(async () => 8),
@@ -290,6 +291,25 @@ describe('MicroSamToolContribution', () => {
     panel.setFilled(false);
     panel.setFilled(true);
     expect(setRegionStyle).toHaveBeenLastCalledWith({ fillOpacity: 0.3 });
+    teardown();
+  });
+
+  it('has a Clear classification under Clear annotations in both classification sections', () => {
+    const { host, service, render, openSection, message, teardown } = mount();
+    openSection('Pixel classification');
+    openSection('Object classification');
+    render();
+    const stacks = Array.from(host.querySelectorAll('.ms-clear')).map((d) =>
+      Array.from(d.querySelectorAll('p-button')).map((b) => b.textContent?.trim()),
+    );
+    expect(stacks).toEqual([
+      ['Clear annotations', 'Clear classification'],
+      ['Clear annotations', 'Clear classification'],
+    ]);
+    const panel = TestBedPanel();
+    panel.clearClassification('pixel');
+    expect(service.clearClassification).toHaveBeenCalledWith(expect.anything(), 'pixel');
+    expect(message()).toBe('3 class regions cleared.');
     teardown();
   });
 

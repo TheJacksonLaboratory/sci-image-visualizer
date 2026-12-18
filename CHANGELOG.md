@@ -57,12 +57,13 @@ file was added.
     24 tiles a move. The classified tiles in view are then traced as one class map, so a class spread over
     several tiles is one region, without the tiles' edges.
     **Apply to all slices** classifies every slice of a stack (micro-sam's Apply to Volume), and
-    **Clear annotations** removes the slice's scribbles;
+    **Clear annotations** removes the slice's scribbles, **Clear classification** its class regions;
   - **object classification**, as micro-sam's: press a class's **Label**, then click objects on the view:
     each click labels the object under it, marked by a dot in the class colour (selected outlines are
     labelled at once). Train, predict the others (`properties.confidence`), correct and retrain;
     **Classify view** predicts without training again, **Apply to all slices** classifies every slice and
-    **Clear annotations** gives the slice's labelled objects back what they were;
+    **Clear annotations** gives the slice's labelled objects back what they were, **Clear
+    classification** its predicted objects (a prediction remembers what the object was);
   - **batch classification** (micro-sam's batch annotators): with **Classify each new image or slice**,
     each image or slice opened is classified with the classifier kept, once, its objects segmented first
     when it has none; what is labelled on each image trains the classifier together;

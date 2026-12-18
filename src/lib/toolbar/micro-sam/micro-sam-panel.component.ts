@@ -639,6 +639,18 @@ export class MicroSamPanelComponent implements OnInit {
     this.say(n ? `${n} annotations cleared.` : 'No annotations on this slice.');
   }
 
+  /** Clear the classification of the slice on screen (class regions, or predicted classes). */
+  clearClassification(task: ClassifierTask): void {
+    const n = this.service().clearClassification(this.viz, task);
+    this.say(
+      n
+        ? task === 'pixel'
+          ? `${n} class regions cleared.`
+          : `${n} predicted objects cleared.`
+        : 'No classification on this slice.',
+    );
+  }
+
   /** Whether each new image or slice is classified for `task`. */
   autoOn(task: ClassifierTask): boolean {
     return this.autoClassify()[task];

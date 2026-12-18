@@ -177,6 +177,12 @@
   margin-top: 0.4rem;
 }
 
+.ms-clear {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .ms-opacity {
   display: flex;
   align-items: center;

@@ -103,14 +103,16 @@ outlines, **Opacity** sets how much of the image shows through). Pan or zoom out
 tile, at the scale you trained at (**Extend to the view** turns this off). Paint more where it is wrong and
 train again; strokes on other slices or images add to the
 training. **Classify view** applies the classifier to a new view without training, **Apply to all slices**
-to every slice of a stack, and **Clear annotations** removes this slice's strokes.
+to every slice of a stack, **Clear annotations** removes this slice's strokes, and **Clear
+classification** its class regions.
 
 **Classify objects.** Segment objects first (automatically, with Cellpose-SAM, or by hand). Click **Label**
 beside a class, then click a few objects of that class on the view: each one clicked is labelled, and a dot
 in the class colour marks it. Do the same for each class (Esc, or **Label** again, stops). Click **Train &
 predict**: the other objects in the view get a class and a confidence. To correct one, label it with the
 right class and train again. **Classify view** classifies a new view without training, **Apply to all
-slices** every slice's objects, and **Clear annotations** removes this slice's labels.
+slices** every slice's objects, **Clear annotations** removes this slice's labels, and **Clear
+classification** its predicted classes.
 
 **Classify image after image.** Train on a first image, then turn on **Classify each new image or slice**:
 each image or slice you open is classified at once with the classifier kept (its objects segmented first,

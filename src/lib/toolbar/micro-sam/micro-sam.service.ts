@@ -1234,6 +1234,35 @@ export class MicroSamService {
     return n;
   }
 
+  /**
+   * Clear the classification of the slice on screen: the pixel classifier's class regions (the
+   * class map stops following the view until the next classification), or the object
+   * classifier's predictions (each predicted object gets back what it was). The annotations and
+   * the classifier stay. Returns how many regions were cleared.
+   */
+  clearClassification(viz: MicroSamTarget, task: ClassifierTask): number {
+    const regions = viz.getRegions();
+    if (task === 'pixel') {
+      const kept = regions.filter((r) => r.source !== MICRO_SAM_PIXEL_SOURCE);
+      this.pixelGrid = null;
+      const n = regions.length - kept.length;
+      if (n) viz.setRegions(kept);
+      return n;
+    }
+    let n = 0;
+    for (const r of regions) {
+      if (r.properties?.['microSam'] !== PREDICTED) continue;
+      const { microSam: _m, microSamWas: was, confidence: _c, ...rest } = r.properties ?? {};
+      const before = was as { label?: string; color?: string } | undefined;
+      r.label = before?.label ?? '';
+      if (before?.color) r.color = before.color;
+      r.properties = rest;
+      n++;
+    }
+    if (n) viz.setRegions(regions);
+    return n;
+  }
+
   /** The image and slice a key of the classifiers' state starts with. */
   private viewKey(slice: number): string {
     return `${this.imageId()}|${slice}`;
@@ -1879,8 +1908,8 @@ interface ObjectPrediction {
 /** Label `r` with class `c` for the object classifier, keeping what it was (see `clearAnnotations`). */
 function labelRegion(r: Region, c: MicroSamClass): void {
   const { confidence: _dropped, microSamWas, ...rest } = r.properties ?? {};
-  // Labelled before: what it was before that; else what it is (an object, or a prediction).
-  const was = r.properties?.['microSam'] === LABELLED ? microSamWas : { label: r.label, color: r.color };
+  // Labelled or predicted before: what it was before that; else what it is.
+  const was = r.properties?.['microSam'] ? microSamWas : { label: r.label, color: r.color };
   r.label = c.name;
   r.color = c.color;
   r.properties = { ...rest, microSam: LABELLED, ...(was ? { microSamWas: was } : {}) };
@@ -1894,9 +1923,16 @@ function regionContainsDot(r: Region, d: LabelDot): boolean {
 /** Write the predicted classes to their regions, in place; returns how many. */
 function applyPredictions(predictions: ObjectPrediction[]): number {
   for (const { region: r, name, color, confidence } of predictions) {
+    // What it was before its first prediction (see clearClassification).
+    const was = r.properties?.['microSam'] ? r.properties['microSamWas'] : { label: r.label, color: r.color };
     r.label = name;
     r.color = color;
-    r.properties = { ...(r.properties ?? {}), microSam: PREDICTED, confidence };
+    r.properties = {
+      ...(r.properties ?? {}),
+      microSam: PREDICTED,
+      confidence,
+      ...(was ? { microSamWas: was } : {}),
+    };
   }
   return predictions.length;
 }
