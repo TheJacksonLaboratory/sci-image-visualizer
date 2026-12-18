@@ -40,6 +40,9 @@ import {
   sliceRegions,
 } from './micro-sam-regions';
 import { propagatePrompts } from './propagation';
+import type { IImageInfo } from '../../contracts/image.contract';
+import { SimpleSliceAccessService } from '../../implementations/simple-slice-access.service';
+import { sliceFileReader } from './slice-files';
 import { FramePixels, StackFrames, openStackFrames, stackBounds } from './stack-frames';
 import { autoSegmentDefaults } from './unisam2-postprocess';
 
@@ -137,10 +140,13 @@ export class MicroSamService {
   private embedding: { key: string; embedding: SamEmbedding; image: EmbeddingImage } | null = null;
   /** The outlines and the classifiers, off the main thread. */
   private readonly compute = new MicroSamComputeClient();
+  /** The image the dialog works on (see {@link setImage}). */
+  private image: IImageInfo | null = null;
 
   constructor(
     private readonly sam: SamSessionService,
     @Optional() @Inject(TILE_ACCESS_PORT) private readonly tiles: TileAccessPort | null = null,
+    @Optional() private readonly sliceFiles: SimpleSliceAccessService | null = null,
   ) {
     const current = sam.getModel();
     this.modelId = current.sam2 ? current.id : DEFAULT_SAM2_MODEL_ID;
@@ -656,11 +662,28 @@ export class MicroSamService {
     });
   }
 
+  /**
+   * The image the dialog works on (the panel follows the host's): a stack whose slices are files
+   * of their own is read from them (see {@link openStackFrames}).
+   */
+  setImage(info: IImageInfo | null): void {
+    this.image = info;
+  }
+
   /** The view (or the drawn `area` of it) as a stack of frames, from the library's crop engines. */
   private async frames(viz: MicroSamTarget, area?: ImageRect | null): Promise<StackFrames> {
-    const frames = await openStackFrames(viz, { current: displaySlice(viz), tiles: this.tiles, area });
+    const files = sliceFileReader(this.image, (url) => this.fetchSlice(url));
+    const frames = await openStackFrames(viz, { current: displaySlice(viz), tiles: this.tiles, area, files });
     if (!frames) throw new Error(area ? 'The rectangle is outside the view.' : 'Nothing on screen to work on.');
     return frames;
+  }
+
+  /** A slice file's bytes, with the host's auth (the backends' own slice access). */
+  private async fetchSlice(url: string): Promise<Blob> {
+    const local = this.sliceFiles ? await this.sliceFiles.fetchAsBlobUrl(url) : url;
+    const res = await fetch(local);
+    if (!res.ok) throw new Error(`Could not read a slice file (${res.status}).`);
+    return res.blob();
   }
 
   /** The slice on screen encoded, with its feature map (reused while the view is unchanged). */

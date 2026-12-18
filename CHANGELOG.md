@@ -30,10 +30,11 @@ file was added.
   - **import and export of classifiers** as `*.forest.json`, the format the JIT micro-sam worker reads and
     writes, so a classifier trained in the browser runs on the server and the other way round.
     The pixels come from the library's crop engines: the browser slide-crop Cellpose-SAM uses, and the
-    tile server's crop for slices the viewer does not hold. A host can hide the tool with
-    `toolbarTools.microSam = false`. The models load through the shared SAM session, so the
-    one-model-per-tab rule holds, without changing the model the Segment toolbar uses. Cancel stops a
-    run without changing any region.
+    tile server's crop for slices the viewer does not hold. A stack opened from a local folder of images
+    is read from its slice files, every slice the same way, so 3-D runs and propagation work on it too.
+    A host can hide the tool with `toolbarTools.microSam = false`. The models load through the shared
+    SAM session, so the one-model-per-tab rule holds, without changing the model the Segment toolbar
+    uses. Cancel stops a run without changing any region.
   - **On the GPU, off the page's thread.** The memory attention, memory encoder, mask decoder and
     UniSAM2 head run on WebGPU where the browser has it (15–20× faster than WASM: a 3-object, 44-slice
     propagation takes seconds where it took minutes), with WASM when it does not; the single-mask

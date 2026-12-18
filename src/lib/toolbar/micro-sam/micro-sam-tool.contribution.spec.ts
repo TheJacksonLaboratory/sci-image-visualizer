@@ -41,6 +41,7 @@ function fakeService() {
     ],
     getModelId: () => 'microsam2-hvit-t-cells',
     setModel: jest.fn(),
+    setImage: jest.fn(),
     autoDefaults: jest.fn(() => ({ ...DEFAULTS })),
     cancel: jest.fn(),
     segmentAutomatically: jest.fn(async () => 4),
@@ -107,6 +108,13 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('MicroSamToolContribution', () => {
   afterEach(() => document.body.replaceChildren());
+
+  it("follows the host's image, so a stack of slice files is read from its files", () => {
+    const { service, render, teardown } = mount();
+    render();
+    expect(service.setImage).toHaveBeenCalledWith({ urls: ['a.png'] });
+    teardown();
+  });
 
   it('is a valid dialog tool', () => {
     const { tool } = mount();

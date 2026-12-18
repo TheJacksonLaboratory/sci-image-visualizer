@@ -129,6 +129,9 @@ export class MicroSamPanelComponent implements OnInit {
         this.progress.set(download >= 0 ? download : s.runProgress$.value);
       });
     s.changed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.refreshClasses());
+    this.ctx()
+      .imageInfo$.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((info) => s.setImage(info));
   }
 
   // ── view helpers ──────────────────────────────────────────────────────────

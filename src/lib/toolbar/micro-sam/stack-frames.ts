@@ -10,6 +10,7 @@ import {
   fetchCrop,
   sampleCaptureRect,
 } from '../segmentation/view-at-scale';
+import type { SliceFileReader } from './slice-files';
 
 /** RGBA pixels of one frame. */
 export interface FramePixels {
@@ -35,8 +36,9 @@ export interface StackFrames {
   width: number;
   height: number;
   /** Where the other slices come from: none (`screen`: the slice on screen only), the
-   *  backend's loaded slices (`cache`) or the tile server's crops (`tiles`). */
-  source: 'screen' | 'cache' | 'tiles';
+   *  backend's loaded slices (`cache`), the tile server's crops (`tiles`) or each slice's own
+   *  image file (`files`: every slice, the one on screen too). */
+  source: 'screen' | 'cache' | 'tiles' | 'files';
   /** Read slice `z` (a fresh buffer: it may be transferred to a worker). */
   read(z: number): Promise<FramePixels>;
 }
@@ -60,13 +62,21 @@ export const MAX_FRAME_PIXELS = 2048 * 2048;
  *   backend holds that slice (Plotly's frames), else from the tile server's crop of the
  *   same area (`fetchCrop`), at the frame size, so every slice lines up. With neither,
  *   the stack has the one slice on screen.
+ * - a stack whose slices are image files of their own (`files`, a local folder: no tile
+ *   server holds it) is read from those files, every slice (the one on screen too), at full
+ *   resolution up to {@link MAX_FRAME_PIXELS}: so its slices line up and are read alike.
  *
  * `area` (image coordinates) is a drawn region: the frames cover its part inside the
  * view. Null when nothing is on screen or the area misses the view.
  */
 export async function openStackFrames(
   viz: StackSource,
-  opts: { current: number; tiles?: TileAccessPort | null; area?: ImageRect | null },
+  opts: {
+    current: number;
+    tiles?: TileAccessPort | null;
+    area?: ImageRect | null;
+    files?: SliceFileReader | null;
+  },
 ): Promise<StackFrames | null> {
   const capture = captureView(viz);
   if (!capture) return null;
@@ -74,6 +84,7 @@ export async function openStackFrames(
   if (!area) return null;
   const box = { x0: area.x, y0: area.y, x1: area.x + area.width, y1: area.y + area.height };
   const depth = Math.max(1, currentSliceCount(viz));
+  if (opts.files && depth > 1) return fileFrames(opts.files, area, depth, opts.current);
 
   // The slice on screen: the slide-crop, else the screen readback.
   let first: FramePixels;
@@ -136,6 +147,17 @@ export async function openStackFrames(
   }
   // Only the slice on screen can be read: `current` still names it.
   return screenOnly;
+}
+
+/** Every slice from its own file: the area on whole pixels, within {@link MAX_FRAME_PIXELS}. */
+function fileFrames(files: SliceFileReader, area: ImageRect, depth: number, current: number): StackFrames {
+  const x = Math.floor(area.x);
+  const y = Math.floor(area.y);
+  const rect = { x, y, width: Math.ceil(area.x + area.width) - x, height: Math.ceil(area.y + area.height) - y };
+  const k = Math.min(1, Math.sqrt(MAX_FRAME_PIXELS / (rect.width * rect.height)));
+  const width = Math.max(1, Math.floor(rect.width * k));
+  const height = Math.max(1, Math.floor(rect.height * k));
+  return { depth, current, rect, width, height, source: 'files', read: (z) => files(z, rect, width, height) };
 }
 
 /** A cut-out within {@link MAX_FRAME_PIXELS} (area-averaged down when larger). */

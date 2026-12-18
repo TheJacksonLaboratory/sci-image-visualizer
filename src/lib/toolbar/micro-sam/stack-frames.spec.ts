@@ -1,7 +1,7 @@
 import { of } from 'rxjs';
 
 import type { TileAccessPort } from '../../contracts/ports/tile-access.port';
-import { openStackFrames, stackBounds } from './stack-frames';
+import { MAX_FRAME_PIXELS, openStackFrames, stackBounds } from './stack-frames';
 
 /** A w×h readback over an image twice its size (2 image px per screen px). */
 function viz(depth: number, w = 4, h = 4) {
@@ -56,6 +56,34 @@ describe('stack frames', () => {
       { x: 0, y: 0, width: 32, height: 32 },
       3,
     );
+  });
+
+  it('a stack of slice files reads every slice from its file, on whole pixels, before the tile server', async () => {
+    const files = jest.fn(async (z: number, _r: unknown, width: number, height: number) => ({
+      data: new Uint8ClampedArray(width * height * 4).fill(z),
+      width,
+      height,
+    }));
+    const tiles = { zoomOnRegion: jest.fn(() => of(new ArrayBuffer(0))) } as unknown as TileAccessPort;
+    const area = { x: 1.5, y: 2.2, width: 4, height: 3 };
+    const f = (await openStackFrames(viz(5), { current: 2, tiles, files, area }))!;
+    expect(f).toMatchObject({ depth: 5, current: 2, source: 'files', width: 5, height: 4 });
+    expect(f.rect).toEqual({ x: 1, y: 2, width: 5, height: 4 });
+    // The slice on screen too, so every slice is read alike.
+    expect((await f.read(2)).data[0]).toBe(2);
+    expect((await f.read(4)).data[0]).toBe(4);
+    expect(files).toHaveBeenCalledWith(4, f.rect, 5, 4);
+    expect(tiles.zoomOnRegion).not.toHaveBeenCalled();
+  });
+
+  it('a large area of slice files is read coarser, within the frame budget', async () => {
+    const files = jest.fn();
+    const big = { x: 0, y: 0, width: 8, height: 8 };
+    const huge = viz(3);
+    (huge as { getTrueImageSize: () => unknown }).getTrueImageSize = () => ({ width: 8, height: 8 });
+    const f = (await openStackFrames(huge, { current: 0, files, area: big }))!;
+    expect(f.width * f.height).toBeLessThanOrEqual(MAX_FRAME_PIXELS);
+    expect([f.width, f.height]).toEqual([8, 8]);
   });
 
   it('stackBounds samples at most maxSlices slices, evenly, including both ends', async () => {
