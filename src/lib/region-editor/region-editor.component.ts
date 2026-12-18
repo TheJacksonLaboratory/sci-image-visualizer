@@ -205,6 +205,16 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   private colors3d = new Map<string, string>();
   /** Their names, for the class lists' toggles (a new set per change, for OnPush). */
   protected shown3dNames: ReadonlySet<string> = new Set();
+  /**
+   * In a volume view: the classes that are one object each over the stack (each region of the
+   * class has the same `properties.objectId`: micro-sam's objects, "Object 12" on every slice it
+   * spans), with their regions' colour. {@link toggleObjects3d} shows them all in 3D, each its
+   * own surface: they are rarely all on the slice shown, so the class list lists few of them.
+   */
+  protected objectClasses: readonly string[] = [];
+  private objectColors = new Map<string, string>();
+  /** The objects are shown in 3D: those found later join them (see {@link syncObjects3d}). */
+  protected objects3d = false;
   /** The classes hidden from view (their regions, source features and surfaces). */
   protected hiddenClasses: ReadonlySet<string> = new Set();
   /** Whether a region set's class hierarchy is shown as a tree (rather than the class list). */
@@ -355,6 +365,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
         const counting = this.stackCounts;
         this.volumeView = volume;
         this.resetVolumes();
+        this.recomputeObjectClasses();
         this.changed();
         if (this.stackCounts !== counting) void this.refreshSource();
       });
@@ -381,6 +392,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
       .getRegionClasses3d$?.()
       ?.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((groups) => {
+        if (!groups.length) this.objects3d = false;
         this.shown3d = new Map(groups.map((g) => [g.key, [...g.classes]]));
         this.shown3dNames = new Set(this.shown3d.keys());
         this.highlighted3d = '';
@@ -607,6 +619,66 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     this.updateSelectionHighlight();
   }
 
+  /**
+   * Show every object in the volume view, each its own surface in its colour (see
+   * {@link objectClasses}), or hide them all.
+   */
+  protected toggleObjects3d(): void {
+    this.objects3d = !this.objects3d;
+    const next = new Map(this.shown3d);
+    for (const name of this.objectClasses) {
+      if (this.objects3d) next.set(name, [name]);
+      else next.delete(name);
+    }
+    this.setShown3d(next);
+  }
+
+  /** While the objects are shown in 3D, those a run adds join them and those removed go. */
+  private syncObjects3d(before: readonly string[]): void {
+    if (!this.objects3d) return;
+    const now = new Set(this.objectClasses);
+    const next = new Map(this.shown3d);
+    for (const name of before) if (!now.has(name)) next.delete(name);
+    for (const name of now) if (!next.has(name)) next.set(name, [name]);
+    if (next.size !== this.shown3d.size || [...next.keys()].some((k) => !this.shown3d.has(k)))
+      this.setShown3d(next);
+  }
+
+  private setShown3d(next: Map<string, string[]>): void {
+    this.shown3d = next;
+    this.shown3dNames = new Set(next.keys());
+    this.changed();
+    this.show3d(this.groups3d());
+    this.updateSelectionHighlight();
+  }
+
+  /** The classes one object each over the stack, and their colours (see {@link objectClasses}). */
+  private recomputeObjectClasses(): void {
+    const before = this.objectClasses;
+    const ids = new Map<string, unknown>();
+    const colors = new Map<string, string>();
+    const mixed = new Set<string>();
+    if (this.volumeView) {
+      for (const r of this.regionApi.getSliceAnnotationRegions()) {
+        const label = r.label;
+        if (!label || mixed.has(label)) continue;
+        const id = r.properties?.['objectId'];
+        if (id === undefined || id === null || (ids.has(label) && ids.get(label) !== id)) {
+          mixed.add(label);
+          continue;
+        }
+        ids.set(label, id);
+        if (r.color && !colors.has(label)) colors.set(label, r.color);
+      }
+    }
+    const names = [...ids.keys()].filter((l) => !mixed.has(l));
+    const same = names.length === before.length && names.every((n, i) => n === before[i]);
+    this.objectColors = colors;
+    if (same) return;
+    this.objectClasses = names;
+    this.syncObjects3d(before);
+  }
+
   /** Hide (or show again) these classes' regions, wherever they are drawn. */
   /** Classes that can be drawn as individual cells in spatial 3D, and those that are. */
   protected cellableClasses: ReadonlySet<string> = new Set();
@@ -625,7 +697,8 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     const titles = new Map((this.classHierarchy ?? []).map((n) => [n.name, n.title]));
     return [...this.shown3d].map(([key, classes]) => {
       const title = titles.get(key);
-      return { key, classes, color: this.treeColor(key), label: title ? `${key} · ${title}` : key };
+      const color = this.objectColors.get(key) ?? this.treeColor(key);
+      return { key, classes, color, label: title ? `${key} · ${title}` : key };
     });
   }
 
@@ -1085,6 +1158,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     this.classCounts = counts;
     this.treeCounts = tree;
     this.updateDisplayClasses();
+    this.recomputeObjectClasses();
   }
 
   /** Rebuild the panel's display order — most-used classes first, then by name. A class only

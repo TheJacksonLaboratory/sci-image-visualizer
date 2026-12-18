@@ -31,6 +31,19 @@
         (onClick)="toggleThroughVolume()"
       >
       </p-button>
+      @if (objectClasses.length) {
+        <p-button
+          icon="pi pi-box"
+          size="small"
+          [text]="!objects3d"
+          [attr.aria-pressed]="objects3d"
+          [pTooltip]="'Show the ' + objectClasses.length + ' objects in 3D, each its own surface in its colour.'"
+          tooltipPosition="bottom"
+          ariaLabel="Objects in 3D"
+          (onClick)="toggleObjects3d()"
+        >
+        </p-button>
+      }
     }
     <span class="toolbar-separator"></span>
     <!-- New regions are now created from the diagram toolbar

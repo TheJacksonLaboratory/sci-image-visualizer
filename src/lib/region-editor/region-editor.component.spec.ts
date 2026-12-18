@@ -2048,6 +2048,39 @@ describe('RegionEditorComponent with a region source', () => {
     expect([...(component as any).shown3dNames]).toEqual(['MB']);
   });
 
+  it('shows every object in 3D, each its own surface in its colour, with one toggle', async () => {
+    const show = jest.fn(async (_groups: Array<{ key: string }>) => undefined);
+    const obj = (id: number, label: string, objectId: number | undefined, z: number, color = '#abcdef') =>
+      Object.assign(new Region(), { id, label, color, z, properties: objectId === undefined ? {} : { objectId } });
+    let regions = [
+      obj(10, 'Object 1', 1, 0, '#e6194b'),
+      obj(11, 'Object 1', 1, 1, '#e6194b'),
+      obj(12, 'Object 2', 2, 3, '#3cb44b'),
+      // A class of many objects (labelled by a classifier), and one without ids: not objects.
+      obj(13, 'Neuron', 3, 0),
+      obj(14, 'Neuron', 4, 0),
+      obj(15, 'MB', undefined, 2),
+    ];
+    Object.assign(api, { showRegionClasses3d: show, getSliceAnnotationRegions: () => regions });
+    expect((component as any).objectClasses).toEqual([]); // not in a volume view
+    volume$.next(true);
+    expect((component as any).objectClasses).toEqual(['Object 1', 'Object 2']);
+
+    (component as any).toggleObjects3d();
+    expect(show).toHaveBeenLastCalledWith([
+      { key: 'Object 1', classes: ['Object 1'], color: '#e6194b', label: 'Object 1' },
+      { key: 'Object 2', classes: ['Object 2'], color: '#3cb44b', label: 'Object 2' },
+    ]);
+
+    // A run finds another object: it joins them.
+    regions = [...regions, obj(16, 'Object 3', 5, 2, '#4363d8')];
+    (component as any).recomputeClassCounts();
+    expect(show.mock.lastCall?.[0]?.map((g) => g.key)).toEqual(['Object 1', 'Object 2', 'Object 3']);
+
+    (component as any).toggleObjects3d();
+    expect(show).toHaveBeenLastCalledWith([]);
+  });
+
   it('repaints the surfaces shown in 3D when a class colour changes', async () => {
     const show = jest.fn(async () => undefined);
     (api as unknown as { showRegionClasses3d: typeof show }).showRegionClasses3d = show;

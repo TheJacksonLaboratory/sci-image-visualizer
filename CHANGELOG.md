@@ -35,6 +35,10 @@ file was added.
     A host can hide the tool with `toolbarTools.microSam = false`. The models load through the shared
     SAM session, so the one-model-per-tab rule holds, without changing the model the Segment toolbar
     uses. Cancel stops a run without changing any region.
+  - **Objects in 3D.** In the Volume view, the Region Editor's <i class="pi pi-box"></i> button shows every
+    object (each class whose regions share one `properties.objectId`, as micro-sam's objects do) as its
+    own surface in its colour, rebuilt from its outlines on every slice. Objects a later run adds join
+    them. The class list shows few of them, because most objects aren't on the slice on screen.
   - **On the GPU, off the page's thread.** The memory attention, memory encoder, mask decoder and
     UniSAM2 head run on WebGPU where the browser has it (15–20× faster than WASM: a 3-object, 44-slice
     propagation takes seconds where it took minutes), with WASM when it does not; the single-mask
