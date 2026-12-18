@@ -53,6 +53,34 @@ export const MAX_AUTO_VOLUME_VOXELS = 24_000_000;
 const AUTO_BLOCK = 4;
 const AUTO_HALO = 2;
 
+/**
+ * The largest tensor of a UniSAM2 head run on `z` slices: 32 channels of `(z + 2)` padded
+ * 1026² slices (browser-onnx-tools' WebGPU export keeps every other tensor smaller).
+ * 1.25 GiB for a full block of 8 slices.
+ */
+export function headPeakBytes(z: number): number {
+  return 4 * 32 * (z + 2) * 1026 * 1026;
+}
+
+/**
+ * onnxruntime-web 1.26's WebGPU EP returns garbage, without an error, once a tensor passes
+ * 2 GiB, even where the adapter allows 4 GB buffers (Apple M1 Max, Chrome).
+ */
+const WEBGPU_TENSOR_CAP = 2 ** 31 - 1;
+
+/** The largest tensor the WebGPU device runs correctly: its buffer limits, at most 2 GiB. */
+async function gpuTensorLimit(): Promise<number> {
+  try {
+    const device = (await ort.env.webgpu.device) as unknown as {
+      limits?: { maxStorageBufferBindingSize?: number; maxBufferSize?: number };
+    };
+    const l = device?.limits;
+    return Math.min(WEBGPU_TENSOR_CAP, l?.maxStorageBufferBindingSize ?? Infinity, l?.maxBufferSize ?? Infinity);
+  } catch {
+    return WEBGPU_TENSOR_CAP;
+  }
+}
+
 interface TrackState {
   tracker: Sam2Tracker;
   bounds: PercentileBounds | null;
@@ -114,12 +142,21 @@ export type Sam2Checkpoint = () => Promise<void>;
 const noCheckpoint: Sam2Checkpoint = () => Promise.resolve();
 
 /** A graph whose run fails on the GPU, and which would not fit in WASM's memory. */
-export class Sam2GpuOnlyError extends Error {}
+export class Sam2GpuOnlyError extends Error {
+  /** `reason`: the GPU's own error, when the run failed there. */
+  constructor(
+    message: string,
+    readonly reason?: unknown,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * One ONNX graph on its execution providers. When a run fails on WebGPU (a kernel the
- * WebGPU EP lacks, e.g. the UniSAM2 head's 3-D convolutions), the graph is rebuilt on
- * WASM and the run repeated there; it stays on WASM from then on.
+ * WebGPU EP lacks or gets wrong), the graph is rebuilt on WASM and the run repeated
+ * there; it stays on WASM from then on. A GPU-only run that fails leaves the graph on
+ * the GPU: its input may just have been too large for the GPU's memory.
  */
 export class Sam2Graph {
   private bytes: ArrayBuffer | null;
@@ -151,24 +188,43 @@ export class Sam2Graph {
     return this.session.outputNames;
   }
 
-  /** Run it; `gpuOnly`: throw {@link Sam2GpuOnlyError} instead of falling back to WASM. */
+  /**
+   * Run it; `gpuOnly`: throw {@link Sam2GpuOnlyError} instead of falling back to WASM.
+   * `peakBytes`: the run's largest tensor. A GPU whose buffers cannot hold it would return
+   * garbage, so the run is treated as failing there (GPU-only: refused; otherwise on WASM).
+   */
   async run(
     feeds: ort.InferenceSession.FeedsType,
-    opts: { gpuOnly?: boolean } = {},
+    opts: { gpuOnly?: boolean; peakBytes?: number } = {},
   ): Promise<ort.InferenceSession.ReturnType> {
     if (!this.onGpu && opts.gpuOnly) throw new Sam2GpuOnlyError(`${this.name} does not run on the GPU here.`);
+    if (this.onGpu && opts.peakBytes && opts.peakBytes > (await gpuTensorLimit())) {
+      const gb = (opts.peakBytes / 2 ** 30).toFixed(2);
+      if (opts.gpuOnly)
+        throw new Sam2GpuOnlyError(`${this.name} needs ${gb} GiB GPU buffers, more than this GPU has.`);
+      console.warn(`[SIV] ${this.name} needs ${gb} GiB GPU buffers, more than this GPU has; it runs on WASM.`);
+      await this.toWasm();
+      return this.session.run(feeds);
+    }
     try {
       return await this.session.run(feeds);
     } catch (err) {
       if (!this.onGpu || !this.gpu) throw err;
+      if (opts.gpuOnly) {
+        console.warn(`[SIV] ${this.name} failed on WebGPU.`, err);
+        throw new Sam2GpuOnlyError(`${this.name} failed on the GPU.`, err);
+      }
       console.warn(`[SIV] ${this.name} failed on WebGPU; it runs on WASM from now on.`, err);
-      const bytes = this.bytes as ArrayBuffer;
-      this.bytes = null;
-      void this.session.release?.();
-      this.session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
-      if (opts.gpuOnly) throw new Sam2GpuOnlyError(`${this.name} does not run on the GPU here.`);
+      await this.toWasm();
       return this.session.run(feeds);
     }
+  }
+
+  private async toWasm(): Promise<void> {
+    const bytes = this.bytes as ArrayBuffer;
+    this.bytes = null;
+    void this.session.release?.();
+    this.session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
   }
 
   release(): void {
@@ -347,7 +403,10 @@ export class Sam2Engine implements Sam2Graphs {
     slices.forEach((t, k) => {
       for (let ch = 0; ch < c; ch++) input.set(t.data.subarray(ch * hw, (ch + 1) * hw), (ch * z + k) * hw);
     });
-    const out = await head.run({ [head.inputNames[0]]: new ort.Tensor('float32', input, [1, c, z, h, w]) }, opts);
+    const out = await head.run(
+      { [head.inputNames[0]]: new ort.Tensor('float32', input, [1, c, z, h, w]) },
+      { ...opts, peakBytes: headPeakBytes(z) },
+    );
     const pred = out['prediction'] ?? out[head.outputNames[0]];
     return { data: pred.data as Float32Array, z, size: (pred.dims as number[])[3] };
   }
@@ -438,18 +497,18 @@ export class Sam2Engine implements Sam2Graphs {
       const ctx: Tensor32[] = [];
       for (let k = c0; k < c1; k++) ctx.push(v.feats.get(k) as Tensor32);
       await checkpoint();
-      // A block's output is 5 × (up to 8) × 1024² values plus larger intermediates: on WASM
-      // that runs out of memory (std::bad_alloc) and leaves the worker unusable, so 3-D
-      // needs the head on the GPU.
+      // A block's output is 5 × (up to 8) × 1024² values, and its largest intermediates are
+      // ~2.7 GB: on WASM that runs out of memory (std::bad_alloc) and leaves the worker
+      // unusable, so 3-D needs the head on the GPU.
       let pred: { data: Float32Array; z: number; size: number };
       try {
         pred = await this.runHead(ctx, { gpuOnly: true });
       } catch (err) {
         if (!(err instanceof Sam2GpuOnlyError)) throw err;
         throw new Error(
-          "3-D automatic segmentation needs the GPU, and this model's automatic-segmentation head " +
-            'does not run on WebGPU here (on the CPU a stack runs out of memory). Segment slice ' +
-            'works slice by slice, more slowly, on the CPU.',
+          '3-D automatic segmentation needs the GPU, and the automatic-segmentation head could not ' +
+            'run on it here (no WebGPU, or not enough GPU memory for a block of 8 slices; on the CPU ' +
+            'a stack runs out of memory). Segment slice works slice by slice.',
         );
       }
       const hw = v.width * v.height;

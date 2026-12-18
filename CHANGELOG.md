@@ -34,12 +34,16 @@ file was added.
     `toolbarTools.microSam = false`. The models load through the shared SAM session, so the
     one-model-per-tab rule holds, without changing the model the Segment toolbar uses. Cancel stops a
     run without changing any region.
-  - **On the GPU, off the page's thread.** The memory attention, memory encoder and mask decoder run on
-    WebGPU where the browser has it (15–20× faster than WASM: a 3-object, 44-slice propagation takes
-    seconds where it took minutes), with WASM when it does not; the single-mask decoder stays on WASM
-    (its `GatherElements` shader fails on onnxruntime-web 1.26's WebGPU). A graph that fails on WebGPU
-    (the UniSAM2 head's 3-D convolutions) is rebuilt on WASM; 3-D automatic segmentation, which runs out
-    of WASM memory, then says so instead. The outlines and the classifiers (features, training,
+  - **On the GPU, off the page's thread.** The memory attention, memory encoder, mask decoder and
+    UniSAM2 head run on WebGPU where the browser has it (15–20× faster than WASM: a 3-object, 44-slice
+    propagation takes seconds where it took minutes), with WASM when it does not; the single-mask
+    decoder stays on WASM (its `GatherElements` shader fails on onnxruntime-web 1.26's WebGPU). The
+    head is the re-exported one, fetched again once (`unisam2_decoder.fp16w.onnx?v=3`): its Conv3d
+    rewritten as Conv2d over the slices, which WebGPU runs, and every tensor of an 8-slice block kept
+    under 2 GiB, past which onnxruntime-web's WebGPU returns garbage without an error
+    (browser-onnx-tools). A graph that fails on WebGPU is rebuilt on WASM, and a head run larger than
+    the GPU's buffers (at most 2 GiB) runs on WASM instead. 3-D automatic segmentation runs on the GPU
+    only (a block of 8 slices runs out of WASM memory) and says so when the GPU cannot run it. The outlines and the classifiers (features, training,
     prediction) run in a worker of their own, and the regions are built a few milliseconds at a time.
   - **Cancel stops the work, not just the wait**: the SAM worker stops a cancelled call at its next step
     (between graph runs, and between the post-processing phases) and keeps its model; the classifier

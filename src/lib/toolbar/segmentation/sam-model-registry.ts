@@ -29,7 +29,10 @@ function microSam2(microSamId: string, label: string): SamModelDef {
       bankConstantsUrl: `${base}bank_constants.json`,
       singleDecoderUrl: `${base}mask_decoder_single.fp16w.onnx`,
       constantsUrl: `${base}constants.json`,
-      autoDecoderUrl: `${base}unisam2_decoder.fp16w.onnx`,
+      // `?v=3`: the head was re-exported in place so it runs on WebGPU (Conv3d as Conv2d,
+      // every tensor of an 8-slice block under 2 GiB: browser-onnx-tools webgpu_graph_fixes);
+      // the query refetches only this file.
+      autoDecoderUrl: `${base}unisam2_decoder.fp16w.onnx?v=3`,
       // micro-sam2 fits the longest side and normalises between the 2nd/98th percentiles.
       resize: 'longest',
       percentileNormalize: true,

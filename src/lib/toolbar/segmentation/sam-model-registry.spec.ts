@@ -92,7 +92,7 @@ describe('sam-model-registry', () => {
       bankConstantsUrl: `${base}bank_constants.json`,
       singleDecoderUrl: `${base}mask_decoder_single.fp16w.onnx`,
       constantsUrl: `${base}constants.json`,
-      autoDecoderUrl: `${base}unisam2_decoder.fp16w.onnx`,
+      autoDecoderUrl: `${base}unisam2_decoder.fp16w.onnx?v=3`,
       resize: 'longest',
       percentileNormalize: true,
     });
