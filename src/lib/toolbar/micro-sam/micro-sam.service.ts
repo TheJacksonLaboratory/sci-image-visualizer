@@ -138,7 +138,7 @@ export class MicroSamService {
   readonly status = new AsyncToolStatus();
   /** Run progress, 0..1; -1 when not running or unknown. */
   readonly runProgress$ = new BehaviorSubject<number>(-1);
-  /** What the run going on does, as "Cancel …" ends it (e.g. "tracking through t"); '' when idle. */
+  /** What the run going on does, as "Cancel …" ends it (e.g. "tracking forward"); '' when idle. */
   readonly running$ = new BehaviorSubject<string>('');
   /** Emits when the classes or the classifiers change (the dialog redraws). */
   readonly changed$ = new Subject<void>();
@@ -323,7 +323,7 @@ export class MicroSamService {
   propagate(viz: MicroSamTarget, mode: 'z' | 't'): Promise<number | undefined> {
     return this.run(
       mode === 'z' ? 'Propagating…' : 'Tracking…',
-      mode === 'z' ? 'propagating through z' : 'tracking through t',
+      mode === 'z' ? 'propagating through z' : 'tracking forward',
       async (session, signal) => {
         if (!isStackSession(session)) {
           throw new Error(`${this.getModel().label} cannot propagate (its memory graphs are missing).`);

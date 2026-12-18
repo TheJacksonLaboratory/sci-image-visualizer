@@ -122,8 +122,8 @@
         <small class="sc-hint">
           Turn on <b>Click objects</b>, then click each object on this slice: it is segmented at once. Shift-click
           leaves a point out of the last object; Esc clears the clicks. Then follow them through the stack.
-          Rectangles drawn around objects work too. Tracking runs forward from this frame; the stack axis is the
-          time axis.
+          Rectangles drawn around objects work too. Tracking runs forward from this slice to the last, each slice
+          the next time frame.
         </small>
         <div class="ms-buttons">
           <p-button
@@ -159,11 +159,11 @@
             (onClick)="propagate('z')"
           ></p-button>
           <p-button
-            label="Track through t"
+            label="Track forward"
             icon="pi pi-arrow-right"
             size="small"
             [disabled]="busy()"
-            pTooltip="Track the clicked or boxed objects forward through the frames, one track per object"
+            pTooltip="Follow the clicked or boxed objects from this slice to the last, each slice the next time frame; one track per object"
             tooltipPosition="bottom"
             (onClick)="propagate('t')"
           ></p-button>

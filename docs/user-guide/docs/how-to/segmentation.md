@@ -74,10 +74,12 @@ segmented and replaced by its objects (a rectangle with none stays). Running aga
 automatic outlines in the same area. Open **Parameters** to change the thresholds; **Model
 defaults** puts back the model's own values.
 
-**Follow objects through a stack.** On one slice, draw a rectangle (++r++) around each object, then click
-**Propagate through z** (a volume: every slice, both directions) or **Track through t** (a time series:
-forward from this frame, each rectangle one track). The rectangles are replaced by the outlines. A long run
-shows its progress; **Cancel** stops it.
+**Follow objects through a stack.** On one slice, turn on **Click objects** and click each object: a green
+dot marks the click and the object is outlined at once (Shift-click leaves a point out of the last object;
+Esc clears the clicks). Rectangles (++r++) drawn around objects work too. Then click **Propagate through
+z** (a volume: every slice, both directions) or **Track forward** (a time series: from this slice to the
+last, each slice the next time frame, each object one track). The clicks and rectangles are replaced by the
+outlines. A long run shows its progress at the foot of the dialog; the ✕ beside it stops the run.
 
 **Classify pixels.** Name the classes (two to start, **+ Class** for more), click **Paint** beside a class
 and paint scribbles on the image with the brush, a few on each class. Click **Train & classify**: the view

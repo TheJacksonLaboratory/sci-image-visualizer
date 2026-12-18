@@ -239,12 +239,12 @@ describe('MicroSamToolContribution', () => {
     jest.restoreAllMocks();
   });
 
-  it('propagates through z and tracks through t', async () => {
+  it('propagates through z and tracks forward', async () => {
     const { service, click, message } = mount();
     click('Propagate through z');
     await flush();
     expect(service.propagate).toHaveBeenCalledWith(expect.anything(), 'z');
-    click('Track through t');
+    click('Track forward');
     await flush();
     expect(service.propagate).toHaveBeenLastCalledWith(expect.anything(), 't');
     expect(message()).toContain('9');
@@ -297,12 +297,12 @@ describe('MicroSamToolContribution', () => {
       return host.querySelector('.ms-cancel button') as HTMLButtonElement | null;
     };
     expect(cross()).toBeNull();
-    service.running$.next('tracking through t');
+    service.running$.next('tracking forward');
     service.status.busy$.next(true);
     expect(button('Segment slice')!.disabled).toBe(true);
     expect(cross()!.textContent?.trim()).toBe('');
-    expect(cross()!.getAttribute('aria-label')).toBe('Cancel tracking through t');
-    expect(TestBedPanel().cancelLabel()).toBe('Cancel tracking through t');
+    expect(cross()!.getAttribute('aria-label')).toBe('Cancel tracking forward');
+    expect(TestBedPanel().cancelLabel()).toBe('Cancel tracking forward');
     cross()!.click();
     expect(service.cancel).toHaveBeenCalled();
     service.running$.next('');

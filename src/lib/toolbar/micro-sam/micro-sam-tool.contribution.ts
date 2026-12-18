@@ -14,7 +14,7 @@ export const MICRO_SAM_TOOL_ID = 'micro-sam';
 /**
  * The micro-sam tool (sci-image-visualizer#137): a dialog over the Image view with
  * the micro-sam2 models' automatic segmentation (2-D and 3-D), prompt propagation
- * through z and tracking through t, and the pixel and object classifiers with
+ * through z and tracking forward through the slices, and the pixel and object classifiers with
  * their `*.forest.json` import and export. The work and its state live in
  * {@link MicroSamService}.
  *

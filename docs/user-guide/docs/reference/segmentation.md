@@ -123,8 +123,9 @@ One run at a time; **Cancel** stops a long one.
 | Automatic segmentation | **Segment slice** | Every object in the view, on this slice; with rectangles drawn, inside each rectangle, which its objects replace (as Cellpose-SAM does). Replaces earlier automatic outlines in the same area. |
 | | **Segment stack (3-D)** | Every object through the stack, in 3-D: an object keeps its `objectId` on every slice. |
 | | **Parameters** | Foreground threshold, seed density, minimum size (pixels of the view), smoothing, foreground weight, separately for 2-D and 3-D. **Model defaults** resets them. |
-| Interactive 3-D and tracking | **Propagate through z** | The objects in the rectangles on this slice, on every slice of the volume (both directions). |
-| | **Track through t** | The same objects followed forward from this frame; each rectangle is one track (`trackId`, `t`). The stack axis is the time axis. |
+| Interactive 3-D and tracking | **Click objects** | While on, a click on an object segments it at once (a green dot marks the click); Shift- or Alt-click leaves a point out of the last object (a red dot); Esc clears the clicks. Turn it off to pan. |
+| | **Propagate through z** | The objects clicked or boxed on this slice, on every slice of the volume (both directions). |
+| | **Track forward** | The same objects followed from this slice to the last, each slice the next time frame; each object is one track (`trackId`, `t`). |
 | Pixel classification | **Paint** | Arms the brush with that class: scribbles are regions with the class's name. |
 | | **Train & classify** | Trains a random forest (200 trees, depth 10) on the scribbles, then splits the view into class regions. |
 | | **Classify view** | Classifies the view with the current classifier. |

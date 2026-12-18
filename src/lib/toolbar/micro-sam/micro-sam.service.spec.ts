@@ -310,7 +310,7 @@ describe('MicroSamService', () => {
     expect([...s.values()].flat()).not.toContain(box);
   });
 
-  it('tracks boxes forward through t: each box one track, frames before the seed untouched', async () => {
+  it('tracks boxes forward: each box one track, frames before the seed untouched', async () => {
     const { service } = setup();
     frames = stack(4, 1);
     const { viz, slices } = fakeViz([rect(2, 2, 6, 6), rect(20, 20, 6, 6)]);
@@ -619,7 +619,7 @@ describe('MicroSamService', () => {
     service.running$.subscribe((t) => seen.push(t));
     await service.propagate(fakeViz([rect(4, 4, 8, 8)]).viz, 't');
     await service.segmentAutomatically(fakeViz().viz, '3d', params);
-    expect(seen).toEqual(['', 'tracking through t', '', 'segmenting the stack in 3-D', '']);
+    expect(seen).toEqual(['', 'tracking forward', '', 'segmenting the stack in 3-D', '']);
   });
 
   it('cancel rejects the run with an AbortError', async () => {
