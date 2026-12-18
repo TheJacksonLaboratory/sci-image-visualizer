@@ -1,4 +1,4 @@
-import { EmbeddingImage, Rings, gridLabels, gridToImage, objectFeatures, pixelFeatures } from './features';
+import { EmbeddingImage, Rings, gridLabels, objectFeatures, pixelFeatures, probaToImage } from './features';
 import { LoadedForest, transformFeatures } from './forest-json';
 import {
   ClassOutline,
@@ -144,14 +144,15 @@ function pixelClassify(
 ): ClassOutline[] {
   const { features, gh, gw } = pixelFeatures(image);
   const dim = features.length / (gh * gw);
-  const grid = new Uint8Array(gh * gw);
-  const p = new Float32Array(forest.forest.nClasses);
+  const C = forest.forest.nClasses;
+  const proba = new Float32Array(gh * gw * C);
   for (let i = 0; i < gh * gw; i++) {
     const x = transformFeatures(forest.features, features.subarray(i * dim, (i + 1) * dim));
-    predictProba(forest.forest, x, p);
-    grid[i] = argmax(p) + 1;
+    predictProba(forest.forest, x, proba.subarray(i * C, (i + 1) * C));
   }
-  const classMap = gridToImage(grid, gh, gw, frame.width, frame.height);
+  // Smooth class boundaries: the probabilities interpolated between the cells, not the cells'
+  // squares (each cell keeps its class at its centre).
+  const classMap = probaToImage(proba, C, gh, gw, frame.width, frame.height);
   return classMapOutlines(classMap, frame, forest.classes.length, minSize);
 }
 

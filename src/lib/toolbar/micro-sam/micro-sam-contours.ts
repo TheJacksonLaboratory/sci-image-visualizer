@@ -43,18 +43,21 @@ function frameOf(f: FrameMap): MatrixFrame {
   });
 }
 
-function outline(poly: Polygon, frame: MatrixFrame, smooth: boolean): OutlineRing {
+/** `smooth`: the pixel staircase smoothed, then simplified to `epsilon` frame pixels. */
+function outline(poly: Polygon, frame: MatrixFrame, smooth: boolean, epsilon?: number): OutlineRing {
   let xs = poly.xpoints;
   let ys = poly.ypoints;
   let holes = poly.holes;
   if (smooth) {
-    const s = smoothPixelRing(xs, ys);
+    const s = smoothPixelRing(xs, ys, undefined, epsilon);
     xs = s.xs;
     ys = s.ys;
     holes = holes?.map((h) => {
       const r = smoothPixelRing(
         h.map((p) => p[0]),
         h.map((p) => p[1]),
+        undefined,
+        epsilon,
       );
       return r.xs.map((x, k) => [x, r.ys[k]]);
     });
@@ -97,6 +100,9 @@ export function labelOutlines(
   return { outlines, maxLabel };
 }
 
+/** How closely a class outline follows its traced pixels, in frame pixels. */
+const CLASS_EPSILON = 0.5;
+
 /** A class map (0 = none, k = class k) as one outline per connected piece of each of `nClasses`. */
 export function classMapOutlines(
   classMap: Uint8Array,
@@ -110,7 +116,8 @@ export function classMapOutlines(
   for (let k = 0; k < nClasses; k++) {
     for (let i = 0; i < classMap.length; i++) mask[i] = classMap[i] === k + 1 ? 1 : 0;
     for (const poly of maskToPolygons(mask, f.width, f.height, 0, 0, minSize)) {
-      out.push({ classIndex: k, ...outline(poly, frame, true) });
+      // Half a frame pixel: a class boundary holds no finer detail (it is interpolated).
+      out.push({ classIndex: k, ...outline(poly, frame, true, CLASS_EPSILON) });
     }
   }
   return out;

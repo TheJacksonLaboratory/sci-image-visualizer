@@ -3,6 +3,7 @@ import {
   fillRings,
   gridLabels,
   gridToImage,
+  probaToImage,
   objectFeatures,
   pixelArea,
   pixelFeatures,
@@ -97,6 +98,21 @@ describe('micro-sam features', () => {
     expect(labels[0]).toBe(1);
     expect(labels[15]).toBe(2);
     expect(labels[5]).toBe(0);
+  });
+
+  it('probaToImage keeps each cell class at its centre; the boundary is where the probabilities cross', () => {
+    // Two cells in a row: class 1 sure on the left (0.9), class 2 less so on the right (0.7).
+    const proba = Float32Array.from([0.9, 0.1, 0.3, 0.7]);
+    const map = Array.from(probaToImage(proba, 2, 1, 2, 8, 1));
+    // Centres at x = 1.5 and 5.5; p1 − p2 = 0.8 → −0.4 crosses 2/3 of the way: at x ≈ 4.2.
+    expect(map).toEqual([1, 1, 1, 1, 1, 2, 2, 2]);
+    // gridToImage cuts at the middle (x = 4) instead.
+    expect(Array.from(gridToImage([1, 2], 1, 2, 8, 1))).toEqual([1, 1, 1, 1, 2, 2, 2, 2]);
+    // One class-2 cell of four: its boundary is a curve through the pixels, not the cell's square.
+    const n = 32;
+    const corner = probaToImage(Float32Array.from([1, 0, 1, 0, 1, 0, 0, 1]), 2, 2, 2, n, n);
+    const firstClass2 = Array.from({ length: n }, (_, y) => corner.subarray(y * n, y * n + n).indexOf(2));
+    expect(new Set(firstClass2.filter((x) => x >= 0)).size).toBeGreaterThan(4);
   });
 
   it('gridToImage projects back by nearest neighbour', () => {

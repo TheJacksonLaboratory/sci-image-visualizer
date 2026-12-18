@@ -133,7 +133,7 @@ One run at a time; **Cancel** stops a long one.
 | | **Classify view** | Classifies the view with the current classifier. |
 | | **Apply to all slices** | Classifies every slice of the stack (micro-sam's Apply to Volume). |
 | | **Clear annotations** | Removes this slice's scribbles; the classifier stays. |
-| | **Filled classes** | Shows the regions filled in their class colours (the default after classifying), or as outlines. |
+| | **Filled classes** | Shows the regions filled in their class colours (the default after classifying), or as outlines. The class edges follow the classifier's probabilities interpolated between its feature cells, so they are smooth rather than the cells' steps. |
 | | **Extend to the view** | On by default. Once the view is classified, panning or zooming out classifies the parts of the view not yet classified: in tiles the size of the view classified, read at its scale (from the tile server, or the chosen channels; an image without a tile server is read from the screen), nearest the centre first, up to 24 tiles each time the view settles. Moving again stops the run and goes on from the new view; the tiles done stay. |
 | Object classification | **Label** | While pressed, a click on an object gives it that class, as a training label (`properties.microSam = "labelled"`), marked by a dot in the class colour; selected outlines are labelled at once. Esc or **Label** again stops. |
 | | **Train & predict** | Trains on the labelled outlines, then classifies the others in the view (`"predicted"`, with `confidence`). |

@@ -173,6 +173,65 @@ export function gridToImage(
   return out;
 }
 
+/**
+ * A grid of class probabilities (`gh × gw` cells, `nClasses` each, cell-major) as a class map
+ * (1-based) of `width × height`: the probabilities interpolated bilinearly between the cell
+ * centres, then the most probable class per pixel. At a cell's centre this is the cell's own
+ * class ({@link gridToImage}'s); between centres the class boundary runs where the
+ * interpolated probabilities cross, so it follows the classifier's own transition instead of
+ * the cells' square edges (the staircase of a nearest-neighbour upsampling).
+ */
+export function probaToImage(
+  proba: Float32Array,
+  nClasses: number,
+  gh: number,
+  gw: number,
+  width: number,
+  height: number,
+): Uint8Array {
+  const out = new Uint8Array(width * height);
+  // Per output column: the two grid columns and the weight of the second (the same for rows).
+  const axis = (outSize: number, inSize: number) => {
+    const i0 = new Int32Array(outSize);
+    const i1 = new Int32Array(outSize);
+    const t = new Float32Array(outSize);
+    for (let i = 0; i < outSize; i++) {
+      const s = Math.min(inSize - 1, Math.max(0, ((i + 0.5) * inSize) / outSize - 0.5));
+      const f = Math.floor(s);
+      i0[i] = f;
+      i1[i] = Math.min(inSize - 1, f + 1);
+      t[i] = s - f;
+    }
+    return { i0, i1, t };
+  };
+  const cx = axis(width, gw);
+  const cy = axis(height, gh);
+  const C = nClasses;
+  const row = new Float32Array(gw * C); // the grid row interpolated at the output row
+  for (let y = 0; y < height; y++) {
+    const a = cy.i0[y] * gw * C;
+    const b = cy.i1[y] * gw * C;
+    const ty = cy.t[y];
+    for (let k = 0; k < gw * C; k++) row[k] = proba[a + k] + (proba[b + k] - proba[a + k]) * ty;
+    for (let x = 0; x < width; x++) {
+      const l = cx.i0[x] * C;
+      const r = cx.i1[x] * C;
+      const tx = cx.t[x];
+      let best = 0;
+      let bestP = -Infinity;
+      for (let c = 0; c < C; c++) {
+        const v = row[l + c] + (row[r + c] - row[l + c]) * tx;
+        if (v > bestP) {
+          bestP = v;
+          best = c;
+        }
+      }
+      out[y * width + x] = best + 1;
+    }
+  }
+  return out;
+}
+
 /** skimage order-0 sampling: output index `i` of `outSize` reads source index round((i+0.5)·in/out − 0.5). */
 function nearestIndex(i: number, outSize: number, inSize: number): number {
   return Math.min(inSize - 1, Math.max(0, Math.round(((i + 0.5) * inSize) / outSize - 0.5)));
