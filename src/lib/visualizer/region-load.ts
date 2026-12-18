@@ -34,8 +34,8 @@ interface ImageRois {
   regionSlices: IImageInfo['regionSlices'];
 }
 
-/** Per target, the image whose saved regions it holds (see {@link applyImageRois}). */
-const applied = new WeakMap<RegionLoadTarget, ImageRois>();
+/** Per target, the saved regions applied to each image it has shown (see {@link applyImageRois}). */
+const applied = new WeakMap<RegionLoadTarget, Map<string | undefined, ImageRois>>();
 
 function imageRois(info: IImageInfo): ImageRois {
   return {
@@ -93,10 +93,11 @@ function sameImageRois(a: ImageRois, b: ImageRois): boolean {
  * host's `HttpClient`, carries a server-side source's requests, so the host's interceptors (its
  * auth) apply to them as to the image tiles.
  *
- * Applied once per image: the image landing again with the same saved regions (a re-plot: another
- * plot type, such as the volume view, or a resolution) changes nothing, so the regions drawn or
- * segmented since are kept. Loading them over again emptied every slice of a stack that had no
- * saved file.
+ * Applied once per image: the image landing again with the same saved regions changes nothing, so
+ * the regions drawn or segmented since are kept. That is a re-plot (another plot type, such as the
+ * volume view, or a resolution), and going back to an image shown before, whose regions the store
+ * kept (every slice of a stack: see RegionScopeCache.switchImage). Loading them over again emptied
+ * every slice of a stack that had no saved file. Back on a stack, the store shows slice `z`.
  */
 export function applyImageRois(
   info: IImageInfo,
@@ -106,9 +107,14 @@ export function applyImageRois(
   http?: HttpClient,
 ): void {
   const rois = imageRois(info);
-  const last = applied.get(target);
-  if (last && sameImageRois(last, rois)) return;
-  applied.set(target, rois);
+  let seen = applied.get(target);
+  if (!seen) applied.set(target, (seen = new Map()));
+  const last = seen.get(rois.image);
+  if (last && sameImageRois(last, rois)) {
+    if (target.isStackMode?.()) target.setDisplaySlice?.(z);
+    return;
+  }
+  seen.set(rois.image, rois);
   const attach = target.attachRegionSource?.bind(target);
   const load = (loads.get(target) ?? 0) + 1;
   loads.set(target, load);

@@ -17,10 +17,17 @@ describe('RegionScopeCache', () => {
     expect(RegionScopeCache.imageKey({ fileName: '' } as IImageInfo)).toBeUndefined();
   });
 
+  it('keys a stack apart from its first slice opened alone', () => {
+    const stack = { urls: ['/0.png', '/1.png'], isStack: true, fileName: 'folder' } as IImageInfo;
+    const first = { urls: ['/0.png'], isStack: false, fileName: '0.png' } as IImageInfo;
+    expect(RegionScopeCache.imageKey(stack)).not.toBe(RegionScopeCache.imageKey(first));
+    expect(RegionScopeCache.imageKey({ ...stack, showStack: true })).toBe(RegionScopeCache.imageKey(stack));
+  });
+
   it("keys a resolution tier by its image's URL, so drawing it keeps the stack", () => {
     const image = { urls: ['/s?z=0'], smallUrls: ['/s?z=0&tier=small'], fileName: 's' } as IImageInfo;
     const small = RegionScopeCache.tierOf({ ...image, urls: image.smallUrls as string[] }, image);
-    expect(RegionScopeCache.imageKey(small)).toBe('/s?z=0');
+    expect(RegionScopeCache.imageKey(small)).toBe(RegionScopeCache.imageKey(image));
     cache.switchImage(RegionScopeCache.imageKey(image), []);
     cache.enterStack(new Map([[3, [reg(1, 3)]]]), 0, 'combined');
     expect(cache.switchImage(RegionScopeCache.imageKey(small), [])).toBeNull();
@@ -34,6 +41,31 @@ describe('RegionScopeCache', () => {
     expect(cache.switchImage('b', a)).toEqual([]);
     expect(cache.switchImage('a', [reg(2)])).toEqual(a);
     expect(cache.switchImage('a', a)).toBeNull(); // same image: no swap
+  });
+
+  it('switching back to a stack restores every slice, the slice it was on and how it saves', () => {
+    cache.switchImage('a', []);
+    cache.enterStack(
+      new Map([
+        [0, [reg(1, 0)]],
+        [2, [reg(2, 2)]],
+      ]),
+      0,
+      'per-slice-file',
+    );
+    expect(cache.showSlice(3, [reg(1, 0), reg(5, 0)])).toEqual([]);
+    cache.switchImage('b', [reg(3, 3)]);
+    expect(cache.stackMode).toBe(false);
+    expect(cache.switchImage('a', [])?.map((r) => r.id)).toEqual([3]);
+    expect(cache.stackMode).toBe(true);
+    expect(cache.displaySlice).toBe(3);
+    expect(cache.saveLayout).toBe('per-slice-file');
+    expect(cache.sliceRegions([reg(3, 3)]).map((r) => [r.id, r.z])).toEqual([
+      [1, 0],
+      [5, 0],
+      [2, 2],
+      [3, 3],
+    ]);
   });
 
   it('switching images ends stack mode', () => {

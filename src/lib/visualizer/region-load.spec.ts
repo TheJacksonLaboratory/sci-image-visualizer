@@ -268,12 +268,25 @@ describe('applyImageRois', () => {
       expect(target.enterStackMode).toHaveBeenCalledTimes(2);
     });
 
-    it('goes back to an image after another: its saved regions again', () => {
+    it("goes back to an image after another: the store's regions for it are kept, not the file's", () => {
       const plane = (over: Partial<IImageInfo>) => info({ isStack: false, ...over });
       applyImageRois(plane({ roiJsonStr: 'A' }), target, 0);
       applyImageRois(plane({ roiJsonStr: 'A', urls: ['/b0'] }), target, 0);
       applyImageRois(plane({ roiJsonStr: 'A' }), target, 0);
+      expect(target.importRegions).toHaveBeenCalledTimes(2);
+      // Saved again elsewhere meanwhile: the new file is loaded.
+      applyImageRois(plane({ roiJsonStr: 'Z' }), target, 0);
       expect(target.importRegions).toHaveBeenCalledTimes(3);
+    });
+
+    it('back on a stack, the store shows the slice the viewer opens on', () => {
+      const setDisplaySlice = jest.fn();
+      const stack = { ...target, setDisplaySlice, isStackMode: () => true };
+      applyImageRois(info({}), stack, 0);
+      applyImageRois(info({ urls: ['/b0', '/b1'] }), stack, 0);
+      applyImageRois(info({}), stack, 5);
+      expect(target.enterStackMode).toHaveBeenCalledTimes(2);
+      expect(setDisplaySlice).toHaveBeenLastCalledWith(5);
     });
   });
 });
