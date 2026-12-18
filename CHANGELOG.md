@@ -82,6 +82,13 @@ file was added.
   through a redraw. In the Volume view, those regions can be shown in 3D from the Region Editor, as
   regions loaded from a z-indexed GeoJSON can. A tiled stack's quick low-resolution first pass also
   no longer counts as another image, which emptied every slice except the one on screen.
+- **Regions come back when you return to an image.** The regions of each image you open are kept
+  for the tab, so opening another image and coming back shows them again. For a z-stack, only the
+  slice on screen was kept, and coming back loaded the image's saved file over them: a stack came
+  back empty, and an image with a saved file lost what was drawn since. Every slice now comes back,
+  and the saved file loads once per image (again only if it changed). A stack and its first slice
+  opened alone are kept apart. In the example app, the bundled DICOM slices are decoded once per tab,
+  so they are recognised when opened again.
 
 ## [0.23.0] — 2026-12-04
 
