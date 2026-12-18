@@ -560,6 +560,15 @@ describe('MicroSamService', () => {
 
   it('extends the pixel classification to the view, in tiles at the scale it classified at', async () => {
     const { service, session } = setup();
+    // The encoder takes the pixels' buffer (the worker session transfers it): gone afterwards,
+    // here overwritten.
+    const embed = session.embed as jest.Mock;
+    const fake = embed.getMockImplementation()!;
+    embed.mockImplementation(async (img: { data: Uint8ClampedArray }, opts: unknown) => {
+      const out = await fake(img, opts);
+      img.data.fill(255);
+      return out;
+    });
     frames = stack(1);
     const [a, b] = service.getClasses('pixel');
     const { viz, live } = fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]);
@@ -572,22 +581,39 @@ describe('MicroSamService', () => {
       getDisplayedPixelData: () => ({ data: new Uint8ClampedArray(S * S * 4), width: S, height: S, channels: 4 }),
     });
     const embeds = (session.embed as jest.Mock).mock.calls.length;
+    const classRegions = () => live().filter((k) => k.source === MICRO_SAM_PIXEL_SOURCE);
+    // The tiles (S × S) the class regions cover.
     const tiles = () => {
       const out = new Set<string>();
-      for (const r of live().filter((k) => k.source === MICRO_SAM_PIXEL_SOURCE)) {
-        const box = (r.bounds as Polygon).xpoints;
+      for (const r of classRegions()) {
+        const xs = (r.bounds as Polygon).xpoints;
         const ys = (r.bounds as Polygon).ypoints;
-        out.add(`${Math.floor(Math.min(...box) / S)},${Math.floor(Math.min(...ys) / S)}`);
+        for (let ty = Math.floor(Math.min(...ys) / S); ty * S < Math.max(...ys) - 1; ty++)
+          for (let tx = Math.floor(Math.min(...xs) / S); tx * S < Math.max(...xs) - 1; tx++)
+            out.add(`${tx},${ty}`);
       }
       return out;
     };
+    const tallest = () =>
+      Math.max(
+        ...classRegions().map(
+          (r) => Math.max(...(r.bounds as Polygon).ypoints) - Math.min(...(r.bounds as Polygon).ypoints),
+        ),
+      );
     expect(tiles()).toEqual(new Set(['0,0']));
     expect(await service.extendPixelsToView(viz)).toBeGreaterThan(0);
     // The three tiles new to the view, each read on its own: here from the screen, at its detail
     // (no tile server to read them at the scale trained at).
     expect((session.embed as jest.Mock).mock.calls.length - embeds).toBe(3);
-    for (const [img] of (session.embed as jest.Mock).mock.calls.slice(embeds)) expect(img.width).toBe(S / 2);
+    for (const [img, opts] of (session.embed as jest.Mock).mock.calls.slice(embeds)) {
+      expect(img.width).toBe(S / 2);
+      // Normalised as the view classified was, not each tile on its own.
+      // (the view's own: its frames are black, read before the encoder took them)
+      expect(opts.bounds).toEqual({ lower: [0, 0, 0], upper: [0, 0, 0] });
+    }
     expect(tiles()).toEqual(new Set(['0,0', '1,0', '0,1', '1,1']));
+    // Traced together: a class across the tiles' edge is one region, not one per tile.
+    expect(tallest()).toBeGreaterThan(1.5 * S);
     expect(service.extendLeft).toBe(0);
     // Done: nothing more until the view shows more, or the option is off.
     expect(await service.extendPixelsToView(viz)).toBeUndefined();
@@ -625,8 +651,16 @@ describe('MicroSamService', () => {
       }),
     });
     expect(await service.extendPixelsToView(viz)).toBeGreaterThan(0);
-    expect(crop).toHaveBeenCalledTimes(1);
-    expect(crop.mock.calls[0].slice(1)).toEqual([{ x: S, y: 0, width: S, height: S }, S, S, 0]);
+    // The new tile, and the view classified by hand read again from the server as its neighbour is.
+    expect(crop.mock.calls.map((c) => c.slice(1))).toEqual(
+      expect.arrayContaining([
+        [{ x: S, y: 0, width: S, height: S }, S, S, 0],
+        [{ x: 0, y: 0, width: S, height: S }, S, S, 0],
+      ]),
+    );
+    // Nothing more to read until the view shows more.
+    expect(await service.extendPixelsToView(viz)).toBeUndefined();
+    expect(crop).toHaveBeenCalledTimes(2);
     crop.mockRestore();
   });
 

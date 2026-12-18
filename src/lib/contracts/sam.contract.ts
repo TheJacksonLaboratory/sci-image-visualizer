@@ -206,6 +206,16 @@ export interface SamCallOptions {
   signal?: AbortSignal;
 }
 
+/** {@link ISamSession.embed}'s options. */
+export interface SamEmbedOptions extends SamCallOptions {
+  /**
+   * The intensity normalisation of a model that normalises each image to its own percentiles
+   * (micro-sam2): these bounds instead of the image's, so tiles of one image are normalised
+   * alike (as micro-sam normalises the whole image before tiling). Ignored by other models.
+   */
+  bounds?: SamIntensityBounds | null;
+}
+
 export interface ISamSession {
   /** Load the model; `onProgress` reports encoder-download fraction (0..1). */
   loadModel(model: SamModelDef, onProgress?: (fraction: number) => void): Promise<void>;
@@ -213,7 +223,7 @@ export interface ISamSession {
   /** Run the encoder on an RGBA image; returns a cacheable embedding. */
   embed(
     image: { data: Uint8ClampedArray; width: number; height: number },
-    opts?: SamCallOptions,
+    opts?: SamEmbedOptions,
   ): Promise<SamEmbedding>;
   /** Run the decoder for one prompt against a cached embedding. */
   decode(embedding: SamEmbedding, prompt: SamPrompt): Promise<SamMaskResult>;

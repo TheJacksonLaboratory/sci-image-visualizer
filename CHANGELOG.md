@@ -51,7 +51,10 @@ file was added.
     squares (each cell keeps its class at its centre). Once classified, the class map follows the
     view (**Extend to the view**, on by default): panned or zoomed out, the parts of the view not yet
     classified are classified in tiles the size of the view classified, read at its scale (from the tile
-    server or the chosen channels; else from the screen), nearest the centre first, up to 24 tiles a move.
+    server or the chosen channels; else from the screen) and normalised with the intensities of the view
+    classified (as micro-sam normalises the whole image before tiling), nearest the centre first, up to
+    24 tiles a move. The classified tiles in view are then traced as one class map, so a class spread over
+    several tiles is one region, without the tiles' edges.
     **Apply to all slices** classifies every slice of a stack (micro-sam's Apply to Volume), and
     **Clear annotations** removes the slice's scribbles;
   - **object classification**, as micro-sam's: press a class's **Label**, then click objects on the view:
@@ -88,6 +91,9 @@ file was added.
   - **Cancel stops the work, not just the wait**: the SAM worker stops a cancelled call at its next step
     (between graph runs, and between the post-processing phases) and keeps its model; the classifier
     worker is terminated. `ISamSession` calls take an optional `{ signal }` (`SamCallOptions`).
+- **`ISamSession.embed(image, { bounds })`** (`SamEmbedOptions`): a percentile-normalising model
+  (micro-sam2) normalises the image with these intensity bounds instead of its own, so the tiles of
+  one image are normalised alike.
 - **`IVisualizer.getReadableChannels()` and `.readChannelRegion()`** (optional): the channels of a
   multichannel image a tool can read on their own, and an area of chosen channels as gray planes, the
   channel's own values without the display's tints and windows. The OpenSeadragon backend reads them

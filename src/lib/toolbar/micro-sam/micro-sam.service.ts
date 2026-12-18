@@ -9,6 +9,7 @@ import {
   type ISamStackSession,
   type SamAutoSegmentParams,
   type SamEmbedding,
+  type SamIntensityBounds,
   type SamModelDef,
   type SamPrompt,
   type SamTrackMask,
@@ -32,7 +33,8 @@ import { SamSessionService } from '../segmentation/sam-session.service';
 import { EmbeddingImage, OBJECT_RECIPE, PIXEL_RECIPE } from './features';
 import { LoadedForest, forestCompatibility, fromJitForest, toJitForest } from './forest-json';
 import { MicroSamComputeClient, ownBuffer } from './micro-sam-compute';
-import type { ClassifierSamples } from './micro-sam-compute-ops';
+import type { ClassifierSamples, MosaicTile } from './micro-sam-compute-ops';
+import { percentileBounds } from '../segmentation/sam2-onnx-core';
 import {
   FrameMap,
   LABELLED,
@@ -178,6 +180,8 @@ interface EncodedView {
   frame: FrameMap;
   /** The classifiers' feature map of it, once asked for. */
   image?: EmbeddingImage;
+  /** Its intensity normalisation (micro-sam2's percentiles), what tiles extending it reuse. */
+  bounds: SamIntensityBounds;
 }
 
 /**
@@ -815,24 +819,20 @@ export class MicroSamService {
 
   private async writePixelClasses(
     viz: MicroSamTarget,
-    view: { current: number; frame: FrameMap; image: EmbeddingImage },
+    view: { current: number; frame: FrameMap; image: EmbeddingImage; bounds: SamIntensityBounds },
     forest: LoadedForest,
     signal: AbortSignal,
   ): Promise<number> {
     this.status.status$.next('Classifying pixels…');
-    const outlines = await this.compute.run(
-      { op: 'pixelClassify', image: view.image, forest, frame: view.frame },
-      { signal },
-    );
-    const regions: Region[] = [];
-    await buildInSlices(
-      outlines,
-      (o) => regions.push(outlineRegion(o, classStyle(forest.classes[o.classIndex]))),
-      signal,
-    );
-    signal.throwIfAborted(); // a cancelled run writes nothing
     const z = view.current;
     const frame = view.frame;
+    const proba = await this.compute.run({ op: 'pixelProba', image: view.image, forest }, { signal });
+    // Read from the screen: once the view extends, read again as its tiles are (from the tile
+    // server or the chosen channels), so the tiles of the class map are read alike.
+    const reread = !!this.tiles || !!this.channelReader(viz);
+    const tile: StoredTile = { ...proba, rect: frame.rect, full: true, reread };
+    const regions = await this.classRegions([tile], frame, forest, signal);
+    signal.throwIfAborted(); // a cancelled run writes nothing
     this.markClassified(viz, 'pixel');
     for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
     commitSlices(
@@ -841,19 +841,59 @@ export class MicroSamService {
       new Map([[z, regions]]),
       (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, frame),
     );
-    this.notePixelView(z, frame, forest);
+    // The class map extends from here (see extendPixelsToView): this view is the grid's tile.
+    this.pixelGrid = {
+      forest,
+      image: this.imageId(),
+      x0: frame.rect.x,
+      y0: frame.rect.y,
+      tileWidth: frame.rect.width,
+      tileHeight: frame.rect.height,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+      bounds: view.bounds,
+      tiles: new Map([[tileKey(z, { col: 0, row: 0 }), tile]]),
+      traced: new Map(),
+    };
     return regions.length;
+  }
+
+  /** Class regions of tiles' probabilities, traced as one class map over `frame`. */
+  private async classRegions(
+    tiles: StoredTile[],
+    frame: FrameMap,
+    forest: LoadedForest,
+    signal: AbortSignal,
+  ): Promise<Region[]> {
+    const outlines = await this.compute.run(
+      {
+        op: 'classMosaic',
+        tiles: tiles.map(({ proba, gh, gw, nClasses, rect }) => ({ proba, gh, gw, nClasses, rect })),
+        nClasses: forest.classes.length,
+        frame,
+      },
+      { signal },
+    );
+    const regions: Region[] = [];
+    await buildInSlices(
+      outlines,
+      (o) => regions.push(outlineRegion(o, classStyle(forest.classes[o.classIndex]))),
+      signal,
+    );
+    return regions;
   }
 
   /**
    * Extend the pixel classification to the view (micro-sam classifies the whole image): the
    * parts of the view the classifier has not classified yet, in tiles the size of the view it
-   * last classified by hand and at that view's scale (image pixels per frame pixel), so the
-   * classifier sees the image as it was trained to, whatever the zoom. Tiles are read from the
-   * tile server (or the chosen channels) at that scale, else from the screen; nearest the
-   * centre first, at most {@link MAX_EXTEND_TILES} a run, each shown as it is done. A view
-   * that moves again supersedes the run: what is done stays. Undefined when there is nothing
-   * to do (no classifier, the option off, the view classified, or another run in progress).
+   * last classified by hand, read at that view's scale and normalised with its intensities, so
+   * the classifier sees the image as it was trained to, whatever the zoom. Tiles are read from
+   * the tile server (or the chosen channels), else from the screen; nearest the centre first,
+   * at most {@link MAX_EXTEND_TILES} a run, each shown as it is done. Then the classified tiles
+   * in view are traced again as ONE class map (see {@link traceView}): a class across tiles is
+   * one region, without the tiles' edges. A view that moves again supersedes the run: the
+   * tiles done stay. Undefined when there is nothing to do (no classifier, the option off,
+   * the view traced already, or another run in progress).
    */
   async extendPixelsToView(viz: MicroSamTarget): Promise<number | undefined> {
     const forest = this.forests.pixel;
@@ -875,63 +915,71 @@ export class MicroSamService {
     const bounds = size ? { x: 0, y: 0, width: size.width, height: size.height } : null;
     const cx = view.rect.x + view.rect.width / 2;
     const cy = view.rect.y + view.rect.height / 2;
-    const todo = gridTiles(grid, view.rect, bounds)
-      .filter((t) => !grid.done.has(tileKey(z, t)))
-      .sort(
-        (a, b) =>
-          Math.hypot(a.rect.x + a.rect.width / 2 - cx, a.rect.y + a.rect.height / 2 - cy) -
-          Math.hypot(b.rect.x + b.rect.width / 2 - cx, b.rect.y + b.rect.height / 2 - cy),
-      );
-    this.extendLeft = 0;
-    if (!todo.length) return undefined;
+    const inView = gridTiles(grid, view.rect, bounds);
+    const stored = (t: GridTile) => grid.tiles.get(tileKey(z, t));
+    const missing = inView.filter((t) => !stored(t)?.full);
+    // The view classified by hand is read again with the tiles extending it (see writePixelClasses).
+    const todo = (missing.length ? inView.filter((t) => !stored(t)?.full || stored(t)?.reread) : []).sort(
+      (a, b) =>
+        Math.hypot(a.rect.x + a.rect.width / 2 - cx, a.rect.y + a.rect.height / 2 - cy) -
+        Math.hypot(b.rect.x + b.rect.width / 2 - cx, b.rect.y + b.rect.height / 2 - cy),
+    );
+    this.extendLeft = Math.max(0, todo.length - MAX_EXTEND_TILES);
     const batch = todo.slice(0, MAX_EXTEND_TILES);
+    if (!batch.length && !this.needsTrace(viz, grid, z, inView)) return undefined;
     const factor = grid.tileWidth / grid.frameWidth;
     const channels = this.channelReader(viz);
     this.extending = true;
     let added: number | undefined;
     try {
-      added = await this.run('Classifying the view…', 'classifying the view', async (session, signal) => {
-        const featureMap = requireFeatureMap(session);
-        let n = 0;
-        let left = todo.length;
-        try {
-          for (const [i, t] of batch.entries()) {
-            signal.throwIfAborted();
-            this.runProgress$.next(i / batch.length);
-            this.status.status$.next(`Classifying the view… tile ${i + 1} of ${batch.length}`);
-            const pixels = await this.readTile(view, t.rect, factor, z, channels);
-            const frame = { rect: pixels.rect, width: pixels.width, height: pixels.height };
-            const embedding = await session.embed(pixels, { signal });
-            const image = toEmbeddingImage(await featureMap(embedding, { signal }), frame);
-            const outlines = await this.compute.run({ op: 'pixelClassify', image, forest, frame }, { signal });
-            const regions: Region[] = [];
-            await buildInSlices(
-              outlines,
-              (o) => regions.push(outlineRegion(o, classStyle(forest.classes[o.classIndex]))),
-              signal,
-            );
-            signal.throwIfAborted(); // a cancelled tile writes nothing; those done stay
-            for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
-            commitSlices(
-              viz,
-              z,
-              new Map([[z, regions]]),
-              (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, frame),
-            );
-            // A tile read only in part (the screen's part of it) is read again once more shows.
-            if (covers(frame.rect, t.rect)) {
-              grid.done.add(tileKey(z, t));
-              left--;
+      const job = async (signal: AbortSignal, session?: ISamSession): Promise<number> => {
+        if (session) {
+          const featureMap = requireFeatureMap(session);
+          try {
+            for (const [i, t] of batch.entries()) {
+              signal.throwIfAborted();
+              this.runProgress$.next(i / batch.length);
+              this.status.status$.next(`Classifying the view… tile ${i + 1} of ${batch.length}`);
+              const pixels = await this.readTile(view, t.rect, factor, z, channels);
+              const frame = { rect: pixels.rect, width: pixels.width, height: pixels.height };
+              const embedding = await session.embed(pixels, { signal, bounds: grid.bounds });
+              const image = toEmbeddingImage(await featureMap(embedding, { signal }), frame);
+              const proba = await this.compute.run({ op: 'pixelProba', image, forest }, { signal });
+              // A tile read only in part (the screen's part of it) is read again once more shows.
+              const tile: StoredTile = {
+                ...proba,
+                rect: frame.rect,
+                full: covers(frame.rect, t.rect),
+                reread: false,
+              };
+              const regions = await this.classRegions([tile], frame, forest, signal);
+              signal.throwIfAborted(); // a cancelled tile writes nothing; those done stay
+              grid.tiles.set(tileKey(z, t), tile);
+              for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
+              // Shown at once; traced with its neighbours below.
+              commitSlices(
+                viz,
+                z,
+                new Map([[z, regions]]),
+                (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, frame),
+              );
             }
-            n += regions.length;
+          } catch (e) {
+            // Superseded by a view that moved again: keep the tiles done, go on from there.
+            if (isAbort(e) && this.extendAgain) return 0;
+            throw e;
           }
-        } catch (e) {
-          // Superseded by a view that moved again: keep the tiles done, go on from there.
-          if (!(isAbort(e) && this.extendAgain)) throw e;
         }
-        this.extendLeft = left;
-        return n;
-      });
+        this.runProgress$.next(-1);
+        return this.traceView(viz, grid, z, inView, forest, signal);
+      };
+      added = batch.length
+        ? await this.run('Classifying the view…', 'classifying the view', (session, signal) =>
+            job(signal, session),
+          )
+        : await this.runTask('Drawing the classes…', 'drawing the classes', (signal) => job(signal));
+    } catch (e) {
+      if (!(isAbort(e) && this.extendAgain)) throw e;
     } finally {
       this.extending = false;
     }
@@ -943,27 +991,91 @@ export class MicroSamService {
   }
 
   /**
-   * Remember where the pixel classifier classified: a new classifier (trained, imported) or
-   * image starts the grid of {@link extendPixelsToView} on this view; else the tiles it
-   * covers are done.
+   * The classified tiles {@link traceView} traces together: those in view, and the tiles under
+   * class regions that reach into them (so no region is cut where the traced area ends).
    */
-  private notePixelView(z: number, frame: FrameMap, forest: LoadedForest): void {
-    const g = this.pixelGrid;
-    if (!g || g.forest !== forest || g.image !== this.imageId()) {
-      this.pixelGrid = {
-        forest,
-        image: this.imageId(),
-        x0: frame.rect.x,
-        y0: frame.rect.y,
-        tileWidth: frame.rect.width,
-        tileHeight: frame.rect.height,
-        frameWidth: frame.width,
-        frameHeight: frame.height,
-        done: new Set([tileKey(z, { col: 0, row: 0 })]),
-      };
-      return;
+  private mosaicTiles(
+    viz: MicroSamTarget,
+    grid: PixelGrid,
+    z: number,
+    inView: GridTile[],
+  ): Map<string, StoredTile> {
+    const out = new Map<string, StoredTile>();
+    for (const t of inView) {
+      const k = tileKey(z, t);
+      const s = grid.tiles.get(k);
+      if (s) out.set(k, s);
     }
-    for (const t of gridTiles(g, frame.rect, null)) if (covers(frame.rect, t.rect)) g.done.add(tileKey(z, t));
+    if (!out.size) return out;
+    const boxes = sliceRegions(viz, z, displaySlice(viz))
+      .filter((r) => r.source === MICRO_SAM_PIXEL_SOURCE)
+      .map((r) => regionBox(r))
+      .filter((b): b is ImageRect => !!b);
+    for (let round = 0; round < 4; round++) {
+      const area = [...out.values()].map((t) => t.rect);
+      let grown = false;
+      for (const b of boxes) {
+        if (!area.some((a) => intersectRect(a, b))) continue;
+        for (const t of gridTiles(grid, b, null)) {
+          const k = tileKey(z, t);
+          const s = grid.tiles.get(k);
+          if (s && !out.has(k)) {
+            out.set(k, s);
+            grown = true;
+          }
+        }
+      }
+      if (!grown) break;
+    }
+    return out;
+  }
+
+  /** Whether the view's classified tiles are not yet traced together (see {@link traceView}). */
+  private needsTrace(viz: MicroSamTarget, grid: PixelGrid, z: number, inView: GridTile[]): boolean {
+    const tiles = this.mosaicTiles(viz, grid, z, inView);
+    return tiles.size > 1 && grid.traced.get(z) !== [...tiles.keys()].sort().join(' ');
+  }
+
+  /**
+   * Trace the classified tiles of the view (see {@link mosaicTiles}) again as one class map, at
+   * the scale classified (coarser when they are many: at most {@link MOSAIC_MAX_PIXELS}), and
+   * put its regions in place of the class regions over them. Resolves with the regions.
+   */
+  private async traceView(
+    viz: MicroSamTarget,
+    grid: PixelGrid,
+    z: number,
+    inView: GridTile[],
+    forest: LoadedForest,
+    signal: AbortSignal,
+  ): Promise<number> {
+    const tiles = this.mosaicTiles(viz, grid, z, inView);
+    const key = [...tiles.keys()].sort().join(' ');
+    if (tiles.size < 2 || grid.traced.get(z) === key) return 0;
+    this.status.status$.next('Drawing the classes…');
+    const rects = [...tiles.values()].map((t) => t.rect);
+    const x0 = Math.min(...rects.map((r) => r.x));
+    const y0 = Math.min(...rects.map((r) => r.y));
+    const x1 = Math.max(...rects.map((r) => r.x + r.width));
+    const y1 = Math.max(...rects.map((r) => r.y + r.height));
+    const rect = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    let k = grid.frameWidth / grid.tileWidth; // frame pixels per image pixel
+    const n = rect.width * rect.height * k * k;
+    if (n > MOSAIC_MAX_PIXELS) k *= Math.sqrt(MOSAIC_MAX_PIXELS / n);
+    const frame = {
+      rect,
+      width: Math.max(1, Math.round(rect.width * k)),
+      height: Math.max(1, Math.round(rect.height * k)),
+    };
+    const regions = await this.classRegions([...tiles.values()], frame, forest, signal);
+    signal.throwIfAborted();
+    commitSlices(viz, z, new Map([[z, regions]]), (r, rz) => {
+      if (rz !== z || r.source !== MICRO_SAM_PIXEL_SOURCE) return false;
+      const b = regionBox(r);
+      return !!b && rects.some((t) => intersectRect(t, b));
+    });
+    grid.traced.set(z, key);
+    return regions.length;
   }
 
   /** A tile of the image at `factor` image pixels per frame pixel (see {@link extendPixelsToView}). */
@@ -1029,7 +1141,6 @@ export class MicroSamService {
           added,
           (r, rz) => added.has(rz) && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, area),
         );
-        for (const z of added.keys()) this.notePixelView(z, area, forest);
         return countRegions(added);
       },
     );
@@ -1424,6 +1535,8 @@ export class MicroSamService {
     ].join('|');
     if (this.view?.key !== key || this.view.session !== session) {
       this.status.status$.next('Encoding the view…');
+      // Before the encoder: it takes the pixels' buffer (transferred to its worker).
+      const bounds = percentileBounds(pixels.data, pixels.width, pixels.height);
       const embedding = await session.embed(pixels, { signal });
       this.view = {
         key,
@@ -1431,6 +1544,7 @@ export class MicroSamService {
         embedding,
         current: frames.current,
         frame: { rect: frames.rect, width: pixels.width, height: pixels.height },
+        bounds,
       };
     }
     return this.view;
@@ -1441,7 +1555,13 @@ export class MicroSamService {
     viz: MicroSamTarget,
     session: ISamSession,
     signal: AbortSignal,
-  ): Promise<{ key: string; current: number; frame: FrameMap; image: EmbeddingImage }> {
+  ): Promise<{
+    key: string;
+    current: number;
+    frame: FrameMap;
+    image: EmbeddingImage;
+    bounds: SamIntensityBounds;
+  }> {
     const featureMap = requireFeatureMap(session);
     const view = await this.encodeView(viz, session, signal);
     view.image ??= toEmbeddingImage(await featureMap(view.embedding, { signal }), view.frame);
@@ -1450,6 +1570,7 @@ export class MicroSamService {
       current: view.current,
       frame: view.frame,
       image: view.image,
+      bounds: view.bounds,
     };
   }
 
@@ -1636,9 +1757,26 @@ interface PixelGrid {
   tileHeight: number;
   frameWidth: number;
   frameHeight: number;
-  /** `slice|col|row` of the tiles classified. */
-  done: Set<string>;
+  /** The intensity normalisation of the view classified, every tile's. */
+  bounds: SamIntensityBounds;
+  /** The tiles classified, by `slice|col|row`. */
+  tiles: Map<string, StoredTile>;
+  /** Per slice, the tiles last traced together (see `traceView`). */
+  traced: Map<number, string>;
 }
+
+/**
+ * A classified tile: its class probabilities; `full` unless only the screen's part was read;
+ * `reread` when it was read from the screen but its neighbours will not be (the view classified
+ * by hand, read again from where the tiles are read when the view extends).
+ */
+interface StoredTile extends MosaicTile {
+  full: boolean;
+  reread: boolean;
+}
+
+/** Most pixels of a class map traced over several tiles: more tiles are traced coarser. */
+export const MOSAIC_MAX_PIXELS = 4096 * 4096;
 
 interface GridTile {
   col: number;

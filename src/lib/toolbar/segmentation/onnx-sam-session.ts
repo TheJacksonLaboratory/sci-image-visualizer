@@ -5,6 +5,7 @@ import {
   ISamStackSession,
   SamAutoSegmentParams,
   SamCallOptions,
+  SamEmbedOptions,
   SamEmbedding,
   SamFeatureMap,
   SamFrameReader,
@@ -120,12 +121,12 @@ export class OnnxSamSession implements ISamStackSession {
 
   async embed(
     image: { data: Uint8ClampedArray; width: number; height: number },
-    opts: SamCallOptions = {},
+    opts: SamEmbedOptions = {},
   ): Promise<SamEmbedding> {
     if (this.mode === 'inproc') {
       await checkpoint(opts.signal)();
       if (this.sam2) {
-        const { token, geometry } = await this.sam2.embed(image.data, image.width, image.height);
+        const { token, geometry } = await this.sam2.embed(image.data, image.width, image.height, opts.bounds);
         return {
           data: new Float32Array(0),
           dims: [],
@@ -149,9 +150,11 @@ export class OnnxSamSession implements ISamStackSession {
     }
     // worker: transfer the RGBA buffer (callers pass a fresh frame buffer).
     const buffer = image.data.buffer;
-    const res = await this.call({ type: 'embed', width: image.width, height: image.height, buffer }, [buffer], {
-      signal: opts.signal,
-    });
+    const res = await this.call(
+      { type: 'embed', width: image.width, height: image.height, buffer, bounds: opts.bounds ?? null },
+      [buffer],
+      { signal: opts.signal },
+    );
     return {
       data: new Float32Array(0),
       dims: res['dims'] as number[],

@@ -336,14 +336,19 @@ export class Sam2Engine implements Sam2Graphs {
 
   // ── single images ────────────────────────────────────────────────────────
 
-  /** Encode an RGBA image (2-D preprocessing); returns a token for the other calls. */
+  /**
+   * Encode an RGBA image (2-D preprocessing); returns a token for the other calls. `bounds`:
+   * a percentile-normalising model's bounds for this image instead of its own (a tile of a
+   * larger image normalised as the whole).
+   */
   async embed(
     data: Uint8ClampedArray,
     width: number,
     height: number,
+    bounds?: PercentileBounds | null,
   ): Promise<{ token: number; geometry: Sam2Geometry }> {
     const geometry = this.geometryOf(width, height);
-    const bounds = this.percentile ? percentileBounds(data, width, height) : null;
+    bounds = this.percentile ? (bounds ?? percentileBounds(data, width, height)) : null;
     const feats = await this.encode(preprocessSam2(data, geometry, bounds, this.percentile), geometry);
     const token = this.nextToken++;
     this.images.set(token, feats);

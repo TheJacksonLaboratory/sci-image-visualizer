@@ -9,6 +9,7 @@ import {
   labelOutlines,
   maskOutline,
 } from './micro-sam-contours';
+import type { ImageRect } from '../segmentation/view-at-scale';
 import { RandomForest, predictProba, trainRandomForest } from './random-forest';
 
 /**
@@ -24,6 +25,23 @@ export interface ClassifierSamples {
   X: Float32Array;
   y: Int32Array;
   dim: number;
+}
+
+/**
+ * A tile's class probabilities, as the pixel classifier gives them on its feature grid: `gh × gw`
+ * cells of `nClasses` each (cell-major), quantised to bytes (0–255; the most probable class of
+ * an interpolation is the same).
+ */
+export interface ClassProba {
+  proba: Uint8Array;
+  gh: number;
+  gw: number;
+  nClasses: number;
+}
+
+/** A tile of a class mosaic: its probabilities over `rect` (image coordinates). */
+export interface MosaicTile extends ClassProba {
+  rect: ImageRect;
 }
 
 /** The predicted class of the objects that had features: `index` into the request's objects. */
@@ -44,6 +62,8 @@ export type MicroSamComputeRequest =
       nClasses: number;
     }
   | { op: 'pixelClassify'; image: EmbeddingImage; forest: LoadedForest; frame: FrameMap; minSize?: number }
+  | { op: 'pixelProba'; image: EmbeddingImage; forest: LoadedForest }
+  | { op: 'classMosaic'; tiles: MosaicTile[]; nClasses: number; frame: FrameMap; minSize?: number }
   | { op: 'objectSamples'; image: EmbeddingImage; objects: Rings[]; classes: number[] }
   | { op: 'objectPredict'; image: EmbeddingImage; objects: Rings[]; forest: LoadedForest }
   | { op: 'train'; samples: ClassifierSamples; nClasses: number };
@@ -53,6 +73,8 @@ export interface MicroSamComputeResults {
   maskOutline: OutlineRing | null;
   pixelSamples: ClassifierSamples;
   pixelClassify: ClassOutline[];
+  pixelProba: ClassProba;
+  classMosaic: ClassOutline[];
   objectSamples: ClassifierSamples;
   objectPredict: ObjectPredictions;
   train: RandomForest;
@@ -83,6 +105,15 @@ export async function runMicroSamCompute(
     }
     case 'pixelClassify':
       return pixelClassify(req.image, req.forest, req.frame, req.minSize);
+    case 'pixelProba':
+      return pixelProba(req.image, req.forest);
+    case 'classMosaic':
+      return classMapOutlines(
+        classMosaic(req.tiles, req.nClasses, req.frame),
+        req.frame,
+        req.nClasses,
+        req.minSize,
+      );
     case 'objectSamples': {
       const f = objectFeatures(req.image, req.objects);
       const rows: number[] = [];
@@ -142,18 +173,49 @@ function pixelClassify(
   frame: FrameMap,
   minSize?: number,
 ): ClassOutline[] {
+  const { proba, gh, gw, nClasses } = pixelProba(image, forest);
+  // Smooth class boundaries: the probabilities interpolated between the cells, not the cells'
+  // squares (each cell keeps its class at its centre).
+  const classMap = probaToImage(proba, nClasses, gh, gw, frame.width, frame.height);
+  return classMapOutlines(classMap, frame, forest.classes.length, minSize);
+}
+
+/** The pixel classifier's class probabilities on the image's feature grid. */
+function pixelProba(image: EmbeddingImage, forest: LoadedForest): ClassProba {
   const { features, gh, gw } = pixelFeatures(image);
   const dim = features.length / (gh * gw);
   const C = forest.forest.nClasses;
-  const proba = new Float32Array(gh * gw * C);
+  const proba = new Uint8Array(gh * gw * C);
+  const p = new Float32Array(C);
   for (let i = 0; i < gh * gw; i++) {
     const x = transformFeatures(forest.features, features.subarray(i * dim, (i + 1) * dim));
-    predictProba(forest.forest, x, proba.subarray(i * C, (i + 1) * C));
+    predictProba(forest.forest, x, p);
+    for (let c = 0; c < C; c++) proba[i * C + c] = Math.round(p[c] * 255);
   }
-  // Smooth class boundaries: the probabilities interpolated between the cells, not the cells'
-  // squares (each cell keeps its class at its centre).
-  const classMap = probaToImage(proba, C, gh, gw, frame.width, frame.height);
-  return classMapOutlines(classMap, frame, forest.classes.length, minSize);
+  return { proba, gh, gw, nClasses: C };
+}
+
+/**
+ * Tiles' class probabilities as ONE class map over `frame` (0 where no tile is): each tile's
+ * part interpolated from its own cells (see `probaToImage`), the tiles laid edge to edge, so
+ * a class spread over several tiles is one piece, outlined once.
+ */
+export function classMosaic(tiles: readonly MosaicTile[], nClasses: number, frame: FrameMap): Uint8Array {
+  const { width: W, height: H, rect: R } = frame;
+  const out = new Uint8Array(W * H);
+  const kx = W / R.width;
+  const ky = H / R.height;
+  for (const t of tiles) {
+    const x0 = Math.max(0, Math.round((t.rect.x - R.x) * kx));
+    const y0 = Math.max(0, Math.round((t.rect.y - R.y) * ky));
+    const x1 = Math.min(W, Math.round((t.rect.x + t.rect.width - R.x) * kx));
+    const y1 = Math.min(H, Math.round((t.rect.y + t.rect.height - R.y) * ky));
+    if (x1 <= x0 || y1 <= y0) continue;
+    const part = probaToImage(t.proba, Math.min(nClasses, t.nClasses), t.gh, t.gw, x1 - x0, y1 - y0);
+    for (let y = y0; y < y1; y++)
+      out.set(part.subarray((y - y0) * (x1 - x0), (y - y0 + 1) * (x1 - x0)), y * W + x0);
+  }
+  return out;
 }
 
 function objectPredict(image: EmbeddingImage, objects: Rings[], forest: LoadedForest): ObjectPredictions {

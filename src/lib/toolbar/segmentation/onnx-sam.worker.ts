@@ -77,7 +77,7 @@ async function onEmbed(msg: any): Promise<void> {
   await checkpointOf(msg.id)();
   const data = new Uint8ClampedArray(msg.buffer as ArrayBuffer);
   if (sam2) {
-    const { token, geometry } = await sam2.embed(data, msg.width, msg.height);
+    const { token, geometry } = await sam2.embed(data, msg.width, msg.height, msg.bounds);
     post({
       id: msg.id,
       type: 'embedded',

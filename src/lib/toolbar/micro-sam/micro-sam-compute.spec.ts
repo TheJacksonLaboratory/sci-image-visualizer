@@ -28,6 +28,22 @@ class FakeWorker {
 }
 
 describe('micro-sam compute ops', () => {
+  it('classMosaic traces tiles together: a class across their edge is one outline', async () => {
+    // Two 2×2-cell tiles side by side: class 1 on the top row of both, class 2 below.
+    const proba = Uint8Array.from([255, 0, 255, 0, 0, 255, 0, 255]);
+    const tile = (x: number) => ({ proba, gh: 2, gw: 2, nClasses: 2, rect: { x, y: 0, width: 16, height: 16 } });
+    const frame = { rect: { x: 0, y: 0, width: 32, height: 16 }, width: 32, height: 16 };
+    const outlines = (await runMicroSamCompute({
+      op: 'classMosaic',
+      tiles: [tile(0), tile(16)],
+      nClasses: 2,
+      frame,
+      minSize: 1,
+    })) as { classIndex: number; xs: number[] }[];
+    expect(outlines.map((o) => o.classIndex).sort()).toEqual([0, 1]);
+    for (const o of outlines) expect(Math.max(...o.xs) - Math.min(...o.xs)).toBeGreaterThan(30);
+  });
+
   it('outlines each slice of a label image in image coordinates, with the largest label', async () => {
     const labels = new Uint32Array(2 * 50);
     for (let y = 1; y < 4; y++) for (let x = 1; x < 4; x++) labels[y * 10 + x] = 3; // slice 0

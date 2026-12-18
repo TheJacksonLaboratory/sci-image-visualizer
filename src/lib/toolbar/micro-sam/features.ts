@@ -182,7 +182,7 @@ export function gridToImage(
  * the cells' square edges (the staircase of a nearest-neighbour upsampling).
  */
 export function probaToImage(
-  proba: Float32Array,
+  proba: ArrayLike<number>,
   nClasses: number,
   gh: number,
   gw: number,
