@@ -22,6 +22,8 @@ import {
   pointPrompt,
 } from './micro-sam.service';
 import type { StackFrames } from './stack-frames';
+import type { TileAccessPort } from '../../contracts/ports/tile-access.port';
+import * as viewAtScale from '../segmentation/view-at-scale';
 
 // The frames come from a fake stack: jsdom cannot decode server crops.
 let frames: StackFrames | null = null;
@@ -554,6 +556,78 @@ describe('MicroSamService', () => {
     // Classifying again replaces the class regions.
     await service.predictPixels(viz);
     expect(live().filter((r) => r.source === MICRO_SAM_PIXEL_SOURCE)).toHaveLength(classRegions.length);
+  });
+
+  it('extends the pixel classification to the view, in tiles at the scale it classified at', async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    const [a, b] = service.getClasses('pixel');
+    const { viz, live } = fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]);
+    await service.trainPixels(viz); // the view 0..32 × 0..32
+    // Zoomed out: the screen shows 0..64 × 0..64 at half the detail.
+    const W = 2 * S;
+    Object.assign(viz, {
+      getTrueImageSize: () => ({ width: W, height: W }),
+      getDisplayedSourceRect: () => ({ x: 0, y: 0, width: W, height: W }),
+      getDisplayedPixelData: () => ({ data: new Uint8ClampedArray(S * S * 4), width: S, height: S, channels: 4 }),
+    });
+    const embeds = (session.embed as jest.Mock).mock.calls.length;
+    const tiles = () => {
+      const out = new Set<string>();
+      for (const r of live().filter((k) => k.source === MICRO_SAM_PIXEL_SOURCE)) {
+        const box = (r.bounds as Polygon).xpoints;
+        const ys = (r.bounds as Polygon).ypoints;
+        out.add(`${Math.floor(Math.min(...box) / S)},${Math.floor(Math.min(...ys) / S)}`);
+      }
+      return out;
+    };
+    expect(tiles()).toEqual(new Set(['0,0']));
+    expect(await service.extendPixelsToView(viz)).toBeGreaterThan(0);
+    // The three tiles new to the view, each read on its own: here from the screen, at its detail
+    // (no tile server to read them at the scale trained at).
+    expect((session.embed as jest.Mock).mock.calls.length - embeds).toBe(3);
+    for (const [img] of (session.embed as jest.Mock).mock.calls.slice(embeds)) expect(img.width).toBe(S / 2);
+    expect(tiles()).toEqual(new Set(['0,0', '1,0', '0,1', '1,1']));
+    expect(service.extendLeft).toBe(0);
+    // Done: nothing more until the view shows more, or the option is off.
+    expect(await service.extendPixelsToView(viz)).toBeUndefined();
+    Object.assign(viz, { getTrueImageSize: () => ({ width: 3 * S, height: W }) });
+    Object.assign(viz, { getDisplayedSourceRect: () => ({ x: S, y: 0, width: W, height: W }) });
+    service.followView = false;
+    expect(await service.extendPixelsToView(viz)).toBeUndefined();
+    service.followView = true;
+    expect(await service.extendPixelsToView(viz)).toBeGreaterThan(0);
+    expect(tiles()).toEqual(new Set(['0,0', '1,0', '0,1', '1,1', '2,0', '2,1']));
+  });
+
+  it('reads the tiles of the extended view from the tile server, at the scale trained at', async () => {
+    const sam = new SamSessionService();
+    const session = fakeSession();
+    sam.useSessionFactory(async () => session);
+    const service = new MicroSamService(sam, {} as TileAccessPort);
+    const crop = jest.spyOn(viewAtScale, 'fetchCrop').mockImplementation(async (_t, _r, w, h) => ({
+      data: new Uint8ClampedArray(w * h * 4),
+      width: w,
+      height: h,
+    }));
+    frames = stack(1);
+    const [a, b] = service.getClasses('pixel');
+    const { viz } = fakeViz([square(2, 2, 6, 20, a.name), square(22, 2, 6, 20, b.name)]);
+    await service.trainPixels(viz);
+    Object.assign(viz, {
+      getTrueImageSize: () => ({ width: 2 * S, height: S }),
+      getDisplayedSourceRect: () => ({ x: 0, y: 0, width: 2 * S, height: S }),
+      getDisplayedPixelData: () => ({
+        data: new Uint8ClampedArray(S * 8 * 4),
+        width: S,
+        height: S / 2,
+        channels: 4,
+      }),
+    });
+    expect(await service.extendPixelsToView(viz)).toBeGreaterThan(0);
+    expect(crop).toHaveBeenCalledTimes(1);
+    expect(crop.mock.calls[0].slice(1)).toEqual([{ x: S, y: 0, width: S, height: S }, S, S, 0]);
+    crop.mockRestore();
   });
 
   it('pixel classification needs scribbles of two classes', async () => {

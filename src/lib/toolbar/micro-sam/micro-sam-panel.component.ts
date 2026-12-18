@@ -189,6 +189,8 @@ export class MicroSamPanelComponent implements OnInit {
   readonly autoClassify = signal<Record<ClassifierTask, boolean>>({ pixel: false, object: false });
   /** Whether the classes are shown filled. */
   readonly filled = signal(false);
+  /** Whether the pixel classification follows the view (see {@link setFollowView}). */
+  readonly followView = signal(true);
 
   /** The parameters on screen, per dimensionality; the inputs edit them in place. */
   params!: Record<Dims, SamAutoSegmentParams>;
@@ -231,9 +233,10 @@ export class MicroSamPanelComponent implements OnInit {
       .viewport.settled$.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         this.refreshChannels();
-        void this.classifyNewView();
+        void this.classifyNewView().then(() => this.extendPixels());
       });
     this.autoClassify.set({ ...s.autoClassify });
+    this.followView.set(s.followView);
     this.filled.set((this.looks.getRegionStyle?.()?.fillOpacity ?? 0) > 0);
     this.setUpClicks();
     this.setUpLabels();
@@ -625,6 +628,27 @@ export class MicroSamPanelComponent implements OnInit {
     this.service().autoClassify[task] = on;
     this.autoClassify.update((a) => ({ ...a, [task]: on }));
     if (on) void this.classifyNewView();
+  }
+
+  /** Extend the pixel classification to the view as it is panned or zoomed out. */
+  setFollowView(on: boolean): void {
+    this.service().followView = on;
+    this.followView.set(on);
+    if (on) void this.extendPixels();
+  }
+
+  /** Classify the parts of the view the pixel classifier has not classified yet. */
+  private async extendPixels(): Promise<void> {
+    const s = this.service();
+    if (!s.followView || !s.hasClassifier('pixel')) return;
+    await this.act(
+      () => s.extendPixelsToView(this.viz),
+      (n) =>
+        s.extendLeft
+          ? `${n} class regions added on the view; ${s.extendLeft} more tiles to classify: move the view or zoom in.`
+          : `${n} class regions added on the view.`,
+    );
+    this.fillAfterClassifying();
   }
 
   /** Show the classes filled (micro-sam's class map) or as outlines: the regions' look. */

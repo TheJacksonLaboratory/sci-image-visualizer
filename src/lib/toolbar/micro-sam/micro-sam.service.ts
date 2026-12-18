@@ -16,7 +16,15 @@ import {
 import type { IVisualizer, ReadableChannel } from '../../contracts/visualizer.contract';
 import { Rectangle, Region } from '../../models/region';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
-import { currentMicronsPerPixel, type ImageRect } from '../segmentation/view-at-scale';
+import {
+  type ImageRect,
+  type ViewCapture,
+  captureView,
+  currentMicronsPerPixel,
+  fetchCrop,
+  sampleCaptureRect,
+} from '../segmentation/view-at-scale';
+import { channelsToRgba } from '../../implementations/tile-server/channel-region';
 import { DEFAULT_SAM2_MODEL_ID, SAM_MODELS, getSamModel, sam2Models } from '../segmentation/sam-model-registry';
 import { CELL_SEGMENTER, type ICellSegmenter } from '../../contracts/cell-segmenter.contract';
 import { stitchSlices } from './label-stitch';
@@ -243,6 +251,18 @@ export class MicroSamService {
   readonly autoClassify: Record<ClassifierTask, boolean> = { pixel: false, object: false };
   /** The image and slice each task last classified (see {@link classifyNewView}). */
   private readonly classified: Record<ClassifierTask, string> = { pixel: '', object: '' };
+  /**
+   * Classify the parts of the view the pixel classifier has not classified yet as the view
+   * is panned or zoomed out (see {@link extendPixelsToView}).
+   */
+  followView = true;
+  /** Where the pixel classifier has classified (see {@link extendPixelsToView}). */
+  private pixelGrid: PixelGrid | null = null;
+  /** A follow-the-view run is in progress; `extendAgain` names the view that superseded it. */
+  private extending = false;
+  private extendAgain: MicroSamTarget | null = null;
+  /** Tiles of the view the last follow-the-view run left for the next one. */
+  extendLeft = 0;
 
   constructor(
     private readonly sam: SamSessionService,
@@ -821,7 +841,151 @@ export class MicroSamService {
       new Map([[z, regions]]),
       (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, frame),
     );
+    this.notePixelView(z, frame, forest);
     return regions.length;
+  }
+
+  /**
+   * Extend the pixel classification to the view (micro-sam classifies the whole image): the
+   * parts of the view the classifier has not classified yet, in tiles the size of the view it
+   * last classified by hand and at that view's scale (image pixels per frame pixel), so the
+   * classifier sees the image as it was trained to, whatever the zoom. Tiles are read from the
+   * tile server (or the chosen channels) at that scale, else from the screen; nearest the
+   * centre first, at most {@link MAX_EXTEND_TILES} a run, each shown as it is done. A view
+   * that moves again supersedes the run: what is done stays. Undefined when there is nothing
+   * to do (no classifier, the option off, the view classified, or another run in progress).
+   */
+  async extendPixelsToView(viz: MicroSamTarget): Promise<number | undefined> {
+    const forest = this.forests.pixel;
+    const grid = this.pixelGrid;
+    if (!this.followView || !forest || !grid || grid.forest !== forest || grid.image !== this.imageId()) {
+      return undefined;
+    }
+    if (this.status.busy$.value) {
+      if (this.extending) {
+        this.extendAgain = viz;
+        this.abort?.abort();
+      }
+      return undefined;
+    }
+    const view = captureView(viz);
+    if (!view) return undefined;
+    const z = displaySlice(viz);
+    const size = viz.getTrueImageSize?.();
+    const bounds = size ? { x: 0, y: 0, width: size.width, height: size.height } : null;
+    const cx = view.rect.x + view.rect.width / 2;
+    const cy = view.rect.y + view.rect.height / 2;
+    const todo = gridTiles(grid, view.rect, bounds)
+      .filter((t) => !grid.done.has(tileKey(z, t)))
+      .sort(
+        (a, b) =>
+          Math.hypot(a.rect.x + a.rect.width / 2 - cx, a.rect.y + a.rect.height / 2 - cy) -
+          Math.hypot(b.rect.x + b.rect.width / 2 - cx, b.rect.y + b.rect.height / 2 - cy),
+      );
+    this.extendLeft = 0;
+    if (!todo.length) return undefined;
+    const batch = todo.slice(0, MAX_EXTEND_TILES);
+    const factor = grid.tileWidth / grid.frameWidth;
+    const channels = this.channelReader(viz);
+    this.extending = true;
+    let added: number | undefined;
+    try {
+      added = await this.run('Classifying the view…', 'classifying the view', async (session, signal) => {
+        const featureMap = requireFeatureMap(session);
+        let n = 0;
+        let left = todo.length;
+        try {
+          for (const [i, t] of batch.entries()) {
+            signal.throwIfAborted();
+            this.runProgress$.next(i / batch.length);
+            this.status.status$.next(`Classifying the view… tile ${i + 1} of ${batch.length}`);
+            const pixels = await this.readTile(view, t.rect, factor, z, channels);
+            const frame = { rect: pixels.rect, width: pixels.width, height: pixels.height };
+            const embedding = await session.embed(pixels, { signal });
+            const image = toEmbeddingImage(await featureMap(embedding, { signal }), frame);
+            const outlines = await this.compute.run({ op: 'pixelClassify', image, forest, frame }, { signal });
+            const regions: Region[] = [];
+            await buildInSlices(
+              outlines,
+              (o) => regions.push(outlineRegion(o, classStyle(forest.classes[o.classIndex]))),
+              signal,
+            );
+            signal.throwIfAborted(); // a cancelled tile writes nothing; those done stay
+            for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
+            commitSlices(
+              viz,
+              z,
+              new Map([[z, regions]]),
+              (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, frame),
+            );
+            // A tile read only in part (the screen's part of it) is read again once more shows.
+            if (covers(frame.rect, t.rect)) {
+              grid.done.add(tileKey(z, t));
+              left--;
+            }
+            n += regions.length;
+          }
+        } catch (e) {
+          // Superseded by a view that moved again: keep the tiles done, go on from there.
+          if (!(isAbort(e) && this.extendAgain)) throw e;
+        }
+        this.extendLeft = left;
+        return n;
+      });
+    } finally {
+      this.extending = false;
+    }
+    const again = this.extendAgain;
+    this.extendAgain = null;
+    if (!again) return added;
+    const more = await this.extendPixelsToView(again);
+    return more === undefined ? added : (added ?? 0) + more;
+  }
+
+  /**
+   * Remember where the pixel classifier classified: a new classifier (trained, imported) or
+   * image starts the grid of {@link extendPixelsToView} on this view; else the tiles it
+   * covers are done.
+   */
+  private notePixelView(z: number, frame: FrameMap, forest: LoadedForest): void {
+    const g = this.pixelGrid;
+    if (!g || g.forest !== forest || g.image !== this.imageId()) {
+      this.pixelGrid = {
+        forest,
+        image: this.imageId(),
+        x0: frame.rect.x,
+        y0: frame.rect.y,
+        tileWidth: frame.rect.width,
+        tileHeight: frame.rect.height,
+        frameWidth: frame.width,
+        frameHeight: frame.height,
+        done: new Set([tileKey(z, { col: 0, row: 0 })]),
+      };
+      return;
+    }
+    for (const t of gridTiles(g, frame.rect, null)) if (covers(frame.rect, t.rect)) g.done.add(tileKey(z, t));
+  }
+
+  /** A tile of the image at `factor` image pixels per frame pixel (see {@link extendPixelsToView}). */
+  private async readTile(
+    view: ViewCapture,
+    rect: ImageRect,
+    factor: number,
+    z: number,
+    channels: ChannelReader | null,
+  ): Promise<FramePixels & { rect: ImageRect }> {
+    const width = Math.max(1, Math.round(rect.width / factor));
+    const height = Math.max(1, Math.round(rect.height / factor));
+    if (channels) {
+      const planes = await channels(rect, width, height, z);
+      if (planes?.length) return { data: channelsToRgba(planes, width, height), width, height, rect };
+    }
+    if (this.tiles) {
+      const t = await fetchCrop(this.tiles, rect, width, height, z);
+      if (t) return { data: t.data, width: t.width, height: t.height, rect };
+    }
+    const s = await sampleCaptureRect(view, rect, factor);
+    return { data: s.data, width: s.width, height: s.height, rect: s.rect };
   }
 
   /**
@@ -865,6 +1029,7 @@ export class MicroSamService {
           added,
           (r, rz) => added.has(rz) && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, area),
         );
+        for (const z of added.keys()) this.notePixelView(z, area, forest);
         return countRegions(added);
       },
     );
@@ -1212,12 +1377,7 @@ export class MicroSamService {
   /** The view (or the drawn `area` of it) as a stack of frames, from the library's crop engines. */
   private async frames(viz: MicroSamTarget, area?: ImageRect | null): Promise<StackFrames> {
     const files = sliceFileReader(this.image, (url) => this.fetchSlice(url));
-    const readable = this.readableChannels(viz).map((c) => c.index);
-    const chosen = this.getChannels().filter((c) => readable.includes(c));
-    const channels: ChannelReader | null =
-      chosen.length && viz.readChannelRegion
-        ? (rect, w, h, z) => viz.readChannelRegion!(rect, w, h, z, chosen)
-        : null;
+    const channels = this.channelReader(viz);
     const frames = await openStackFrames(viz, {
       current: displaySlice(viz),
       tiles: this.tiles,
@@ -1227,6 +1387,15 @@ export class MicroSamService {
     });
     if (!frames) throw new Error(area ? 'The rectangle is outside the view.' : 'Nothing on screen to work on.');
     return frames;
+  }
+
+  /** The chosen channels' reader, or null when the runs read the image as displayed. */
+  private channelReader(viz: MicroSamTarget): ChannelReader | null {
+    const readable = this.readableChannels(viz).map((c) => c.index);
+    const chosen = this.getChannels().filter((c) => readable.includes(c));
+    return chosen.length && viz.readChannelRegion
+      ? (rect, w, h, z) => viz.readChannelRegion!(rect, w, h, z, chosen)
+      : null;
   }
 
   /** A slice file's bytes, with the host's auth (the backends' own slice access). */
@@ -1450,6 +1619,88 @@ function nextObjectId(viz: SliceTarget): number {
 }
 
 /** Whether the region's centre lies inside the frame's area. */
+/** Most tiles one {@link MicroSamService.extendPixelsToView} run classifies; the rest are left for the next. */
+export const MAX_EXTEND_TILES = 24;
+
+/**
+ * Where the pixel classifier has classified: tiles the size of the view it last classified
+ * by hand (`tileWidth × tileHeight` image pixels from `x0`, `y0`), each read at
+ * `frameWidth × frameHeight` (that view's scale), and the tiles done, per slice.
+ */
+interface PixelGrid {
+  forest: LoadedForest;
+  image: string;
+  x0: number;
+  y0: number;
+  tileWidth: number;
+  tileHeight: number;
+  frameWidth: number;
+  frameHeight: number;
+  /** `slice|col|row` of the tiles classified. */
+  done: Set<string>;
+}
+
+interface GridTile {
+  col: number;
+  row: number;
+  /** The tile clipped to the image (full-resolution pixels). */
+  rect: ImageRect;
+}
+
+function tileKey(z: number, t: Pick<GridTile, 'col' | 'row'>): string {
+  return `${z}|${t.col}|${t.row}`;
+}
+
+/** The grid's tiles `area` touches, clipped to `bounds` (the image) when given. */
+export function gridTiles(
+  g: Pick<PixelGrid, 'x0' | 'y0' | 'tileWidth' | 'tileHeight'>,
+  area: ImageRect,
+  bounds: ImageRect | null,
+): GridTile[] {
+  const eps = 1e-6;
+  const c0 = Math.floor((area.x - g.x0) / g.tileWidth + eps);
+  const c1 = Math.ceil((area.x + area.width - g.x0) / g.tileWidth - eps) - 1;
+  const r0 = Math.floor((area.y - g.y0) / g.tileHeight + eps);
+  const r1 = Math.ceil((area.y + area.height - g.y0) / g.tileHeight - eps) - 1;
+  const out: GridTile[] = [];
+  for (let row = r0; row <= r1; row++) {
+    for (let col = c0; col <= c1; col++) {
+      const tile = {
+        x: g.x0 + col * g.tileWidth,
+        y: g.y0 + row * g.tileHeight,
+        width: g.tileWidth,
+        height: g.tileHeight,
+      };
+      const rect = bounds ? intersectRect(tile, bounds) : tile;
+      if (rect) out.push({ col, row, rect });
+    }
+  }
+  return out;
+}
+
+function intersectRect(a: ImageRect, b: ImageRect): ImageRect | null {
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.width, b.x + b.width);
+  const y1 = Math.min(a.y + a.height, b.y + b.height);
+  return x1 - x0 > 0.5 && y1 - y0 > 0.5 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+}
+
+/** Whether `a` holds `b` (to a pixel). */
+function covers(a: ImageRect, b: ImageRect): boolean {
+  const tol = 1;
+  return (
+    a.x <= b.x + tol &&
+    a.y <= b.y + tol &&
+    a.x + a.width >= b.x + b.width - tol &&
+    a.y + a.height >= b.y + b.height - tol
+  );
+}
+
+function isAbort(e: unknown): boolean {
+  return (e as { name?: string })?.name === 'AbortError';
+}
+
 function insideRect(r: Region, f: FrameMap): boolean {
   const b = regionBox(r);
   if (!b) return false;

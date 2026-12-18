@@ -46,9 +46,12 @@ file was added.
     object one track (`properties.trackId`);
   - **pixel classification**, as micro-sam's: paint a few strokes of each class with the brush, train a
     random forest on the model's features and get class regions, shown filled in their class colours (a
-    class map; **Filled classes** switches back to outlines). **Apply to all slices** classifies every
-    slice of a stack (micro-sam's Apply to Volume), and **Clear annotations** removes the slice's
-    scribbles;
+    class map; **Filled classes** switches back to outlines). Once classified, the class map follows the
+    view (**Extend to the view**, on by default): panned or zoomed out, the parts of the view not yet
+    classified are classified in tiles the size of the view classified, read at its scale (from the tile
+    server or the chosen channels; else from the screen), nearest the centre first, up to 24 tiles a move.
+    **Apply to all slices** classifies every slice of a stack (micro-sam's Apply to Volume), and
+    **Clear annotations** removes the slice's scribbles;
   - **object classification**, as micro-sam's: press a class's **Label**, then click objects on the view:
     each click labels the object under it, marked by a dot in the class colour (selected outlines are
     labelled at once). Train, predict the others (`properties.confidence`), correct and retrain;

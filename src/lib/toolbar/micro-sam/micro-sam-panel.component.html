@@ -539,6 +539,19 @@
         ></p-checkbox>
         Filled classes
       </label>
+      <label
+        class="ms-check"
+        pTooltip="Once the view is classified, classify the parts of it shown as it is panned or zoomed out, in tiles at the scale the classifier classified at"
+        tooltipPosition="bottom"
+      >
+        <p-checkbox
+          [binary]="true"
+          [ngModel]="followView()"
+          (ngModelChange)="setFollowView($event)"
+          size="small"
+        ></p-checkbox>
+        Extend to the view (pan or zoom out)
+      </label>
     }
   </div>
 </ng-template>
