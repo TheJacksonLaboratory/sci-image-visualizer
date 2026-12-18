@@ -5,6 +5,7 @@ import { Region } from '../models/region';
 import { openHttpRegionSource } from '../region-source/http-region-source';
 import { REGION_SOURCE_MIN_CHARS, RegionSource } from '../region-source/region-source';
 import { openGeoJsonRegionSource } from '../region-source/worker-region-source';
+import { RegionScopeCache } from '../store/region-scope-cache';
 import type { RegionSourceOpener, RegionSourceSlices } from '../store/region-source-scope';
 
 /** The region-store members {@link applyImageRois} writes through. A target without
@@ -23,6 +24,44 @@ export type RegionLoadTarget = Pick<
 
 /** Per target, the latest {@link applyImageRois}: a stack source that opens after a later load is dropped. */
 const loads = new WeakMap<RegionLoadTarget, number>();
+
+/** An image and the saved regions it came with: what {@link applyImageRois} last applied. */
+interface ImageRois {
+  image: string | undefined;
+  roiJsonStr: IImageInfo['roiJsonStr'];
+  roiJsonStrs: IImageInfo['roiJsonStrs'];
+  regionSourceUrl: IImageInfo['regionSourceUrl'];
+  regionSlices: IImageInfo['regionSlices'];
+}
+
+/** Per target, the image whose saved regions it holds (see {@link applyImageRois}). */
+const applied = new WeakMap<RegionLoadTarget, ImageRois>();
+
+function imageRois(info: IImageInfo): ImageRois {
+  return {
+    image: RegionScopeCache.imageKey(info),
+    roiJsonStr: info.roiJsonStr,
+    roiJsonStrs: info.roiJsonStrs,
+    regionSourceUrl: info.regionSourceUrl,
+    regionSlices: info.regionSlices,
+  };
+}
+
+function sameImageRois(a: ImageRois, b: ImageRois): boolean {
+  const sameStrs =
+    a.roiJsonStrs === b.roiJsonStrs ||
+    (!!a.roiJsonStrs &&
+      !!b.roiJsonStrs &&
+      a.roiJsonStrs.length === b.roiJsonStrs.length &&
+      a.roiJsonStrs.every((s, i) => s === b.roiJsonStrs?.[i]));
+  return (
+    a.image === b.image &&
+    a.roiJsonStr === b.roiJsonStr &&
+    sameStrs &&
+    a.regionSourceUrl === b.regionSourceUrl &&
+    a.regionSlices === b.regionSlices
+  );
+}
 
 /**
  * Apply an image's saved ROIs once its render has landed, choosing the region
@@ -53,6 +92,11 @@ const loads = new WeakMap<RegionLoadTarget, number>();
  * `z` is the slice shown now; entering stack mode makes it live and resets undo. `http`, the
  * host's `HttpClient`, carries a server-side source's requests, so the host's interceptors (its
  * auth) apply to them as to the image tiles.
+ *
+ * Applied once per image: the image landing again with the same saved regions (a re-plot: another
+ * plot type, such as the volume view, or a resolution) changes nothing, so the regions drawn or
+ * segmented since are kept. Loading them over again emptied every slice of a stack that had no
+ * saved file.
  */
 export function applyImageRois(
   info: IImageInfo,
@@ -61,6 +105,10 @@ export function applyImageRois(
   minSourceChars = REGION_SOURCE_MIN_CHARS,
   http?: HttpClient,
 ): void {
+  const rois = imageRois(info);
+  const last = applied.get(target);
+  if (last && sameImageRois(last, rois)) return;
+  applied.set(target, rois);
   const attach = target.attachRegionSource?.bind(target);
   const load = (loads.get(target) ?? 0) + 1;
   loads.set(target, load);

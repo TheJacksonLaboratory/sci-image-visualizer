@@ -17,6 +17,16 @@ describe('RegionScopeCache', () => {
     expect(RegionScopeCache.imageKey({ fileName: '' } as IImageInfo)).toBeUndefined();
   });
 
+  it("keys a resolution tier by its image's URL, so drawing it keeps the stack", () => {
+    const image = { urls: ['/s?z=0'], smallUrls: ['/s?z=0&tier=small'], fileName: 's' } as IImageInfo;
+    const small = RegionScopeCache.tierOf({ ...image, urls: image.smallUrls as string[] }, image);
+    expect(RegionScopeCache.imageKey(small)).toBe('/s?z=0');
+    cache.switchImage(RegionScopeCache.imageKey(image), []);
+    cache.enterStack(new Map([[3, [reg(1, 3)]]]), 0, 'combined');
+    expect(cache.switchImage(RegionScopeCache.imageKey(small), [])).toBeNull();
+    expect(cache.stackMode).toBe(true);
+  });
+
   it('caches the live set per image and restores it on switch back', () => {
     expect(cache.switchImage('a', [])).toEqual([]);
     const a = [reg(1)];

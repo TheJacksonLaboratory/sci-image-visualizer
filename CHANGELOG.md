@@ -9,6 +9,17 @@ file was added.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A stack keeps its regions when you change the plot type.** Switching a z-stack from Image to
+  Volume, or changing anything else that redraws the same image (the plot type, the 3D resolution),
+  loaded the image's saved regions again on top of the current ones. A stack with no saved file came
+  back with every slice empty, so regions drawn, segmented or imported since were lost, both in the
+  Region Editor and in the view. The saved regions now load once per image, and what you have stays
+  through a redraw. In the Volume view, those regions can be shown in 3D from the Region Editor, as
+  regions loaded from a z-indexed GeoJSON can. A tiled stack's quick low-resolution first pass also
+  no longer counts as another image, which emptied every slice except the one on screen.
+
 ## [0.23.0] — 2026-12-04
 
 ### Added
