@@ -291,6 +291,37 @@ describe('MicroSamService', () => {
     return labels;
   }
 
+  it('a run that finds nothing clears the earlier automatic outlines there (the drawn regions stay)', async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    const keep = square(1, 1, 3, 3);
+    const { viz, live } = fakeViz([keep]);
+    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(2);
+    (session.autoSegment as jest.Mock).mockResolvedValueOnce({
+      labels: new Uint32Array(S * S),
+      width: S,
+      height: S,
+      depth: 1,
+    });
+    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(0);
+    expect(live()).toEqual([keep]);
+  });
+
+  it('a 3-D run clears the earlier automatic outlines of a slice that is empty this time', async () => {
+    const { service, session } = setup();
+    frames = stack(3, 1);
+    const { viz, slices } = fakeViz();
+    expect(await service.segmentAutomatically(viz, '3d', params)).toBe(6);
+    const labels = twoObjects(3);
+    labels.fill(0, S * S, 2 * S * S); // slice 1 empty
+    (session.autoSegmentVolume as jest.Mock).mockResolvedValueOnce({ labels, width: S, height: S, depth: 3 });
+    expect(await service.segmentAutomatically(viz, '3d', params)).toBe(4);
+    const s = slices()!;
+    expect(s.get(0)).toHaveLength(2);
+    expect(s.get(1) ?? []).toHaveLength(0);
+    expect(s.get(2)).toHaveLength(2);
+  });
+
   it('automatic 2-D in drawn rectangles: each read with context, its objects those centred in it, whole', async () => {
     const { service, session } = setup();
     frames = stack(1);
@@ -1021,6 +1052,31 @@ describe('MicroSamService', () => {
     expect(viz.setRegions).not.toHaveBeenCalled();
     expect(viz.enterStackMode).not.toHaveBeenCalled();
     expect(live()).toEqual([box]);
+  });
+
+  it('a run going on when the image changes writes nothing, even once its image is back (A → B → A)', async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    service.setImage({ urls: ['a.tif'] } as never);
+    service.setImage({ urls: ['a.tif'] } as never); // the same image again does not stop it
+    let finish!: (v: unknown) => void;
+    (session.autoSegment as jest.Mock).mockImplementationOnce(() => new Promise((res) => (finish = res)));
+    const { viz, live } = fakeViz();
+    const run = service.segmentAutomatically(viz, '2d', params);
+    while (!finish) await new Promise((r) => setTimeout(r, 0));
+    service.setImage({ urls: ['b.tif'] } as never);
+    service.setImage({ urls: ['a.tif'] } as never);
+    // An edit made on A after it came back.
+    const edit = square(1, 1, 3, 3);
+    viz.setRegions([edit]);
+    viz.setRegions.mockClear();
+    finish({ labels: twoObjects(), width: S, height: S, depth: 1 });
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(viz.setRegions).not.toHaveBeenCalled();
+    expect(viz.enterStackMode).not.toHaveBeenCalled();
+    expect(live()).toEqual([edit]);
+    // The next run works.
+    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(2);
   });
 
   it('a propagation cancelled on its last frame changes no region', async () => {

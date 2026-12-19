@@ -90,7 +90,7 @@ only some areas, draw rectangles (++r++) around them first: as with Cellpose-SAM
 segmented and replaced by its objects, which take the rectangle's label and colour. A rectangle is read
 with a margin of context around it, so one drawn tight around a single cell finds it; its objects are those
 centred in it, whole, even where they cross its edge (a rectangle with none stays; objects found without rectangles are each named and coloured on their own). Running again replaces the earlier
-automatic outlines in the same area. Open **Parameters** to change the thresholds; **Model
+automatic outlines in the same area (also when it finds nothing). Open **Parameters** to change the thresholds; **Model
 defaults** puts back the model's own values.
 
 With patho-sam, automatic segmentation is micro-sam's: the instance decoder predicts each pixel's

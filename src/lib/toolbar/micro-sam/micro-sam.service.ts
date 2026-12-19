@@ -154,6 +154,26 @@ const CELLPOSE_MIN_SIZE = 15;
 /** Smallest outline (pixels of the frame) kept from the instance decoder's labels. */
 const DECODER_MIN_OUTLINE = 10;
 
+/** Labels one area of an automatic run (see `segmentAreas`): a label image, or a volume of the
+ *  stack from slice `base`. */
+type AreaLabeller = (
+  frames: StackFrames,
+  i: number,
+  n: number,
+  say: (status: string) => void,
+) => Promise<{ labels: Uint32Array; width: number; height: number; depth: number; base: number }>;
+
+/** An area an automatic run segmented: where (`area`, slices `first`–`last`), from which
+ *  rectangle (`box`; none for the view), and how many objects it found. */
+interface SegmentedArea {
+  area: ImageRect;
+  box: Region | null;
+  first: number;
+  last: number;
+  found: number;
+  maxLabel: number;
+}
+
 /** A distinct colour per object / track id (cycled). */
 const OBJECT_COLORS = [
   '#e6194b',
@@ -488,32 +508,48 @@ export class MicroSamService {
       }
       // Pieces under a few pixels are noise, whatever micro-sam's minimum size (0 by default).
       const minSize = Math.max(params.minSize, DECODER_MIN_OUTLINE);
-      return this.segmentAreas(viz, dims, minSize, signal, async (frames, i, n, say) => {
-        const segment = async (z: number) => {
+      return this.segmentAreas(viz, dims, minSize, signal, (frames, i, n, say) =>
+        this.labelEachSlice(frames, dims, i, n, say, async (z) => {
+          if (dims === '2d' || frames.depth === 1) say('Segmenting…');
           const embedding = await session.embed(await frames.read(z), { signal });
           return session.segmentInstances(embedding, params, {
             signal,
             onProgress: (f) => this.status.progress$.next(f < 1 ? f : -1),
           });
-        };
-        if (dims === '2d' || frames.depth === 1) {
-          say('Segmenting…');
-          return { ...(await segment(frames.current)), base: frames.current };
-        }
-        const slices: Uint32Array[] = [];
-        let size = { width: frames.width, height: frames.height };
-        for (let z = 0; z < frames.depth; z++) {
-          say(`Segmenting slice ${z + 1} of ${frames.depth}…`);
-          this.runProgress$.next((i + z / frames.depth) / n);
-          const out = await segment(z);
-          size = { width: out.width, height: out.height };
-          slices.push(out.labels);
-        }
-        say('Joining the slices…');
-        const labels = stitchSlices(slices, size.width, size.height);
-        return { labels, ...size, depth: frames.depth, base: 0 };
-      });
+        }),
+      );
     });
+  }
+
+  /**
+   * The label image of a 2-D run (the slice on screen), or the label volume of a 3-D one: every
+   * slice segmented on its own by `segment`, the slices' objects joined where they overlap
+   * ({@link stitchSlices}). Shared by Cellpose-SAM and the instance decoder.
+   */
+  private async labelEachSlice(
+    frames: StackFrames,
+    dims: '2d' | '3d',
+    i: number,
+    n: number,
+    say: (status: string) => void,
+    segment: (z: number) => Promise<{ labels: Uint32Array; width: number; height: number }>,
+  ): Promise<{ labels: Uint32Array; width: number; height: number; depth: number; base: number }> {
+    if (dims === '2d' || frames.depth === 1) {
+      const out = await segment(frames.current);
+      return { labels: out.labels, width: out.width, height: out.height, depth: 1, base: frames.current };
+    }
+    const slices: Uint32Array[] = [];
+    let size = { width: frames.width, height: frames.height };
+    for (let z = 0; z < frames.depth; z++) {
+      say(`Segmenting slice ${z + 1} of ${frames.depth}…`);
+      this.runProgress$.next((i + z / frames.depth) / n);
+      const out = await segment(z);
+      size = { width: out.width, height: out.height };
+      slices.push(out.labels);
+    }
+    say('Joining the slices…');
+    const labels = stitchSlices(slices, size.width, size.height);
+    return { labels, ...size, depth: frames.depth, base: 0 };
   }
 
   /**
@@ -545,22 +581,7 @@ export class MicroSamService {
           signal.throwIfAborted();
           return out;
         };
-        if (dims === '2d' || frames.depth === 1) {
-          const out = await segment(frames.current);
-          return { labels: out.labels, width: out.width, height: out.height, depth: 1, base: frames.current };
-        }
-        const slices: Uint32Array[] = [];
-        let size = { width: frames.width, height: frames.height };
-        for (let z = 0; z < frames.depth; z++) {
-          say(`Segmenting slice ${z + 1} of ${frames.depth}…`);
-          this.runProgress$.next((i + z / frames.depth) / n);
-          const out = await segment(z);
-          size = { width: out.width, height: out.height };
-          slices.push(out.labels);
-        }
-        say('Joining the slices…');
-        const labels = stitchSlices(slices, size.width, size.height);
-        return { labels, ...size, depth: frames.depth, base: 0 };
+        return this.labelEachSlice(frames, dims, i, n, say, segment);
       });
     });
   }
@@ -570,89 +591,103 @@ export class MicroSamService {
    * (or, with none, the whole view) is read as frames, labelled by `labelsOf` (a label
    * image, or a volume of the stack from slice `base`), outlined, and written: one object
    * id per label, a rectangle's objects with its label and colour (the whole view's each named
-   * and coloured on its own), a rectangle that produced objects replaced by them, earlier
-   * automatic outlines in a segmented area replaced. Resolves with the regions added.
+   * and coloured on its own), a rectangle that produced objects replaced by them. Every area
+   * segmented replaces the earlier automatic outlines in it on the slices it covered, even when
+   * it found nothing this time. Resolves with the regions added.
    */
   private async segmentAreas(
     viz: MicroSamTarget,
     dims: '2d' | '3d',
     minSize: number,
     signal: AbortSignal,
-    labelsOf: (
-      frames: StackFrames,
-      i: number,
-      n: number,
-      say: (status: string) => void,
-    ) => Promise<{ labels: Uint32Array; width: number; height: number; depth: number; base: number }>,
+    labelsOf: AreaLabeller,
   ): Promise<number> {
     const boxes = promptBoxes(viz);
     const areas: (Region | null)[] = boxes.length ? boxes : [null];
     const added = new Map<number, Region[]>();
-    // Where each run may replace the earlier automatic outlines: its rectangle, or the view.
-    const segmented: { area: ImageRect; box: Region | null }[] = [];
-    const view = viz.getDisplayedSourceRect?.() ?? null;
+    const done: SegmentedArea[] = [];
+    const run = { viz, dims, minSize, signal, labelsOf, view: viz.getDisplayedSourceRect?.() ?? null };
     let nextId = nextObjectId(viz);
     for (const [i, box] of areas.entries()) {
       signal.throwIfAborted();
-      const prefix = areas.length > 1 ? `Region ${i + 1}/${areas.length}: ` : '';
-      const say = (t: string) => this.status.status$.next(`${prefix}${t}`);
-      // A rectangle is read with context around it, as the model needs to tell an object from
-      // its surroundings (one drawn tight around a nucleus finds nothing on its own); its objects
-      // are those centred in it, whole.
-      const rect = box ? (box.bounds as Rectangle) : null;
-      const frames = await this.frames(viz, rect ? withContext(rect, view) : null);
-      const firstId = nextId;
-      // A rectangle's objects take its label and colour (an unlabelled one's, the object's name).
-      const style = (z: number, label: number): RegionStyle => ({
-        label: box?.label || `Object ${firstId + label - 1}`,
-        color: box ? box.color : OBJECT_COLORS[(firstId + label - 2) % OBJECT_COLORS.length],
-        source: MICRO_SAM_SOURCE,
-        properties: { microSamRun: 'auto', objectId: firstId + label - 1, ...(dims === '3d' ? { z } : {}) },
-      });
-      const out = await labelsOf(frames, i, areas.length, say);
-      signal.throwIfAborted();
-      say('Outlining…');
-      const { outlines, maxLabel } = await this.compute.run(
-        {
-          op: 'labelOutlines',
-          labels: out.labels,
-          depth: out.depth,
-          frame: { rect: frames.rect, width: out.width, height: out.height },
-          minSize,
-        },
-        { signal, transfer: ownBuffer(out.labels) },
-      );
-      let found = 0;
-      await buildInSlices(
-        outlines,
-        (o) => {
-          const z = out.base + o.z;
-          const r = outlineRegion(o, style(z, o.label));
-          if (rect && !centredIn(r, rect)) return;
-          addTo(added, z, r);
-          found++;
-        },
-        signal,
-      );
-      nextId += maxLabel;
-      // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
-      if (!box || found > 0) segmented.push({ area: rect ?? frames.rect, box });
+      const area = await this.segmentArea(run, box, i, areas.length, nextId, added);
+      nextId += area.maxLabel;
+      done.push(area);
     }
     signal.throwIfAborted(); // a cancelled run writes nothing
     const current = displaySlice(viz);
-    const consumed = new Set(segmented.map((s) => s.box).filter((b): b is Region => !!b));
+    // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
+    const consumed = new Set(done.filter((a) => a.found > 0 && a.box).map((a) => a.box as Region));
+    const isAuto = (r: Region) => r.source === MICRO_SAM_SOURCE && r.properties?.['microSamRun'] === 'auto';
     commitSlices(
       viz,
       current,
       added,
       (r, z) =>
         (z === current && consumed.has(r)) ||
-        (added.has(z) &&
-          r.source === MICRO_SAM_SOURCE &&
-          r.properties?.['microSamRun'] === 'auto' &&
-          segmented.some((s) => centredIn(r, s.area))),
+        (isAuto(r) && done.some((a) => z >= a.first && z <= a.last && centredIn(r, a.area))),
     );
     return countRegions(added);
+  }
+
+  /** One area of {@link segmentAreas}: a drawn rectangle (`box`), or with none the view. Its
+   *  objects go into `added`, numbered from `firstId`. */
+  private async segmentArea(
+    run: {
+      viz: MicroSamTarget;
+      dims: '2d' | '3d';
+      minSize: number;
+      signal: AbortSignal;
+      labelsOf: AreaLabeller;
+      view: ImageRect | null;
+    },
+    box: Region | null,
+    i: number,
+    n: number,
+    firstId: number,
+    added: Map<number, Region[]>,
+  ): Promise<SegmentedArea> {
+    const { signal, dims } = run;
+    const prefix = n > 1 ? `Region ${i + 1}/${n}: ` : '';
+    const say = (t: string) => this.status.status$.next(`${prefix}${t}`);
+    // A rectangle is read with context around it, as the model needs to tell an object from
+    // its surroundings (one drawn tight around a nucleus finds nothing on its own); its objects
+    // are those centred in it, whole.
+    const rect = box ? (box.bounds as Rectangle) : null;
+    const frames = await this.frames(run.viz, rect ? withContext(rect, run.view) : null);
+    // A rectangle's objects take its label and colour (an unlabelled one's, the object's name).
+    const style = (z: number, label: number): RegionStyle => ({
+      label: box?.label || `Object ${firstId + label - 1}`,
+      color: box ? box.color : OBJECT_COLORS[(firstId + label - 2) % OBJECT_COLORS.length],
+      source: MICRO_SAM_SOURCE,
+      properties: { microSamRun: 'auto', objectId: firstId + label - 1, ...(dims === '3d' ? { z } : {}) },
+    });
+    const out = await run.labelsOf(frames, i, n, say);
+    signal.throwIfAborted();
+    say('Outlining…');
+    const { outlines, maxLabel } = await this.compute.run(
+      {
+        op: 'labelOutlines',
+        labels: out.labels,
+        depth: out.depth,
+        frame: { rect: frames.rect, width: out.width, height: out.height },
+        minSize: run.minSize,
+      },
+      { signal, transfer: ownBuffer(out.labels) },
+    );
+    let found = 0;
+    await buildInSlices(
+      outlines,
+      (o) => {
+        const z = out.base + o.z;
+        const r = outlineRegion(o, style(z, o.label));
+        if (rect && !centredIn(r, rect)) return;
+        addTo(added, z, r);
+        found++;
+      },
+      signal,
+    );
+    return { area: rect ?? frames.rect, box, first: out.base, last: out.base + out.depth - 1, found, maxLabel };
   }
 
   // ── propagation and tracking ──────────────────────────────────────────────
@@ -1658,10 +1693,17 @@ export class MicroSamService {
 
   /**
    * The image the dialog works on (the panel follows the host's): a stack whose slices are files
-   * of their own is read from them (see {@link openStackFrames}).
+   * of their own is read from them (see {@link openStackFrames}). A run in progress belongs to
+   * the image it started on: another image stops it, so its result is never written onto that
+   * image (every run checks its signal before it writes), nor onto its own image if that comes
+   * back.
    */
   setImage(info: IImageInfo | null): void {
+    const before = this.imageId();
     this.image = info;
+    if (this.imageId() !== before) {
+      this.abort?.abort(new DOMException('The image changed: the run was stopped.', 'AbortError'));
+    }
   }
 
   /** The view (or the drawn `area` of it) as a stack of frames, from the library's crop engines. */
