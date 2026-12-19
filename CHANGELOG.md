@@ -38,9 +38,13 @@ file was added.
     post-processing ported to JavaScript and each model's default parameters). With Cellpose-SAM a stack
     is segmented slice by slice and the slices' objects joined where they overlap (Cellpose's
     `stitch_threshold`, 0.25), so an object keeps its id through the stack;
-  - **click prompts** (**Click objects**, as micro-sam's napari plugin): one click on an object puts a
-    green dot where it landed and segments the object at once; Shift- or Alt-click leaves a point out of
-    the last object (a red dot), and Esc clears the clicks. Rectangles drawn around objects work too;
+  - **click prompts** (**Click objects**, under **Interactive segmentation**, as micro-sam's napari
+    plugin): one click on an object puts a green dot where it landed and segments the object at once;
+    Shift- or Alt-click leaves a point out of the last object (a red dot), and Esc clears the clicks.
+    For a stack, rectangles drawn around objects can be followed too;
+  - **a stack's controls only for a stack**: **Segment stack (3-D)**, the 2-D / 3-D choice of the
+    parameters, the **Interactive 3-D and tracking** section and **Apply to all slices** show only when
+    the image open is a stack;
   - **interactive 3-D**: the objects clicked or boxed on one slice are segmented on every slice,
     propagating both ways along z with SAM2's memory, with progress and **Cancel**. micro-sam and patho-sam,
     without that memory, carry each object's mask on to the next slice as its prompt (its box and an inner

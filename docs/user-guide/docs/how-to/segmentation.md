@@ -96,9 +96,13 @@ With micro-sam or patho-sam, which have no automatic segmentation, draw a rectan
 first: **Segment slice** then segments the object in each rectangle as the toolbar's **Segment** does, and
 **Segment stack (3-D)** does so on every slice of the stack (each rectangle one object through the stack).
 
-**Follow objects through a stack.** On one slice, turn on **Click objects** and click each object: a green
-dot marks the click and the object is outlined at once (Shift-click leaves a point out of the last object;
-Esc clears the clicks). Rectangles (++r++) drawn around objects work too. Then click **Propagate through
+**Segment objects by clicking them.** Under **Interactive segmentation**, turn on **Click objects** and
+click each object: a green dot marks the click and the object is outlined at once (Shift-click leaves a
+point out of the last object; Esc clears the clicks).
+
+**Follow objects through a stack.** The **Interactive 3-D and tracking** section, **Segment stack (3-D)**,
+the 2-D / 3-D choice of the parameters and **Apply to all slices** show only when a stack is open. Click
+the objects on one slice as above, or draw rectangles (++r++) around them, then click **Propagate through
 z** (a volume: every slice, both directions) or **Track forward** (a time series: from this slice to the
 last, each slice the next time frame, each object one track). The clicks and rectangles are replaced by the
 outlines. A long run shows its progress at the foot of the dialog; the ✕ beside it stops the run.

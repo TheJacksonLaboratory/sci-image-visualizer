@@ -30,7 +30,7 @@ import type { IRegionEditorApi } from '../../contracts/region-editor-api.contrac
 import type { RegionStyle } from '../../region-overlay/region-style';
 import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker.component';
 import { MODEL_INFO } from '../model-info';
-import { currentMicronsPerPixel } from '../segmentation/view-at-scale';
+import { currentMicronsPerPixel, currentSliceCount } from '../segmentation/view-at-scale';
 import { ClickPrompts } from './click-prompts';
 import {
   CELLPOSE_DEFAULTS,
@@ -130,7 +130,7 @@ export const CELLPOSE_FIELDS: {
 ];
 
 type Dims = '2d' | '3d';
-type Section = 'auto' | 'propagate' | 'pixel' | 'object';
+type Section = 'auto' | 'interactive' | 'propagate' | 'pixel' | 'object';
 
 /**
  * A model's description for its info icon (`info`, HTML for the tooltip) and, read aloud, its
@@ -200,7 +200,15 @@ export class MicroSamPanelComponent implements OnInit {
   readonly pixelClasses = signal<readonly MicroSamClass[]>([]);
   readonly objectClasses = signal<readonly MicroSamClass[]>([]);
   readonly showParams = signal(false);
-  readonly open = signal<Record<Section, boolean>>({ auto: true, propagate: true, pixel: false, object: false });
+  readonly open = signal<Record<Section, boolean>>({
+    auto: true,
+    interactive: true,
+    propagate: true,
+    pixel: false,
+    object: false,
+  });
+  /** Whether the image is a stack (more than one z slice): the stack's runs show only then. */
+  readonly isStack = signal(false);
   /** Whether a click on the view prompts an object (see {@link toggleClicks}). */
   readonly clicking = signal(false);
   /** The objects clicked on the slice on screen. */
@@ -257,14 +265,14 @@ export class MicroSamPanelComponent implements OnInit {
       .imageInfo$.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((info) => {
         s.setImage(info);
-        this.refreshChannels();
+        this.refreshImage();
       });
-    // A multichannel image's channels are known once its descriptor has landed; a new
+    // A stack's slices and a multichannel image's channels are known once its descriptor has landed; a new
     // image or slice on screen is classified when asked (see classifyNewView).
     this.ctx()
       .viewport.settled$.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
-        this.refreshChannels();
+        this.refreshImage();
         void this.classifyNewView().then(() => this.extendPixels());
       });
     this.autoClassify.set({ ...s.autoClassify });
@@ -380,7 +388,11 @@ export class MicroSamPanelComponent implements OnInit {
     return px > 0 ? `${um} µm = ${Math.round(px)} px at ${per} µm per pixel` : `As it is (${per} µm per pixel)`;
   }
 
-  private refreshChannels(): void {
+  /** What the image on screen offers: a stack, its pixel size and its channels. */
+  private refreshImage(): void {
+    const stack = currentSliceCount(this.viz) > 1;
+    this.isStack.set(stack);
+    if (!stack) this.dims = '2d';
     const s = this.service();
     const mpp = currentMicronsPerPixel(this.viz);
     this.micronsPerPixel.set(mpp && mpp > 0 ? mpp : null);

@@ -97,12 +97,14 @@
         @if (kind() === 'sam1') {
           <small class="sc-hint">
             This model has no automatic segmentation: draw a rectangle around each object, as for the toolbar's
-            Segment; each rectangle is segmented on this slice, or on every slice of the stack.
+            Segment; each rectangle is segmented on this slice{{
+              isStack() ? ', or on every slice of the stack' : ''
+            }}.
           </small>
         } @else {
           <small class="sc-hint">
             Every object in the view, or only inside the rectangles you draw.
-            @if (kind() === 'cellpose') {
+            @if (kind() === 'cellpose' && isStack()) {
               Through a stack, each slice is segmented and the slices' objects joined where they overlap.
             }
           </small>
@@ -121,19 +123,21 @@
             tooltipPosition="bottom"
             (onClick)="segment('2d')"
           ></p-button>
-          <p-button
-            label="Segment stack (3-D)"
-            icon="pi pi-clone"
-            size="small"
-            [disabled]="busy()"
-            [pTooltip]="
-              kind() === 'sam1'
-                ? 'Segment the object in each drawn rectangle, on every slice of the stack'
-                : 'Segment every object in the view (or in the drawn rectangles) through the whole stack'
-            "
-            tooltipPosition="bottom"
-            (onClick)="segment('3d')"
-          ></p-button>
+          @if (isStack()) {
+            <p-button
+              label="Segment stack (3-D)"
+              icon="pi pi-clone"
+              size="small"
+              [disabled]="busy()"
+              [pTooltip]="
+                kind() === 'sam1'
+                  ? 'Segment the object in each drawn rectangle, on every slice of the stack'
+                  : 'Segment every object in the view (or in the drawn rectangles) through the whole stack'
+              "
+              tooltipPosition="bottom"
+              (onClick)="segment('3d')"
+            ></p-button>
+          }
         </div>
         @if (kind() !== 'sam1') {
           <button
@@ -187,18 +191,20 @@
           }
           @if (showParams() && kind() === 'sam2') {
             <div class="ms-params">
-              <div class="sc-row">
-                <span class="sc-lbl">For</span>
-                <p-selectButton
-                  [options]="dimsOptions"
-                  optionLabel="label"
-                  optionValue="value"
-                  [(ngModel)]="dims"
-                  [allowEmpty]="false"
-                  size="small"
-                  ariaLabel="Parameters for"
-                ></p-selectButton>
-              </div>
+              @if (isStack()) {
+                <div class="sc-row">
+                  <span class="sc-lbl">For</span>
+                  <p-selectButton
+                    [options]="dimsOptions"
+                    optionLabel="label"
+                    optionValue="value"
+                    [(ngModel)]="dims"
+                    [allowEmpty]="false"
+                    size="small"
+                    ariaLabel="Parameters for"
+                  ></p-selectButton>
+                </div>
+              }
               @for (f of fields; track f.key) {
                 <div class="sc-row">
                   <span class="sc-lbl" [pTooltip]="f.help" tooltipPosition="left">{{ f.label }}</span>
@@ -237,30 +243,27 @@
     }
   </div>
 
-  <!-- Interactive 3-D and tracking -->
-  <div class="sc-panel" [class.open]="open().propagate">
-    <div class="sc-panel-head" (click)="toggle('propagate')">
-      <i class="pi pi-sort-alt"></i>
-      <span class="sc-panel-title">Interactive 3-D and tracking</span>
-      <i class="pi" [class.pi-chevron-down]="open().propagate" [class.pi-chevron-right]="!open().propagate"></i>
+  <!-- Interactive segmentation: objects clicked on the slice on screen -->
+  <div class="sc-panel" [class.open]="open().interactive">
+    <div class="sc-panel-head" (click)="toggle('interactive')">
+      <i class="pi pi-map-marker"></i>
+      <span class="sc-panel-title">Interactive segmentation</span>
+      <i
+        class="pi"
+        [class.pi-chevron-down]="open().interactive"
+        [class.pi-chevron-right]="!open().interactive"
+      ></i>
     </div>
-    @if (open().propagate && kind() === 'cellpose') {
+    @if (open().interactive && kind() === 'cellpose') {
       <div class="sc-panel-body">
-        <small class="sc-hint"
-          >Cellpose-SAM takes no prompts: choose a SAM model to click objects and follow them.</small
-        >
+        <small class="sc-hint">Cellpose-SAM takes no prompts: choose a SAM model to click objects.</small>
       </div>
     }
-    @if (open().propagate && kind() !== 'cellpose') {
+    @if (open().interactive && kind() !== 'cellpose') {
       <div class="sc-panel-body">
         <small class="sc-hint">
-          Turn on <b>Click objects</b>, then click each object on this slice: it is segmented at once. Shift-click
-          leaves a point out of the last object; Esc clears the clicks. Then follow them through the stack.
-          Rectangles drawn around objects work too. Tracking runs forward from this slice to the last, each slice
-          the next time frame.
-          @if (kind() === 'sam1') {
-            This model has no SAM2 memory: each object's outline is carried on as the prompt of the next slice.
-          }
+          Turn on <b>Click objects</b>, then click each object on this {{ isStack() ? 'slice' : 'image' }}: it is
+          segmented at once. Shift-click leaves a point out of the last object; Esc clears the clicks.
         </small>
         <div class="ms-buttons">
           <p-button
@@ -269,7 +272,7 @@
             size="small"
             [outlined]="!clicking()"
             [attr.aria-pressed]="clicking()"
-            pTooltip="Click an object on the view to segment it and follow it. Shift-click: a point to leave out. Esc: clear. Turn off to pan."
+            pTooltip="Click an object on the view to segment it. Shift-click: a point to leave out. Esc: clear. Turn off to pan."
             tooltipPosition="bottom"
             (onClick)="toggleClicks()"
           ></p-button>
@@ -285,29 +288,57 @@
             ></p-button>
           }
         </div>
-        <div class="ms-buttons">
-          <p-button
-            label="Propagate through z"
-            icon="pi pi-arrows-v"
-            size="small"
-            [disabled]="busy()"
-            pTooltip="Segment the clicked or boxed objects on every slice of the volume"
-            tooltipPosition="bottom"
-            (onClick)="propagate('z')"
-          ></p-button>
-          <p-button
-            label="Track forward"
-            icon="pi pi-arrow-right"
-            size="small"
-            [disabled]="busy()"
-            pTooltip="Follow the clicked or boxed objects from this slice to the last, each slice the next time frame; one track per object"
-            tooltipPosition="bottom"
-            (onClick)="propagate('t')"
-          ></p-button>
-        </div>
       </div>
     }
   </div>
+
+  <!-- Interactive 3-D and tracking: a stack's only -->
+  @if (isStack()) {
+    <div class="sc-panel" [class.open]="open().propagate">
+      <div class="sc-panel-head" (click)="toggle('propagate')">
+        <i class="pi pi-sort-alt"></i>
+        <span class="sc-panel-title">Interactive 3-D and tracking</span>
+        <i class="pi" [class.pi-chevron-down]="open().propagate" [class.pi-chevron-right]="!open().propagate"></i>
+      </div>
+      @if (open().propagate && kind() === 'cellpose') {
+        <div class="sc-panel-body">
+          <small class="sc-hint">Cellpose-SAM takes no prompts: choose a SAM model to follow objects.</small>
+        </div>
+      }
+      @if (open().propagate && kind() !== 'cellpose') {
+        <div class="sc-panel-body">
+          <small class="sc-hint">
+            Follow the objects clicked on this slice (Interactive segmentation), or the rectangles drawn around
+            objects, through the stack. Tracking runs forward from this slice to the last, each slice the next time
+            frame.
+            @if (kind() === 'sam1') {
+              This model has no SAM2 memory: each object's outline is carried on as the prompt of the next slice.
+            }
+          </small>
+          <div class="ms-buttons">
+            <p-button
+              label="Propagate through z"
+              icon="pi pi-arrows-v"
+              size="small"
+              [disabled]="busy()"
+              pTooltip="Segment the clicked or boxed objects on every slice of the volume"
+              tooltipPosition="bottom"
+              (onClick)="propagate('z')"
+            ></p-button>
+            <p-button
+              label="Track forward"
+              icon="pi pi-arrow-right"
+              size="small"
+              [disabled]="busy()"
+              pTooltip="Follow the clicked or boxed objects from this slice to the last, each slice the next time frame; one track per object"
+              tooltipPosition="bottom"
+              (onClick)="propagate('t')"
+            ></p-button>
+          </div>
+        </div>
+      }
+    </div>
+  }
 
   <!-- Pixel classification -->
   <div class="sc-panel" [class.open]="open().pixel">
@@ -346,16 +377,18 @@
             tooltipPosition="bottom"
             (onClick)="predictPixels()"
           ></p-button>
-          <p-button
-            label="Apply to all slices"
-            icon="pi pi-clone"
-            size="small"
-            severity="secondary"
-            [disabled]="busy()"
-            pTooltip="Classify the pixels of every slice with the current classifier (micro-sam's Apply to Volume)"
-            tooltipPosition="bottom"
-            (onClick)="predictPixelsEverySlice()"
-          ></p-button>
+          @if (isStack()) {
+            <p-button
+              label="Apply to all slices"
+              icon="pi pi-clone"
+              size="small"
+              severity="secondary"
+              [disabled]="busy()"
+              pTooltip="Classify the pixels of every slice with the current classifier (micro-sam's Apply to Volume)"
+              tooltipPosition="bottom"
+              (onClick)="predictPixelsEverySlice()"
+            ></p-button>
+          }
           <div class="ms-clear">
             <p-button
               label="Clear annotations"
@@ -425,16 +458,18 @@
             tooltipPosition="bottom"
             (onClick)="classifyObjects()"
           ></p-button>
-          <p-button
-            label="Apply to all slices"
-            icon="pi pi-clone"
-            size="small"
-            severity="secondary"
-            [disabled]="busy()"
-            pTooltip="Classify the objects of every slice"
-            tooltipPosition="bottom"
-            (onClick)="applyObjectsToAll()"
-          ></p-button>
+          @if (isStack()) {
+            <p-button
+              label="Apply to all slices"
+              icon="pi pi-clone"
+              size="small"
+              severity="secondary"
+              [disabled]="busy()"
+              pTooltip="Classify the objects of every slice"
+              tooltipPosition="bottom"
+              (onClick)="applyObjectsToAll()"
+            ></p-button>
+          }
           <div class="ms-clear">
             <p-button
               label="Clear annotations"

@@ -116,7 +116,9 @@ displayed or in the channels chosen (or the drawn rectangles in it, for automati
 same way as Cellpose-SAM's rectangles. For a stack, the same area of every
 slice is read from the viewer when it holds every slice, else from the tile server; without either, only the
 slice on screen can be used.
-One run at a time; **Cancel** stops a long one.
+One run at a time; **Cancel** stops a long one. The stack's controls (**Segment stack (3-D)**, the
+2-D / 3-D choice of the parameters, the **Interactive 3-D and tracking** section and both
+**Apply to all slices**) show only when the image is a stack.
 
 | Section | Control | What it does |
 | --- | --- | --- |
@@ -124,9 +126,9 @@ One run at a time; **Cancel** stops a long one.
 | Channels | channel list | For a multichannel (non-RGB) image: up to three channels the models read, in red, green and blue in the order chosen (one: gray). None: the image as displayed. Changing them drops the trained classifiers. |
 | Automatic segmentation | **Segment slice** | Every object in the view, on this slice; with rectangles drawn, inside each rectangle, which its objects replace (as Cellpose-SAM does), with its label and colour. Each rectangle is read with a margin of half its size around it (at most a tenth of the view), and its objects are those centred in it, whole. Replaces earlier automatic outlines in the same area. With micro-sam or patho-sam (no automatic segmentation): the object in each drawn rectangle, as the toolbar's **Segment** finds it, with the rectangle's label and colour; a rectangle that found nothing stays. |
 | | **Segment stack (3-D)** | Every object through the stack, in 3-D: an object keeps its `objectId` on every slice. Rectangles work as for a slice; with micro-sam or patho-sam, each rectangle is segmented on every slice, one `objectId` per rectangle. |
-| | **Parameters** | Foreground threshold, seed density, minimum size (pixels of the view), smoothing, foreground weight, separately for 2-D and 3-D. **Model defaults** resets them. |
-| Interactive 3-D and tracking | **Click objects** | While on, a click on an object segments it at once (a green dot marks the click); Shift- or Alt-click leaves a point out of the last object (a red dot); Esc clears the clicks. Turn it off to pan. |
-| | **Propagate through z** | The objects clicked or boxed on this slice, on every slice of the volume (both directions). |
+| | **Parameters** | Foreground threshold, seed density, minimum size (pixels of the view), smoothing, foreground weight, separately for 2-D and 3-D (on a stack). **Model defaults** resets them. |
+| Interactive segmentation | **Click objects** | While on, a click on an object segments it at once (a green dot marks the click); Shift- or Alt-click leaves a point out of the last object (a red dot); Esc clears the clicks. Turn it off to pan. |
+| Interactive 3-D and tracking (a stack) | **Propagate through z** | The objects clicked or boxed on this slice, on every slice of the volume (both directions). |
 | | **Track forward** | The same objects followed from this slice to the last, each slice the next time frame; each object is one track (`trackId`, `t`). |
 | Pixel classification | **Paint** | Arms the brush with that class: scribbles are regions with the class's name. |
 | | **Train & classify** | Trains a random forest (200 trees, depth 10) on the scribbles, then splits the view into class regions. |

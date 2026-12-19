@@ -122,7 +122,8 @@ function fakeService() {
   };
 }
 
-function mount(armed = false) {
+/** The dialog on an image of `depth` z slices (a stack by default). */
+function mount(armed = false, depth = 5) {
   const service = fakeService();
   service.clickArmed = armed;
   const view = document.createElement('div');
@@ -136,7 +137,11 @@ function mount(armed = false) {
   const armBrush = jest.fn();
   const setRegionStyle = jest.fn();
   const ctx = {
-    visualizer: { getRegionStyle: () => ({ fillOpacity: 0 }), setRegionStyle },
+    visualizer: {
+      getRegionStyle: () => ({ fillOpacity: 0 }),
+      setRegionStyle,
+      getImageMeta: () => of([{ z: depth }]),
+    },
     viewport: {
       getOverlayContainer: () => view,
       dataToClient: (x: number, y: number) => ({ x, y }),
@@ -325,7 +330,7 @@ describe('MicroSamToolContribution', () => {
     render();
     expect(host.querySelector('siv-micro-sam-panel')).not.toBeNull();
     expect(host.querySelector('p-select')).not.toBeNull();
-    expect(host.querySelectorAll('.sc-panel').length).toBe(4);
+    expect(host.querySelectorAll('.sc-panel').length).toBe(5);
     expect(host.querySelectorAll('p-button').length).toBeGreaterThan(3);
   });
 
@@ -478,6 +483,41 @@ describe('MicroSamToolContribution', () => {
     expect(service.segmentAutomatically).not.toHaveBeenCalled();
     expect(button('Click objects')!.disabled).toBe(false);
     expect(host.textContent).toContain('carried on as the prompt of the next slice');
+  });
+
+  it('on a plain image: no stack runs, interactive segmentation only', async () => {
+    const { service, host, button, click, openSection, render } = mount(false, 1);
+    render();
+    expect(button('Segment slice')).toBeDefined();
+    expect(button('Segment stack (3-D)')).toBeUndefined();
+    (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
+    render();
+    expect(host.querySelector('p-selectbutton')).toBeNull(); // no 2-D / 3-D parameters
+    expect(host.textContent).toContain('Interactive segmentation');
+    expect(host.textContent).not.toContain('Interactive 3-D and tracking');
+    expect(button('Click objects')).toBeDefined();
+    expect(button('Propagate through z')).toBeUndefined();
+    expect(button('Track forward')).toBeUndefined();
+    openSection('Pixel classification');
+    openSection('Object classification');
+    expect(button('Apply to all slices')).toBeUndefined();
+    click('Segment slice');
+    await flush();
+    expect(service.segmentAutomatically).toHaveBeenCalledWith(expect.anything(), '2d', expect.anything());
+  });
+
+  it('on a stack: the stack runs, 3-D parameters, propagation and every-slice classification', () => {
+    const { host, button, openSection, render } = mount();
+    render();
+    expect(button('Segment stack (3-D)')).toBeDefined();
+    (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
+    render();
+    expect(host.querySelector('p-selectbutton')).not.toBeNull();
+    expect(host.textContent).toContain('Interactive 3-D and tracking');
+    expect(button('Propagate through z')).toBeDefined();
+    openSection('Pixel classification');
+    openSection('Object classification');
+    expect(button('Apply to all slices', 1)).toBeDefined();
   });
 
   it('propagates through z and tracks forward', async () => {
