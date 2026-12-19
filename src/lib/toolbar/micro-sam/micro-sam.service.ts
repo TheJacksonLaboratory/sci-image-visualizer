@@ -4,10 +4,12 @@ import { BehaviorSubject, Subject } from 'rxjs';
 import { TILE_ACCESS_PORT, type TileAccessPort } from '../../contracts/ports/tile-access.port';
 import {
   canSegmentAutomatically,
+  hasInstanceDecoder,
   isStackSession,
   type ISamSession,
   type ISamStackSession,
   type SamAutoSegmentParams,
+  type SamDecoderSegmentParams,
   type SamEmbedding,
   type SamIntensityBounds,
   type SamModelDef,
@@ -149,6 +151,8 @@ export function cellposeDiameterPx(params: CellposeParams, mpp: number | null): 
 
 /** Cellpose's `min_size`: smaller pieces are dropped (pixels of the view). */
 const CELLPOSE_MIN_SIZE = 15;
+/** Smallest outline (pixels of the frame) kept from the instance decoder's labels. */
+const DECODER_MIN_OUTLINE = 10;
 
 /** A distinct colour per object / track id (cycled). */
 const OBJECT_COLORS = [
@@ -313,6 +317,12 @@ export class MicroSamService {
     return getSamModel(this.modelId).variant === 'sam2' ? 'sam2' : 'sam1';
   }
 
+  /** Whether the chosen SAM1 model (patho-sam) segments automatically, with micro-sam's
+   *  instance decoder ({@link segmentWithDecoder}). */
+  hasInstanceDecoder(): boolean {
+    return this.modelKind() === 'sam1' && !!this.getModel().aisDecoderUrl;
+  }
+
   /** The chosen model's name. */
   modelLabel(): string {
     return this.modelId === CELLPOSE_SAM_ID ? 'Cellpose-SAM' : this.getModel().label;
@@ -457,6 +467,52 @@ export class MicroSamService {
       const current = displaySlice(viz);
       commitSlices(viz, current, added, (r, z) => z === current && found.has(r));
       return countRegions(added);
+    });
+  }
+
+  /**
+   * {@link segmentAutomatically} with a SAM1 model's instance decoder (patho-sam), as micro-sam's
+   * automatic segmentation: the slice on screen (`2d`), or every slice of the stack (`3d`), each
+   * segmented on its own and the slices' objects joined where they overlap ({@link stitchSlices}).
+   * Rectangles drawn on the slice are segmented and replaced as with micro-sam2.
+   */
+  segmentWithDecoder(
+    viz: MicroSamTarget,
+    dims: '2d' | '3d',
+    params: SamDecoderSegmentParams,
+  ): Promise<number | undefined> {
+    const task = dims === '2d' ? 'segmenting the slice' : 'segmenting the stack';
+    return this.run('Segmenting…', task, async (session, signal) => {
+      if (!hasInstanceDecoder(session)) {
+        throw new Error(`${this.getModel().label} has no automatic segmentation.`);
+      }
+      // Pieces under a few pixels are noise, whatever micro-sam's minimum size (0 by default).
+      const minSize = Math.max(params.minSize, DECODER_MIN_OUTLINE);
+      return this.segmentAreas(viz, dims, minSize, signal, async (frames, i, n, say) => {
+        const segment = async (z: number) => {
+          const embedding = await session.embed(await frames.read(z), { signal });
+          return session.segmentInstances(embedding, params, {
+            signal,
+            onProgress: (f) => this.status.progress$.next(f < 1 ? f : -1),
+          });
+        };
+        if (dims === '2d' || frames.depth === 1) {
+          say('Segmenting…');
+          return { ...(await segment(frames.current)), base: frames.current };
+        }
+        const slices: Uint32Array[] = [];
+        let size = { width: frames.width, height: frames.height };
+        for (let z = 0; z < frames.depth; z++) {
+          say(`Segmenting slice ${z + 1} of ${frames.depth}…`);
+          this.runProgress$.next((i + z / frames.depth) / n);
+          const out = await segment(z);
+          size = { width: out.width, height: out.height };
+          slices.push(out.labels);
+        }
+        say('Joining the slices…');
+        const labels = stitchSlices(slices, size.width, size.height);
+        return { labels, ...size, depth: frames.depth, base: 0 };
+      });
     });
   }
 

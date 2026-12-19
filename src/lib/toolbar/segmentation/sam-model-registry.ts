@@ -3,6 +3,9 @@ import type { Sam2LoadRequest } from './sam2-onnx-core';
 
 /** Hugging Face base URL of a micro-sam2 ONNX repo (browser-onnx-tools export). */
 const MICROSAM2_HF = (repo: string) => `https://huggingface.co/jax-image-tools/${repo}/resolve/main/`;
+/** patho-sam's instance decoder, for automatic segmentation (both patho-sam encoders' embeddings). */
+const PATHO_SAM_AIS_DECODER =
+  'https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx/resolve/main/ais_decoder.fp16.onnx';
 
 /**
  * A micro-sam2 entry (SAM 2.1 Hiera, microscopy-finetuned; micro-sam 2.0). Each repo
@@ -93,8 +96,12 @@ export const SAM_MODELS: SamModelDef[] = [
   {
     id: 'patho-sam-vit-b',
     label: 'patho-sam ViT-B',
-    encoderUrl: 'https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx/resolve/main/encoder.fp16.onnx',
+    // fp16 weights computed in fp32: the fully fp16 encoder drifts on WebGPU (embedding off by up to
+    // 0.6), which the instance decoder does not tolerate (browser-onnx-tools' fp16_weights.py).
+    encoderUrl: 'https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx/resolve/main/encoder.fp16w.onnx',
     decoderUrl: 'https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx/resolve/main/decoder.onnx',
+    // micro-sam's instance decoder (vit_b_histopathology_decoder): automatic segmentation.
+    aisDecoderUrl: PATHO_SAM_AIS_DECODER,
     variant: 'sam1',
     inputSize: 1024,
     microscopy: true,
@@ -104,6 +111,8 @@ export const SAM_MODELS: SamModelDef[] = [
     label: 'patho-sam ViT-B (int8)',
     encoderUrl: 'https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx/resolve/main/encoder.int8.onnx',
     decoderUrl: 'https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx/resolve/main/decoder.onnx',
+    // micro-sam's instance decoder (vit_b_histopathology_decoder): automatic segmentation.
+    aisDecoderUrl: PATHO_SAM_AIS_DECODER,
     variant: 'sam1',
     inputSize: 1024,
     microscopy: true,

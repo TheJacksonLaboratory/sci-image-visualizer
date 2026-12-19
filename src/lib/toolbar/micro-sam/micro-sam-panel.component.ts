@@ -23,7 +23,11 @@ import { SliderModule } from 'primeng/slider';
 import { TooltipModule } from 'primeng/tooltip';
 import { merge } from 'rxjs';
 
-import type { SamAutoSegmentParams } from '../../contracts/sam.contract';
+import {
+  SAM_DECODER_SEGMENT_DEFAULTS,
+  type SamAutoSegmentParams,
+  type SamDecoderSegmentParams,
+} from '../../contracts/sam.contract';
 import type { ToolDialogContext } from '../../contracts/toolbar-tool.contract';
 import type { ReadableChannel } from '../../contracts/visualizer.contract';
 import type { IRegionEditorApi } from '../../contracts/region-editor-api.contract';
@@ -93,6 +97,48 @@ export const AUTO_FIELDS: {
 ];
 
 /** Cellpose-SAM's parameters, as the dialog shows them. */
+/** The instance decoder's parameters shown (patho-sam's automatic segmentation, micro-sam's). */
+export const DECODER_FIELDS: {
+  key: keyof SamDecoderSegmentParams;
+  label: string;
+  step: number;
+  digits: number;
+  max?: number;
+  help: string;
+}[] = [
+  {
+    key: 'foregroundThreshold',
+    label: 'Foreground threshold',
+    step: 0.05,
+    digits: 2,
+    max: 1,
+    help: 'Foreground probability above which a pixel belongs to an object. Lower finds fainter objects.',
+  },
+  {
+    key: 'centerDistanceThreshold',
+    label: 'Centre distance',
+    step: 0.05,
+    digits: 2,
+    max: 1,
+    help: "How near an object's centre a pixel must be to seed it. Higher finds more seeds (splits), lower fewer (merges).",
+  },
+  {
+    key: 'boundaryDistanceThreshold',
+    label: 'Boundary distance',
+    step: 0.05,
+    digits: 2,
+    max: 1,
+    help: "How far from an object's boundary a pixel must be to seed it. Higher finds more seeds (splits), lower fewer (merges).",
+  },
+  {
+    key: 'minSize',
+    label: 'Minimum size (px)',
+    step: 1,
+    digits: 0,
+    help: 'Objects smaller than this (in pixels of the view) are dropped.',
+  },
+];
+
 export const CELLPOSE_FIELDS: {
   key: keyof CellposeParams;
   label: string;
@@ -182,6 +228,7 @@ export class MicroSamPanelComponent implements OnInit {
 
   readonly fields = AUTO_FIELDS;
   readonly cellposeFields = CELLPOSE_FIELDS;
+  readonly decoderFields = DECODER_FIELDS;
   readonly dimsOptions = [
     { label: '2-D', value: '2d' as Dims },
     { label: '3-D', value: '3d' as Dims },
@@ -190,6 +237,8 @@ export class MicroSamPanelComponent implements OnInit {
   readonly modelId = signal('');
   /** What the chosen model can do: automatic segmentation, prompts, which parameters. */
   readonly kind = signal<DialogModelKind>('sam2');
+  /** A SAM1 model that segments automatically, with micro-sam's instance decoder (patho-sam). */
+  readonly decoder = signal(false);
   readonly busy = signal(false);
   readonly status = signal('');
   /** What the run going on does (the Cancel button's tooltip). */
@@ -236,6 +285,8 @@ export class MicroSamPanelComponent implements OnInit {
   params!: Record<Dims, SamAutoSegmentParams>;
   /** Cellpose-SAM's parameters (one set for a slice and a stack). */
   cellposeParams: CellposeParams = { ...CELLPOSE_DEFAULTS };
+  /** The instance decoder's parameters (one set for a slice and a stack). */
+  decoderParams: SamDecoderSegmentParams = { ...SAM_DECODER_SEGMENT_DEFAULTS };
   dims: Dims = '2d';
 
   private readonly destroyRef = inject(DestroyRef);
@@ -249,6 +300,7 @@ export class MicroSamPanelComponent implements OnInit {
     const s = this.service();
     this.modelId.set(s.getModelId());
     this.kind.set(s.modelKind());
+    this.decoder.set(s.hasInstanceDecoder());
     this.params = { '2d': s.autoDefaults('2d'), '3d': s.autoDefaults('3d') };
     this.refreshClasses();
     s.status.busy$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((b) => this.busy.set(b));
@@ -307,7 +359,7 @@ export class MicroSamPanelComponent implements OnInit {
       });
       this.groups = [
         group('micro-sam2: automatic, 3-D and tracking', 'sam2'),
-        group('micro-sam · patho-sam: prompts and classifiers', 'sam1'),
+        group('micro-sam · patho-sam: prompts and classifiers (patho-sam: automatic too)', 'sam1'),
         group('Cellpose-SAM: automatic', 'cellpose'),
       ].filter((g) => g.items.length);
     }
@@ -352,6 +404,7 @@ export class MicroSamPanelComponent implements OnInit {
     s.setModel(id);
     this.modelId.set(s.getModelId());
     this.kind.set(s.modelKind());
+    this.decoder.set(s.hasInstanceDecoder());
     // Cellpose-SAM takes no prompts.
     if (this.kind() === 'cellpose' && this.clicks?.armed) this.toggleClicks();
     this.params = { '2d': s.autoDefaults('2d'), '3d': s.autoDefaults('3d') };
@@ -410,6 +463,12 @@ export class MicroSamPanelComponent implements OnInit {
     this.params[this.dims] = { ...this.params[this.dims], [key]: value };
   }
 
+  setDecoderParam(key: keyof SamDecoderSegmentParams, value: number | null): void {
+    const f = DECODER_FIELDS.find((k) => k.key === key);
+    if (value === null || !Number.isFinite(value) || value < 0 || (f?.max !== undefined && value > f.max)) return;
+    this.decoderParams = { ...this.decoderParams, [key]: value };
+  }
+
   setCellposeParam(key: keyof CellposeParams, value: number | null): void {
     const f = CELLPOSE_FIELDS.find((k) => k.key === key);
     if (
@@ -426,6 +485,7 @@ export class MicroSamPanelComponent implements OnInit {
 
   resetParams(): void {
     if (this.kind() === 'cellpose') this.cellposeParams = { ...CELLPOSE_DEFAULTS };
+    else if (this.decoder()) this.decoderParams = { ...SAM_DECODER_SEGMENT_DEFAULTS };
     else this.params[this.dims] = this.service().autoDefaults(this.dims);
   }
 
@@ -435,6 +495,12 @@ export class MicroSamPanelComponent implements OnInit {
   }
 
   // ── actions ───────────────────────────────────────────────────────────────
+
+  /** Whether Segment slice / stack segments only the drawn rectangles, as the Segment toolbar
+   *  does: a SAM1 model without an instance decoder. */
+  rectanglesOnly(): boolean {
+    return this.kind() === 'sam1' && !this.decoder();
+  }
 
   /** Segment slice / stack: a model with no automatic segmentation segments the drawn rectangles,
    *  as the Segment toolbar does. */
@@ -446,7 +512,9 @@ export class MicroSamPanelComponent implements OnInit {
         kind === 'cellpose'
           ? s.segmentCellpose(this.viz, dims, { ...this.cellposeParams })
           : kind === 'sam1'
-            ? s.segmentRectangles(this.viz, dims)
+            ? this.decoder()
+              ? s.segmentWithDecoder(this.viz, dims, { ...this.decoderParams })
+              : s.segmentRectangles(this.viz, dims)
             : s.segmentAutomatically(this.viz, dims, { ...this.params[dims] }),
       (n) =>
         dims === '2d'

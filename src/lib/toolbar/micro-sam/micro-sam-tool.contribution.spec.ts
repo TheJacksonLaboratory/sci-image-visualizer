@@ -52,17 +52,24 @@ function fakeService() {
       { id: 'microsam2-hvit-t-cells', label: 'T', kind: 'sam2' },
       { id: 'microsam2-hvit-s-cells', label: 'S', kind: 'sam2' },
       { id: 'microsam-vit-t-lm', label: 'V1', kind: 'sam1' },
+      { id: 'patho-sam-vit-b', label: 'P', kind: 'sam1' },
       { id: 'cellpose-sam', label: 'Cellpose-SAM', kind: 'cellpose' },
     ],
     kind: 'sam2' as 'sam2' | 'sam1' | 'cellpose',
     modelKind() {
       return this.kind;
     },
+    decoder: false,
+    hasInstanceDecoder() {
+      return this.decoder;
+    },
+    segmentWithDecoder: jest.fn(async () => 5),
     getModel: () => ({ label: 'micro-sam2 Hiera-T (cells)' }),
     segmentCellpose: jest.fn(async () => 6),
     getModelId: () => 'microsam2-hvit-t-cells',
-    setModel: jest.fn(function (this: { kind: string }, id: string) {
+    setModel: jest.fn(function (this: { kind: string; decoder: boolean }, id: string) {
       this.kind = id === 'cellpose-sam' ? 'cellpose' : id.startsWith('microsam2') ? 'sam2' : 'sam1';
+      this.decoder = id.startsWith('patho-sam');
     }),
     setImage: jest.fn(),
     readable: [] as { index: number; name: string; color?: string }[],
@@ -520,6 +527,37 @@ describe('MicroSamToolContribution', () => {
     expect(button('Apply to all slices', 1)).toBeDefined();
   });
 
+  it('patho-sam segments automatically with its instance decoder, with its parameters', async () => {
+    const { service, host, button, click, render, message } = mount();
+    const panel = TestBedPanel();
+    panel.setModel('patho-sam-vit-b');
+    render();
+    expect(panel.rectanglesOnly()).toBe(false);
+    expect(host.textContent).not.toContain('has no automatic segmentation');
+    (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
+    render();
+    const labels = Array.from(host.querySelectorAll('.ms-params .sc-lbl')).map((l) => l.textContent?.trim());
+    expect(labels).toEqual(['Foreground threshold', 'Centre distance', 'Boundary distance', 'Minimum size (px)']);
+    panel.setDecoderParam('centerDistanceThreshold', 0.4);
+    panel.setDecoderParam('foregroundThreshold', 1.5); // above 1: kept
+    panel.setDecoderParam('minSize', 30);
+    click('Segment slice');
+    await flush();
+    expect(service.segmentWithDecoder).toHaveBeenCalledWith(
+      expect.anything(),
+      '2d',
+      expect.objectContaining({ centerDistanceThreshold: 0.4, foregroundThreshold: 0.5, minSize: 30 }),
+    );
+    expect(message()).toBe('5 objects segmented.');
+    click('Segment stack (3-D)');
+    await flush();
+    expect(service.segmentWithDecoder).toHaveBeenLastCalledWith(expect.anything(), '3d', expect.anything());
+    expect(service.segmentRectangles).not.toHaveBeenCalled();
+    click('Model defaults');
+    expect(panel.decoderParams.centerDistanceThreshold).toBe(0.5);
+    expect(button('Click objects')).toBeDefined(); // still promptable
+  });
+
   it('propagates through z and tracks forward', async () => {
     const { service, click, message } = mount();
     click('Propagate through z');
@@ -597,7 +635,7 @@ describe('MicroSamToolContribution', () => {
     TestBedPanel().setModel('microsam2-hvit-s-cells');
     expect(service.setModel).toHaveBeenCalledWith('microsam2-hvit-s-cells');
     expect(service.autoDefaults).toHaveBeenCalledTimes(4);
-    expect(TestBedPanel().modelGroups.map((g) => g.items.length)).toEqual([2, 1, 1]);
+    expect(TestBedPanel().modelGroups.map((g) => g.items.length)).toEqual([2, 2, 1]);
     teardown();
     expect(host.childElementCount).toBe(0);
   });

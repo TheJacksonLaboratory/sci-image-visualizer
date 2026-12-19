@@ -2,9 +2,11 @@ import { LruCache } from 'napari-js';
 import * as ort from 'onnxruntime-web';
 
 import {
+  ISamDecoderSession,
   ISamStackSession,
   SamAutoSegmentParams,
   SamCallOptions,
+  SamDecoderSegmentParams,
   SamEmbedOptions,
   SamEmbedding,
   SamFeatureMap,
@@ -17,6 +19,7 @@ import {
   SamPrompt,
   SamTrackMask,
 } from '../../contracts/sam.contract';
+import { AisDecoderLoader, segmentWithAisDecoder } from './sam-ais-decoder';
 import { fetchModel, runEncoder, runDecoder, sam1FeatureMap, type CoreEmbedding } from './sam-onnx-core';
 import type { Sam2Checkpoint, Sam2Engine } from './sam2-engine';
 import { sam2Request } from './sam-model-registry';
@@ -41,12 +44,15 @@ import { PendingCalls, WorkerReply, abortError } from './pending-calls';
  * their inference code. Lazy-imported by the SAM tools so onnxruntime-web / the
  * worker never load in unit tests or the initial bundle.
  */
-export class OnnxSamSession implements ISamStackSession {
+export class OnnxSamSession implements ISamStackSession, ISamDecoderSession {
   private mode: 'inproc' | 'worker' | null = null;
   private loaded = false;
   private inputSize = 1024;
   private propagates = false;
   private segmentsAutomatically = false;
+  /** micro-sam's instance decoder (a SAM1 model with one): in-process, opened on first use. */
+  private instanceDecoder: AisDecoderLoader | null = null;
+  private hasInstances = false;
 
   // ── worker mode ──
   private worker: Worker | null = null;
@@ -85,6 +91,10 @@ export class OnnxSamSession implements ISamStackSession {
         const decBuf = await fetchModel(model.decoderUrl, undefined, model.revision);
         this.encoder = await ort.InferenceSession.create(encBuf, { executionProviders: eps });
         this.decoder = await ort.InferenceSession.create(decBuf, { executionProviders: ['wasm'] });
+        this.instanceDecoder = model.aisDecoderUrl
+          ? new AisDecoderLoader(model.aisDecoderUrl, model.revision, ['wasm'])
+          : null;
+        this.hasInstances = !!this.instanceDecoder;
       }
     } else {
       const res = await this.call(
@@ -96,6 +106,7 @@ export class OnnxSamSession implements ISamStackSession {
           wasmPaths: getOrtWasmBase(),
           inputSize: model.inputSize,
           encoderProviders: model.encoderProviders,
+          aisDecoderUrl: sam2 ? undefined : model.aisDecoderUrl,
           sam2,
         },
         [],
@@ -103,6 +114,7 @@ export class OnnxSamSession implements ISamStackSession {
       );
       this.propagates = !!res['canPropagate'];
       this.segmentsAutomatically = !!res['canAuto'];
+      this.hasInstances = !!res['canInstances'];
     }
     this.loaded = true;
   }
@@ -117,6 +129,36 @@ export class OnnxSamSession implements ISamStackSession {
 
   canSegmentAutomatically(): boolean {
     return this.loaded && this.segmentsAutomatically;
+  }
+
+  hasInstanceDecoder(): boolean {
+    return this.loaded && this.hasInstances;
+  }
+
+  /** micro-sam's automatic segmentation with the model's instance decoder (downloaded on first use). */
+  async segmentInstances(
+    embedding: SamEmbedding,
+    params: SamDecoderSegmentParams,
+    opts: SamCallOptions & { onProgress?: (fraction: number) => void } = {},
+  ): Promise<SamLabelImage> {
+    if (!this.hasInstanceDecoder()) throw new Error('This model has no automatic segmentation.');
+    if (this.mode === 'inproc') {
+      const e = this.embeddings.get(embedding.token as number);
+      if (!e) throw new Error('SAM embedding expired; re-encode the image.');
+      const session = await this.instanceDecoder!.get(opts.onProgress);
+      const r = await segmentWithAisDecoder(session, e, this.inputSize, params, checkpoint(opts.signal));
+      return { ...r, depth: 1 };
+    }
+    const res = await this.call({ type: 'instances', token: embedding.token, params }, [], {
+      signal: opts.signal,
+      onProgress: opts.onProgress,
+    });
+    return {
+      labels: new Uint32Array(res['buffer'] as ArrayBuffer),
+      width: res['width'] as number,
+      height: res['height'] as number,
+      depth: 1,
+    };
   }
 
   async embed(
@@ -347,6 +389,8 @@ export class OnnxSamSession implements ISamStackSession {
     this.loaded = false;
     this.propagates = false;
     this.segmentsAutomatically = false;
+    this.instanceDecoder = null;
+    this.hasInstances = false;
     this.mode = null;
   }
 

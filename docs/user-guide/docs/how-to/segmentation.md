@@ -69,8 +69,9 @@ opens; it stays open while you change slices. Choose a model at the top:
 - a **micro-sam2** model segments automatically, takes clicks and follows objects through a stack with
   SAM2's memory;
 - **micro-sam** (ViT-T, ViT-B) and **patho-sam** segment drawn rectangles, take clicks and feed the
-  classifiers, and follow objects by carrying each object's outline on to the next slice; they have no
-  automatic segmentation;
+  classifiers, and follow objects by carrying each object's outline on to the next slice. **patho-sam**
+  also segments automatically, every nucleus of the view, with micro-sam's instance decoder (about 22 MB
+  more, downloaded the first time); micro-sam has no automatic segmentation;
 - **Cellpose-SAM** segments automatically, a slice or every slice of a stack (the slices' cells joined
   where they overlap), with two parameters: the cell diameter and the cell threshold. The diameter is in
   µm when the image has a pixel size (the dialog shows what it is in pixels), else in pixels.
@@ -92,7 +93,14 @@ centred in it, whole, even where they cross its edge (a rectangle with none stay
 automatic outlines in the same area. Open **Parameters** to change the thresholds; **Model
 defaults** puts back the model's own values.
 
-With micro-sam or patho-sam, which have no automatic segmentation, draw a rectangle around each object
+With patho-sam, automatic segmentation is micro-sam's: the instance decoder predicts each pixel's
+foreground and its distances to the object's centre and boundary, and a watershed from the centres
+separates touching nuclei. Its **Parameters** are the foreground threshold, the centre- and
+boundary-distance thresholds (lower: fewer, surer seeds) and a minimum size in pixels. Rectangles work as
+with micro-sam2. A stack is segmented slice by slice and the slices' objects joined where they overlap, as
+with Cellpose-SAM.
+
+With micro-sam, which has no automatic segmentation, draw a rectangle around each object
 first: **Segment slice** then segments the object in each rectangle as the toolbar's **Segment** does, and
 **Segment stack (3-D)** does so on every slice of the stack (each rectangle one object through the stack).
 

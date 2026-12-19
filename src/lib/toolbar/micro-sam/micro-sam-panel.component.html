@@ -94,7 +94,7 @@
     </div>
     @if (open().auto) {
       <div class="sc-panel-body">
-        @if (kind() === 'sam1') {
+        @if (rectanglesOnly()) {
           <small class="sc-hint">
             This model has no automatic segmentation: draw a rectangle around each object, as for the toolbar's
             Segment; each rectangle is segmented on this slice{{
@@ -104,7 +104,7 @@
         } @else {
           <small class="sc-hint">
             Every object in the view, or only inside the rectangles you draw.
-            @if (kind() === 'cellpose' && isStack()) {
+            @if ((kind() === 'cellpose' || decoder()) && isStack()) {
               Through a stack, each slice is segmented and the slices' objects joined where they overlap.
             }
           </small>
@@ -116,7 +116,7 @@
             size="small"
             [disabled]="busy()"
             [pTooltip]="
-              kind() === 'sam1'
+              rectanglesOnly()
                 ? 'Segment the object in each drawn rectangle, on this slice'
                 : 'Segment every object in the view (or in the drawn rectangles), on this slice'
             "
@@ -130,7 +130,7 @@
               size="small"
               [disabled]="busy()"
               [pTooltip]="
-                kind() === 'sam1'
+                rectanglesOnly()
                   ? 'Segment the object in each drawn rectangle, on every slice of the stack'
                   : 'Segment every object in the view (or in the drawn rectangles) through the whole stack'
               "
@@ -139,7 +139,7 @@
             ></p-button>
           }
         </div>
-        @if (kind() !== 'sam1') {
+        @if (!rectanglesOnly()) {
           <button
             type="button"
             class="sc-disclosure"
@@ -184,6 +184,42 @@
                 size="small"
                 [text]="true"
                 pTooltip="Reset the parameters to Cellpose's defaults"
+                tooltipPosition="bottom"
+                (onClick)="resetParams()"
+              ></p-button>
+            </div>
+          }
+          @if (showParams() && decoder()) {
+            <div class="ms-params">
+              @for (f of decoderFields; track f.key) {
+                <div class="sc-row">
+                  <span class="sc-lbl" [pTooltip]="f.help" tooltipPosition="left">{{ f.label }}</span>
+                  <p-inputNumber
+                    [ngModel]="decoderParams[f.key]"
+                    (ngModelChange)="setDecoderParam(f.key, $event)"
+                    [min]="0"
+                    [max]="f.max ?? null"
+                    [step]="f.step"
+                    [minFractionDigits]="f.digits"
+                    [maxFractionDigits]="f.digits"
+                    [showButtons]="true"
+                    buttonLayout="horizontal"
+                    incrementButtonIcon="pi pi-plus"
+                    decrementButtonIcon="pi pi-minus"
+                    [ariaLabel]="f.label"
+                    [pTooltip]="f.help"
+                    tooltipPosition="left"
+                    size="small"
+                    class="ms-number"
+                  ></p-inputNumber>
+                </div>
+              }
+              <p-button
+                label="Model defaults"
+                icon="pi pi-refresh"
+                size="small"
+                [text]="true"
+                pTooltip="Reset the parameters to micro-sam's defaults"
                 tooltipPosition="bottom"
                 (onClick)="resetParams()"
               ></p-button>

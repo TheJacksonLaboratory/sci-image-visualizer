@@ -18,8 +18,8 @@ file was added.
 - **The SAM segmentation tool** (<i class="pi pi-sparkles"></i>, Image view): a dialog with
   - **a choice of models**: the six micro-sam2 models, the Segment toolbar's micro-sam (ViT-T, ViT-B) and
     patho-sam (ViT-B, int8) models, and Cellpose-SAM, grouped by what they can do, each with an info icon
-    whose tooltip describes it (as the toolbar's model menus). micro-sam and
-    patho-sam have no automatic segmentation (their instance decoders are not exported): with them
+    whose tooltip describes it (as the toolbar's model menus). micro-sam has no
+    automatic segmentation (its instance decoders are not exported): with it
     **Segment slice** and **Segment stack** segment each drawn rectangle as the toolbar's **Segment** does
     (one box prompt each, the same code), on the slice or on every slice of the stack; they also take
     clicks, follow objects and feed the classifiers. Cellpose-SAM segments automatically and takes no
@@ -38,6 +38,15 @@ file was added.
     post-processing ported to JavaScript and each model's default parameters). With Cellpose-SAM a stack
     is segmented slice by slice and the slices' objects joined where they overlap (Cellpose's
     `stitch_threshold`, 0.25), so an object keeps its id through the stack;
+  - **patho-sam automatic segmentation**: every nucleus of the view, with micro-sam's instance (AIS)
+    decoder exported to ONNX (fp16, ~22 MB, downloaded on first use) and micro-sam's seeded watershed from
+    the centre and boundary distances ported to JavaScript; its parameters are micro-sam's (foreground,
+    centre- and boundary-distance thresholds, minimum size). The decoder runs as micro-sam runs it (its
+    BatchNorms on the image's own statistics), and on an H&E view it finds the nuclei micro-sam finds.
+    Rectangles work as with micro-sam2, and a stack is segmented slice by slice and joined as with
+    Cellpose-SAM. patho-sam ViT-B's encoder is now `encoder.fp16w.onnx`: fp16 weights computed in fp32,
+    the same download, because the fully fp16 encoder drifts on WebGPU (embedding off by up to 0.6),
+    which prompts tolerate but the decoder does not (305 nuclei instead of ~490);
   - **click prompts** (**Click objects**, under **Interactive segmentation**, as micro-sam's napari
     plugin): one click on an object puts a green dot where it landed and segments the object at once;
     Shift- or Alt-click leaves a point out of the last object (a red dot), and Esc clears the clicks.

@@ -1,11 +1,13 @@
 import { of } from 'rxjs';
 
-import type {
-  ISamStackSession,
-  SamAutoSegmentParams,
-  SamEmbedding,
-  SamPrompt,
-  SamTrackMask,
+import {
+  SAM_DECODER_SEGMENT_DEFAULTS,
+  type ISamDecoderSession,
+  type ISamStackSession,
+  type SamAutoSegmentParams,
+  type SamEmbedding,
+  type SamPrompt,
+  type SamTrackMask,
 } from '../../contracts/sam.contract';
 import { Polygon, Rectangle, Region } from '../../models/region';
 import { SamSessionService } from '../segmentation/sam-session.service';
@@ -73,7 +75,7 @@ function twoObjects(depth = 1): Uint32Array {
   return labels;
 }
 
-function fakeSession(): ISamStackSession {
+function fakeSession(): ISamStackSession & ISamDecoderSession {
   const prompts = new Map<number, SamPrompt>();
   const embedding: SamEmbedding = {
     data: new Float32Array(1),
@@ -107,6 +109,8 @@ function fakeSession(): ISamStackSession {
     closeTrack: async () => undefined,
     canSegmentAutomatically: () => true,
     autoSegment: jest.fn(async () => ({ labels: twoObjects(), width: S, height: S, depth: 1 })),
+    hasInstanceDecoder: () => true,
+    segmentInstances: jest.fn(async () => ({ labels: twoObjects(), width: S, height: S, depth: 1 })),
     autoSegmentVolume: jest.fn(async (depth: number) => ({
       labels: twoObjects(depth),
       width: S,
@@ -624,7 +628,7 @@ describe('MicroSamService', () => {
 
   it('a SAM model with no automatic segmentation: the rectangles on every slice of the stack', async () => {
     const { service, session } = setup();
-    service.setModel('patho-sam-vit-b');
+    service.setModel('microsam-vit-b-lm');
     frames = stack(3, 1);
     const box = Object.assign(rect(4, 4, 8, 8), { label: 'Nucleus' });
     const { viz, slices } = fakeViz([box]);
@@ -644,6 +648,31 @@ describe('MicroSamService', () => {
     service.setModel('microsam-vit-t-lm');
     frames = stack(1);
     await expect(service.segmentRectangles(fakeViz().viz, '2d')).rejects.toThrow(/draw rectangles/);
+  });
+
+  it("patho-sam segments automatically with micro-sam's instance decoder: a slice, a stack joined", async () => {
+    const { service, session } = setup();
+    service.setModel('patho-sam-vit-b');
+    expect(service.hasInstanceDecoder()).toBe(true);
+    const decoder = { ...SAM_DECODER_SEGMENT_DEFAULTS, minSize: 3 };
+    frames = stack(1);
+    const { viz, live } = fakeViz();
+    expect(await service.segmentWithDecoder(viz, '2d', decoder)).toBe(2);
+    expect(session.segmentInstances).toHaveBeenCalledWith(expect.anything(), decoder, expect.anything());
+    expect(live().map((r) => [r.label, r.properties?.['microSamRun']])).toEqual([
+      ['Object 1', 'auto'],
+      ['Object 2', 'auto'],
+    ]);
+    // Through a stack: each slice segmented, the slices' objects joined (one id each).
+    frames = stack(3, 1);
+    const stackViz = fakeViz();
+    expect(await service.segmentWithDecoder(stackViz.viz, '3d', decoder)).toBe(6);
+    expect(session.segmentInstances).toHaveBeenCalledTimes(4);
+    const ids = [...stackViz.slices()!.values()].flat().map((r) => r.properties?.['objectId']);
+    expect(new Set(ids).size).toBe(2);
+    // Without an instance decoder, it says so.
+    service.setModel('microsam-vit-t-lm');
+    expect(service.hasInstanceDecoder()).toBe(false);
   });
 
   it('pixel classification: scribbles of two classes train a forest that splits the view', async () => {

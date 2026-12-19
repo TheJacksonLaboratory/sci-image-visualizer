@@ -2,6 +2,7 @@
 import { LruCache } from 'napari-js';
 import * as ort from 'onnxruntime-web';
 
+import { AisDecoderLoader, segmentWithAisDecoder } from './sam-ais-decoder';
 import { fetchModel, runEncoder, runDecoder, sam1FeatureMap, type CoreEmbedding } from './sam-onnx-core';
 import { Sam2Engine, type Sam2Checkpoint } from './sam2-engine';
 
@@ -19,7 +20,9 @@ import { Sam2Engine, type Sam2Checkpoint } from './sam2-engine';
  * decoded (uses the cached embedding) | error; features → features. SAM2 models
  * add the propagation calls track-open / track-encode / track-prompt / track-step
  * / track-clear / track-close, and the automatic segmentation calls auto-2d and
- * auto-volume-begin / -add / -finish / -cancel.
+ * auto-volume-begin / -add / -finish / -cancel. A SAM1 model with micro-sam's instance decoder
+ * adds `instances` (automatic segmentation of a cached embedding; the decoder downloads on the
+ * first call, with progress).
  *
  * Calls run one at a time, in order. `{type: 'cancel', target}` is handled at once: the
  * target call, queued or running, stops at its next checkpoint (between graph runs and
@@ -30,6 +33,8 @@ import { Sam2Engine, type Sam2Checkpoint } from './sam2-engine';
 let encoder: ort.InferenceSession | null = null;
 let decoder: ort.InferenceSession | null = null;
 let sam2: Sam2Engine | null = null;
+/** micro-sam's instance decoder of a SAM1 model, opened on first use. */
+let aisDecoder: AisDecoderLoader | null = null;
 let inputSize = 1024;
 let nextToken = 1;
 /** The few most recently used SAM1 embeddings, by token (one per recently viewed image). */
@@ -70,7 +75,24 @@ async function onLoad(msg: any): Promise<void> {
   const decBuf = await fetchModel(msg.decoderUrl, undefined, msg.revision);
   encoder = await ort.InferenceSession.create(encBuf, { executionProviders: eps });
   decoder = await ort.InferenceSession.create(decBuf, { executionProviders: ['wasm'] });
-  post({ id: msg.id, type: 'loaded', canPropagate: false, canAuto: false });
+  // The instance decoder runs on the GPU when there is one, whatever the encoder's providers.
+  aisDecoder = msg.aisDecoderUrl
+    ? new AisDecoderLoader(msg.aisDecoderUrl, msg.revision, hasGpu ? ['webgpu', 'wasm'] : ['wasm'])
+    : null;
+  post({ id: msg.id, type: 'loaded', canPropagate: false, canAuto: false, canInstances: !!aisDecoder });
+}
+
+async function onInstances(msg: any): Promise<void> {
+  if (!aisDecoder) throw new Error('This model has no instance decoder.');
+  const e = embeddings.get(msg.token);
+  if (!e) throw new Error('SAM embedding expired; re-encode the image.');
+  const session = await aisDecoder.get((f) => post({ id: msg.id, type: 'progress', fraction: f }));
+  const cp = checkpointOf(msg.id);
+  await cp();
+  const r = await segmentWithAisDecoder(session, e, inputSize, msg.params, cp);
+  post({ id: msg.id, type: 'instances', width: r.width, height: r.height, buffer: r.labels.buffer }, [
+    r.labels.buffer,
+  ]);
 }
 
 async function onEmbed(msg: any): Promise<void> {
@@ -240,6 +262,7 @@ async function handle(msg: any): Promise<void> {
     else if (msg.type === 'embed') await onEmbed(msg);
     else if (msg.type === 'decode') await onDecode(msg);
     else if (msg.type === 'features') onFeatures(msg);
+    else if (msg.type === 'instances') await onInstances(msg);
     else if (typeof msg.type === 'string' && msg.type.startsWith('track-')) await onTrack(msg);
     else if (typeof msg.type === 'string' && msg.type.startsWith('auto-')) await onAuto(msg);
   } catch (err) {

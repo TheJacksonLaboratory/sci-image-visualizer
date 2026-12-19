@@ -286,8 +286,16 @@ function mirror(i: number, n: number): number {
 
 // ── labelling ────────────────────────────────────────────────────────────────
 
-/** Connected components of a 0/1 mask, full connectivity (8 in 2-D, 26 in 3-D); ids from 1. */
-export function labelComponents(mask: Uint8Array, shape: [number, number, number]): Uint32Array {
+/**
+ * Connected components of a 0/1 mask, ids from 1: full connectivity (8 in 2-D, 26 in 3-D), or
+ * with `axis` only the axis-aligned neighbours (4 in 2-D, 6 in 3-D).
+ */
+export function labelComponents(
+  mask: Uint8Array,
+  shape: [number, number, number],
+  connectivity: 'full' | 'axis' = 'full',
+): Uint32Array {
+  const axisOnly = connectivity === 'axis';
   const [Z, H, W] = shape;
   const n = Z * H * W;
   const out = new Uint32Array(n);
@@ -314,6 +322,7 @@ export function labelComponents(mask: Uint8Array, shape: [number, number, number
           for (let dx = -1; dx <= 1; dx++) {
             const xx = x + dx;
             if (xx < 0 || xx >= W) continue;
+            if (axisOnly && Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 1) continue;
             const j = zz * H * W + yy * W + xx;
             if (mask[j] && !out[j]) {
               out[j] = id;

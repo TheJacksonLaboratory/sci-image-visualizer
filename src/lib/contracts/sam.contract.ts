@@ -47,6 +47,14 @@ export interface SamModelDef {
    * models.
    */
   sam2?: Sam2ModelFiles;
+  /**
+   * micro-sam's instance-segmentation decoder of a SAM1 model (micro-sam v1, patho-sam): the
+   * UNETR decoder micro-sam ships as `<model>_decoder`, exported to ONNX
+   * (`image_embeddings` (1, 256, 64, 64) → `ais` (1, 3, size, size): foreground, centre
+   * distances, boundary distances). It reads the encoder's embedding, so it adds automatic
+   * segmentation to the model ({@link ISamDecoderSession}). Downloaded on first use.
+   */
+  aisDecoderUrl?: string;
   /** The micro-sam registry name of the checkpoint (e.g. `hvit_t_cells`, `vit_b_lm`):
    *  picks micro-sam's per-model default parameters, and is recorded in an exported
    *  classifier so the server worker can tell which encoder its features came from. */
@@ -179,6 +187,35 @@ export interface SamAutoSegmentParams {
   foregroundWeight: number;
 }
 
+/**
+ * micro-sam's automatic segmentation with its instance decoder (`InstanceSegmentationWithDecoder.generate`):
+ * seeds where both distances are small inside the foreground, grown over the boundary distances.
+ */
+export interface SamDecoderSegmentParams {
+  /** Centre-distance prediction below which a pixel can seed an object. */
+  centerDistanceThreshold: number;
+  /** Boundary-distance prediction below which a pixel can seed an object. */
+  boundaryDistanceThreshold: number;
+  /** Foreground probability above which a pixel is part of an object. */
+  foregroundThreshold: number;
+  /** Gaussian smoothing of the foreground probability, in pixels. */
+  foregroundSmoothing: number;
+  /** Gaussian smoothing of the two distance predictions, in pixels. */
+  distanceSmoothing: number;
+  /** Objects smaller than this (pixels) are dropped. 0 keeps all. */
+  minSize: number;
+}
+
+/** micro-sam's defaults for {@link SamDecoderSegmentParams}. */
+export const SAM_DECODER_SEGMENT_DEFAULTS: Readonly<SamDecoderSegmentParams> = {
+  centerDistanceThreshold: 0.5,
+  boundaryDistanceThreshold: 0.5,
+  foregroundThreshold: 0.5,
+  foregroundSmoothing: 1,
+  distanceSmoothing: 1.6,
+  minSize: 0,
+};
+
 /** An instance label image (0 = background): `depth` slices of `width × height`, z-major. */
 export interface SamLabelImage {
   labels: Uint32Array;
@@ -291,6 +328,30 @@ export interface ISamStackSession extends ISamSession {
     params: SamAutoSegmentParams,
     opts?: { bounds?: SamIntensityBounds | null; signal?: AbortSignal; onProgress?: (fraction: number) => void },
   ): Promise<SamLabelImage>;
+}
+
+/**
+ * A SAM1 session whose model has micro-sam's instance decoder ({@link SamModelDef.aisDecoderUrl}):
+ * automatic segmentation of an encoded image, as micro-sam's for micro-sam v1 and patho-sam.
+ */
+export interface ISamDecoderSession extends ISamSession {
+  /** Whether the loaded model has the instance decoder. */
+  hasInstanceDecoder(): boolean;
+  /** Every object of an encoded image (labels at the image's size). */
+  segmentInstances(
+    embedding: SamEmbedding,
+    params: SamDecoderSegmentParams,
+    opts?: SamCallOptions & { onProgress?: (fraction: number) => void },
+  ): Promise<SamLabelImage>;
+}
+
+/** True when `session`'s model segments automatically with micro-sam's instance decoder. */
+export function hasInstanceDecoder(session: ISamSession | null | undefined): session is ISamDecoderSession {
+  return (
+    !!session &&
+    typeof (session as ISamDecoderSession).segmentInstances === 'function' &&
+    (session as ISamDecoderSession).hasInstanceDecoder()
+  );
 }
 
 /** True when `session` can propagate prompts through a stack. */
