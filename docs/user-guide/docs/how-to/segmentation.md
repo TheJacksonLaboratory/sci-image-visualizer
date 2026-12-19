@@ -86,8 +86,9 @@ displayed. Changing the channels drops the trained classifiers. An RGB image has
 **Segment every object automatically.** Zoom to the objects, then click **Segment slice**, or **Segment
 stack (3-D)** for every slice of a stack (one object keeps its number from slice to slice). To segment
 only some areas, draw rectangles (++r++) around them first: as with Cellpose-SAM, each rectangle is
-segmented and replaced by its objects, which take the rectangle's label and colour (a rectangle with
-none stays; objects found without rectangles are each named and coloured on their own). Running again replaces the earlier
+segmented and replaced by its objects, which take the rectangle's label and colour. A rectangle is read
+with a margin of context around it, so one drawn tight around a single cell finds it; its objects are those
+centred in it, whole, even where they cross its edge (a rectangle with none stays; objects found without rectangles are each named and coloured on their own). Running again replaces the earlier
 automatic outlines in the same area. Open **Parameters** to change the thresholds; **Model
 defaults** puts back the model's own values.
 

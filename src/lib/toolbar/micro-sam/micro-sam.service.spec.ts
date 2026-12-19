@@ -15,6 +15,7 @@ import {
   CELLPOSE_SAM_ID,
   MicroSamService,
   cellposeDiameterPx,
+  withContext,
   MicroSamTarget,
   isObject,
   isScribble,
@@ -275,51 +276,84 @@ describe('MicroSamService', () => {
     expect(live()).toContain(keep);
   });
 
-  it('automatic 2-D in drawn rectangles: each cropped, objects placed by the crop origin, rectangles consumed', async () => {
-    const { service } = setup();
+  /** A label image of the read area: object 1 centred, object 2 in a corner (only in the context). */
+  function centreAndCorner(): Uint32Array {
+    const labels = new Uint32Array(S * S);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        if (x >= 12 && x < 20 && y >= 12 && y < 20) labels[y * S + x] = 1;
+        if (x >= 1 && x < 6 && y >= 1 && y < 6) labels[y * S + x] = 2;
+      }
+    return labels;
+  }
+
+  it('automatic 2-D in drawn rectangles: each read with context, its objects those centred in it, whole', async () => {
+    const { service, session } = setup();
     frames = stack(1);
+    (session.autoSegment as jest.Mock).mockImplementation(async () => ({
+      labels: centreAndCorner(),
+      width: S,
+      height: S,
+      depth: 1,
+    }));
     const box = rect(100, 200, 32, 32);
     const { viz, live } = fakeViz([box]);
-    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(2);
-    expect(openStackFrames).toHaveBeenLastCalledWith(viz, expect.objectContaining({ area: box.bounds }));
+    expect(await service.segmentAutomatically(viz, '2d', { ...params, minSize: 4 })).toBe(1);
+    // Half the rectangle's side of context all round.
+    expect(openStackFrames).toHaveBeenLastCalledWith(
+      viz,
+      expect.objectContaining({ area: { x: 84, y: 184, width: 64, height: 64 } }),
+    );
     expect(live()).not.toContain(box);
     const auto = live().filter((r) => r.source === MICRO_SAM_SOURCE);
-    expect(auto).toHaveLength(2);
-    // The label image's objects (x 2–12 and 20–30, y 8–20 of the 32² crop) land inside the rectangle.
-    const xs = auto.flatMap((r) => (r.bounds as Polygon).xpoints);
-    const ys = auto.flatMap((r) => (r.bounds as Polygon).ypoints);
-    expect(Math.min(...xs)).toBeGreaterThanOrEqual(100);
-    expect(Math.max(...xs)).toBeLessThanOrEqual(132);
-    expect(Math.min(...ys)).toBeGreaterThanOrEqual(206);
-    expect(Math.max(...ys)).toBeLessThanOrEqual(222);
+    expect(auto).toHaveLength(1);
+    // The centred object (frame px 12–20 of the 64-px area read at 2 px per frame px).
+    expect(regionBox(auto[0])).toEqual({ x: 108, y: 208, width: 16, height: 16 });
     // Two rectangles: object ids continue from one to the next.
     const { viz: viz2, live: live2 } = fakeViz([rect(0, 0, 32, 32), rect(40, 0, 32, 32)]);
-    expect(await service.segmentAutomatically(viz2, '2d', params)).toBe(4);
+    expect(await service.segmentAutomatically(viz2, '2d', { ...params, minSize: 4 })).toBe(2);
     expect(
       live2()
         .map((r) => r.properties?.['objectId'])
         .sort(),
-    ).toEqual([1, 2, 3, 4]);
+    ).toEqual([1, 3]);
+  });
+
+  it('withContext: half the larger side all round, at most a tenth of the view', () => {
+    expect(withContext({ x: 10, y: 20, width: 40, height: 20 }, null)).toEqual({
+      x: -10,
+      y: 0,
+      width: 80,
+      height: 60,
+    });
+    expect(withContext({ x: 0, y: 0, width: 400, height: 400 }, { x: 0, y: 0, width: 1000, height: 500 })).toEqual(
+      {
+        x: -100,
+        y: -100,
+        width: 600,
+        height: 600,
+      },
+    );
   });
 
   it("a rectangle's objects keep its label and colour; an unlabelled one's are named per object", async () => {
-    const { service } = setup();
+    const { service, session } = setup();
     frames = stack(1);
+    (session.autoSegment as jest.Mock).mockImplementation(async () => ({
+      labels: centreAndCorner(),
+      width: S,
+      height: S,
+      depth: 1,
+    }));
     const tumor = Object.assign(rect(0, 0, 32, 32), { label: 'Tumor', color: '#ff8800' });
-    const plain = rect(40, 0, 32, 32);
+    const plain = rect(100, 0, 32, 32);
     const { viz, live } = fakeViz([tumor, plain]);
-    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(4);
+    expect(await service.segmentAutomatically(viz, '2d', { ...params, minSize: 4 })).toBe(2);
     const auto = live().filter((r) => r.source === MICRO_SAM_SOURCE);
-    const inTumor = auto.filter((r) => Math.max(...(r.bounds as Polygon).xpoints) <= 32);
-    expect(inTumor.map((r) => [r.label, r.color])).toEqual([
-      ['Tumor', '#ff8800'],
-      ['Tumor', '#ff8800'],
+    expect(auto.map((r) => [r.label, r.color, r.properties?.['objectId']])).toEqual([
+      ['Tumor', '#ff8800', 1],
+      ['Object 3', undefined, 3],
     ]);
-    const inPlain = auto.filter((r) => !inTumor.includes(r));
-    expect(inPlain.map((r) => r.label).sort()).toEqual(['Object 3', 'Object 4']);
-    expect(inPlain.every((r) => r.color === undefined)).toBe(true);
-    // Each object keeps its own id all the same.
-    expect(inTumor.map((r) => r.properties?.['objectId']).sort()).toEqual([1, 2]);
   });
 
   it('a rectangle in which nothing is found stays', async () => {

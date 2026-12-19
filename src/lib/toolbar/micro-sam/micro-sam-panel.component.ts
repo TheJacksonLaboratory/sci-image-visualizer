@@ -436,7 +436,10 @@ export class MicroSamPanelComponent implements OnInit {
           : kind === 'sam1'
             ? s.segmentRectangles(this.viz, dims)
             : s.segmentAutomatically(this.viz, dims, { ...this.params[dims] }),
-      (n) => (dims === '2d' ? `${n} objects segmented.` : `${n} outlines segmented through the stack.`),
+      (n) =>
+        dims === '2d'
+          ? `${n} ${n === 1 ? 'object' : 'objects'} segmented.`
+          : `${n} ${n === 1 ? 'outline' : 'outlines'} segmented through the stack.`,
     );
   }
 

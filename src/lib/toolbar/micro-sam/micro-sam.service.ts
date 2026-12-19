@@ -532,13 +532,19 @@ export class MicroSamService {
     const boxes = promptBoxes(viz);
     const areas: (Region | null)[] = boxes.length ? boxes : [null];
     const added = new Map<number, Region[]>();
-    const segmented: { frames: StackFrames; box: Region | null }[] = [];
+    // Where each run may replace the earlier automatic outlines: its rectangle, or the view.
+    const segmented: { area: ImageRect; box: Region | null }[] = [];
+    const view = viz.getDisplayedSourceRect?.() ?? null;
     let nextId = nextObjectId(viz);
     for (const [i, box] of areas.entries()) {
       signal.throwIfAborted();
       const prefix = areas.length > 1 ? `Region ${i + 1}/${areas.length}: ` : '';
       const say = (t: string) => this.status.status$.next(`${prefix}${t}`);
-      const frames = await this.frames(viz, box ? (box.bounds as Rectangle) : null);
+      // A rectangle is read with context around it, as the model needs to tell an object from
+      // its surroundings (one drawn tight around a nucleus finds nothing on its own); its objects
+      // are those centred in it, whole.
+      const rect = box ? (box.bounds as Rectangle) : null;
+      const frames = await this.frames(viz, rect ? withContext(rect, view) : null);
       const firstId = nextId;
       // A rectangle's objects take its label and colour (an unlabelled one's, the object's name).
       const style = (z: number, label: number): RegionStyle => ({
@@ -560,17 +566,21 @@ export class MicroSamService {
         },
         { signal, transfer: ownBuffer(out.labels) },
       );
+      let found = 0;
       await buildInSlices(
         outlines,
         (o) => {
           const z = out.base + o.z;
-          addTo(added, z, outlineRegion(o, style(z, o.label)));
+          const r = outlineRegion(o, style(z, o.label));
+          if (rect && !centredIn(r, rect)) return;
+          addTo(added, z, r);
+          found++;
         },
         signal,
       );
       nextId += maxLabel;
       // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
-      if (!box || outlines.length > 0) segmented.push({ frames, box });
+      if (!box || found > 0) segmented.push({ area: rect ?? frames.rect, box });
     }
     signal.throwIfAborted(); // a cancelled run writes nothing
     const current = displaySlice(viz);
@@ -584,7 +594,7 @@ export class MicroSamService {
         (added.has(z) &&
           r.source === MICRO_SAM_SOURCE &&
           r.properties?.['microSamRun'] === 'auto' &&
-          segmented.some((s) => insideRect(r, s.frames))),
+          segmented.some((s) => centredIn(r, s.area))),
     );
     return countRegions(added);
   }
@@ -919,7 +929,7 @@ export class MicroSamService {
       viz,
       z,
       new Map([[z, regions]]),
-      (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, frame),
+      (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && centredIn(r, frame.rect),
     );
     // The class map extends from here (see extendPixelsToView): this view is the grid's tile.
     this.pixelGrid = {
@@ -1041,7 +1051,7 @@ export class MicroSamService {
                 viz,
                 z,
                 new Map([[z, regions]]),
-                (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, frame),
+                (r, rz) => rz === z && r.source === MICRO_SAM_PIXEL_SOURCE && centredIn(r, frame.rect),
               );
             }
           } catch (e) {
@@ -1219,7 +1229,7 @@ export class MicroSamService {
           viz,
           frames.current,
           added,
-          (r, rz) => added.has(rz) && r.source === MICRO_SAM_PIXEL_SOURCE && insideRect(r, area),
+          (r, rz) => added.has(rz) && r.source === MICRO_SAM_PIXEL_SOURCE && centredIn(r, area.rect),
         );
         return countRegions(added);
       },
@@ -1356,7 +1366,7 @@ export class MicroSamService {
         const view = await this.viewEmbedding(viz, session, signal);
         const classes = this.classes.object;
         const objects = sliceRegions(viz, view.current, view.current).filter(
-          (r) => isObject(r, this.classes.pixel) && insideRect(r, view.frame),
+          (r) => isObject(r, this.classes.pixel) && centredIn(r, view.frame.rect),
         );
         const labelled = objects.filter(
           (r) => r.properties?.['microSam'] === LABELLED && classIndexOf(classes, r.label) >= 0,
@@ -1396,7 +1406,9 @@ export class MicroSamService {
       const view = await this.viewEmbedding(viz, session, signal);
       const objects = sliceRegions(viz, view.current, view.current).filter(
         (r) =>
-          isObject(r, this.classes.pixel) && r.properties?.['microSam'] !== LABELLED && insideRect(r, view.frame),
+          isObject(r, this.classes.pixel) &&
+          r.properties?.['microSam'] !== LABELLED &&
+          centredIn(r, view.frame.rect),
       );
       const predictions = await this.predictObjects(view.image, view.frame, objects, forest, signal);
       signal.throwIfAborted(); // a cancelled run writes nothing
@@ -1474,7 +1486,9 @@ export class MicroSamService {
           this.status.status$.next(`Classifying objects… slice ${z + 1} (${i + 1} of ${readable.length})`);
           const objects = (slices.get(z) ?? []).filter(
             (r) =>
-              isObject(r, this.classes.pixel) && r.properties?.['microSam'] !== LABELLED && insideRect(r, frames),
+              isObject(r, this.classes.pixel) &&
+              r.properties?.['microSam'] !== LABELLED &&
+              centredIn(r, frames.rect),
           );
           if (!objects.length) continue;
           const frame = await frames.read(z);
@@ -1907,12 +1921,24 @@ function covers(a: ImageRect, b: ImageRect): boolean {
   );
 }
 
-function insideRect(r: Region, f: FrameMap): boolean {
+/** Whether the centre of `r`'s bounding box lies in `area`. */
+function centredIn(r: Region, area: ImageRect): boolean {
   const b = regionBox(r);
   if (!b) return false;
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  return cx >= f.rect.x && cy >= f.rect.y && cx <= f.rect.x + f.rect.width && cy <= f.rect.y + f.rect.height;
+  return cx >= area.x && cy >= area.y && cx <= area.x + area.width && cy <= area.y + area.height;
+}
+
+/**
+ * The area read for automatic segmentation in a rectangle: the rectangle with a margin of half
+ * its larger side all round, at most a tenth of the view's larger side (`view`, when known),
+ * so a large rectangle is not read at a coarser scale for it.
+ */
+export function withContext(r: ImageRect, view: ImageRect | null): ImageRect {
+  const side = Math.max(r.width, r.height);
+  const m = Math.min(side / 2, view ? Math.max(view.width, view.height) / 10 : Infinity);
+  return { x: r.x - m, y: r.y - m, width: r.width + 2 * m, height: r.height + 2 * m };
 }
 
 function classIndexOf(classes: readonly MicroSamClass[], label: string | undefined): number {
