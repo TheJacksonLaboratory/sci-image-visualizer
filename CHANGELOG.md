@@ -30,8 +30,8 @@ file was added.
     and laid in red, green and blue in the order chosen, as micro-sam maps an image's channels (one is
     read as gray). Every run reads them, whatever the display shows: segmentation, tracking and the
     classifiers. Hidden for an RGB image;
-  - **automatic segmentation** of the view, or inside drawn rectangles as with Cellpose-SAM, on the slice
-    on screen or through the whole stack in 3-D (micro-sam2's UniSAM2 head, with micro-sam's
+  - **automatic segmentation** of the view, or inside drawn rectangles as with Cellpose-SAM (a
+    rectangle's objects take its label and colour), on the slice on screen or through the whole stack in 3-D (micro-sam2's UniSAM2 head, with micro-sam's
     post-processing ported to JavaScript and each model's default parameters). With Cellpose-SAM a stack
     is segmented slice by slice and the slices' objects joined where they overlap (Cellpose's
     `stitch_threshold`, 0.25), so an object keeps its id through the stack;

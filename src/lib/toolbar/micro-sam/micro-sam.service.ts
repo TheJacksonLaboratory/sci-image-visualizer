@@ -449,8 +449,9 @@ export class MicroSamService {
    * The automatic segmentations' shared flow: each drawn rectangle of the slice on screen
    * (or, with none, the whole view) is read as frames, labelled by `labelsOf` (a label
    * image, or a volume of the stack from slice `base`), outlined, and written: one object
-   * id per label, a rectangle that produced objects replaced by them, earlier automatic
-   * outlines in a segmented area replaced. Resolves with the regions added.
+   * id per label, a rectangle's objects with its label and colour (the whole view's each named
+   * and coloured on its own), a rectangle that produced objects replaced by them, earlier
+   * automatic outlines in a segmented area replaced. Resolves with the regions added.
    */
   private async segmentAreas(
     viz: MicroSamTarget,
@@ -475,9 +476,10 @@ export class MicroSamService {
       const say = (t: string) => this.status.status$.next(`${prefix}${t}`);
       const frames = await this.frames(viz, box ? (box.bounds as Rectangle) : null);
       const firstId = nextId;
+      // A rectangle's objects take its label and colour (an unlabelled one's, the object's name).
       const style = (z: number, label: number): RegionStyle => ({
-        label: `Object ${firstId + label - 1}`,
-        color: OBJECT_COLORS[(firstId + label - 2) % OBJECT_COLORS.length],
+        label: box?.label || `Object ${firstId + label - 1}`,
+        color: box ? box.color : OBJECT_COLORS[(firstId + label - 2) % OBJECT_COLORS.length],
         source: MICRO_SAM_SOURCE,
         properties: { microSamRun: 'auto', objectId: firstId + label - 1, ...(dims === '3d' ? { z } : {}) },
       });

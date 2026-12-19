@@ -304,6 +304,26 @@ describe('MicroSamService', () => {
     ).toEqual([1, 2, 3, 4]);
   });
 
+  it("a rectangle's objects keep its label and colour; an unlabelled one's are named per object", async () => {
+    const { service } = setup();
+    frames = stack(1);
+    const tumor = Object.assign(rect(0, 0, 32, 32), { label: 'Tumor', color: '#ff8800' });
+    const plain = rect(40, 0, 32, 32);
+    const { viz, live } = fakeViz([tumor, plain]);
+    expect(await service.segmentAutomatically(viz, '2d', params)).toBe(4);
+    const auto = live().filter((r) => r.source === MICRO_SAM_SOURCE);
+    const inTumor = auto.filter((r) => Math.max(...(r.bounds as Polygon).xpoints) <= 32);
+    expect(inTumor.map((r) => [r.label, r.color])).toEqual([
+      ['Tumor', '#ff8800'],
+      ['Tumor', '#ff8800'],
+    ]);
+    const inPlain = auto.filter((r) => !inTumor.includes(r));
+    expect(inPlain.map((r) => r.label).sort()).toEqual(['Object 3', 'Object 4']);
+    expect(inPlain.every((r) => r.color === undefined)).toBe(true);
+    // Each object keeps its own id all the same.
+    expect(inTumor.map((r) => r.properties?.['objectId']).sort()).toEqual([1, 2]);
+  });
+
   it('a rectangle in which nothing is found stays', async () => {
     const { service, session } = setup();
     frames = stack(1);
