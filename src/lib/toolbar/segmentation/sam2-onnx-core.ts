@@ -1,4 +1,5 @@
 import type { SamInputGeometry, SamIntensityBounds, SamPrompt } from '../../contracts/sam.contract';
+import { bilinearAxis, bilinearPlane } from './bilinear';
 
 /**
  * DOM-free SAM2 primitives (micro-sam2 / SAM 2.1 Hiera), shared by the SAM Web
@@ -313,13 +314,24 @@ export function buildSam2Prompt(
  * off (longest-side fit), then a bilinear resize and `> threshold`.
  */
 export function logitsToImageMask(logits: Float32Array, geometry: Sam2Geometry, threshold = 0): Uint8Array {
+  const { contentWidth: cw, contentHeight: ch } = geometry;
+  return resizeLogitsToMask(
+    cropContent(logits, geometry),
+    cw,
+    ch,
+    geometry.imageWidth,
+    geometry.imageHeight,
+    threshold,
+  );
+}
+
+/** A `size`² plane of the model's input square, cropped to the image's content (the padding off). */
+function cropContent(plane: Float32Array, geometry: Sam2Geometry): Float32Array {
   const { size, contentWidth: cw, contentHeight: ch } = geometry;
-  let content = logits;
-  if (cw !== size || ch !== size) {
-    content = new Float32Array(cw * ch);
-    for (let y = 0; y < ch; y++) content.set(logits.subarray(y * size, y * size + cw), y * cw);
-  }
-  return resizeLogitsToMask(content, cw, ch, geometry.imageWidth, geometry.imageHeight, threshold);
+  if (cw === size && ch === size) return plane;
+  const content = new Float32Array(cw * ch);
+  for (let y = 0; y < ch; y++) content.set(plane.subarray(y * size, y * size + cw), y * cw);
+  return content;
 }
 
 /** `feats2 + no_memory_embedding`, channel-wise, on a `(1, C, H, W)` tensor (a copy). */
@@ -378,45 +390,19 @@ export function resizeLogitsToMask(
   threshold = 0,
 ): Uint8Array {
   const out = new Uint8Array(dw * dh);
-  const fx = sw / dw;
-  const fy = sh / dh;
+  const ax = bilinearAxis(sw, dw);
+  const ay = bilinearAxis(sh, dh);
   for (let y = 0; y < dh; y++) {
-    const sy = Math.min(sh - 1, Math.max(0, (y + 0.5) * fy - 0.5));
-    const y0 = Math.floor(sy);
-    const y1 = Math.min(sh - 1, y0 + 1);
-    const wy = sy - y0;
+    const r0 = ay.i0[y] * sw;
+    const r1 = ay.i1[y] * sw;
+    const wy = ay.w[y];
     for (let x = 0; x < dw; x++) {
-      const sx = Math.min(sw - 1, Math.max(0, (x + 0.5) * fx - 0.5));
-      const x0 = Math.floor(sx);
-      const x1 = Math.min(sw - 1, x0 + 1);
-      const wx = sx - x0;
-      const top = logits[y0 * sw + x0] + (logits[y0 * sw + x1] - logits[y0 * sw + x0]) * wx;
-      const bot = logits[y1 * sw + x0] + (logits[y1 * sw + x1] - logits[y1 * sw + x0]) * wx;
+      const x0 = ax.i0[x];
+      const x1 = ax.i1[x];
+      const wx = ax.w[x];
+      const top = logits[r0 + x0] + (logits[r0 + x1] - logits[r0 + x0]) * wx;
+      const bot = logits[r1 + x0] + (logits[r1 + x1] - logits[r1 + x0]) * wx;
       out[y * dw + x] = top + (bot - top) * wy > threshold ? 1 : 0;
-    }
-  }
-  return out;
-}
-
-/** Plain bilinear resize of one plane (half-pixel centres, edge-clamped; torch
- *  `interpolate(mode='bilinear', align_corners=False)` without antialias). */
-export function bilinearPlane(src: Float32Array, sw: number, sh: number, dw: number, dh: number): Float32Array {
-  const out = new Float32Array(dw * dh);
-  const fx = sw / dw;
-  const fy = sh / dh;
-  for (let y = 0; y < dh; y++) {
-    const sy = Math.min(sh - 1, Math.max(0, (y + 0.5) * fy - 0.5));
-    const y0 = Math.floor(sy);
-    const y1 = Math.min(sh - 1, y0 + 1);
-    const wy = sy - y0;
-    for (let x = 0; x < dw; x++) {
-      const sx = Math.min(sw - 1, Math.max(0, (x + 0.5) * fx - 0.5));
-      const x0 = Math.floor(sx);
-      const x1 = Math.min(sw - 1, x0 + 1);
-      const wx = sx - x0;
-      const top = src[y0 * sw + x0] + (src[y0 * sw + x1] - src[y0 * sw + x0]) * wx;
-      const bot = src[y1 * sw + x0] + (src[y1 * sw + x1] - src[y1 * sw + x0]) * wx;
-      out[y * dw + x] = top + (bot - top) * wy;
     }
   }
   return out;
@@ -424,11 +410,6 @@ export function bilinearPlane(src: Float32Array, sw: number, sh: number, dw: num
 
 /** A `size`² plane cropped to the image's content and resized to the image (bilinear). */
 export function planeToImage(plane: Float32Array, geometry: Sam2Geometry): Float32Array {
-  const { size, contentWidth: cw, contentHeight: ch } = geometry;
-  let content = plane;
-  if (cw !== size || ch !== size) {
-    content = new Float32Array(cw * ch);
-    for (let y = 0; y < ch; y++) content.set(plane.subarray(y * size, y * size + cw), y * cw);
-  }
-  return bilinearPlane(content, cw, ch, geometry.imageWidth, geometry.imageHeight);
+  const { contentWidth: cw, contentHeight: ch } = geometry;
+  return bilinearPlane(cropContent(plane, geometry), cw, ch, geometry.imageWidth, geometry.imageHeight);
 }

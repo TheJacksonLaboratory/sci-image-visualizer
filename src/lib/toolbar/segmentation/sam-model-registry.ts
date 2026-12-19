@@ -2,7 +2,7 @@ import { Sam2ModelFiles, SamModelDef } from '../../contracts/sam.contract';
 import type { Sam2LoadRequest } from './sam2-onnx-core';
 
 /** Hugging Face base URL of a micro-sam2 ONNX repo (browser-onnx-tools export). */
-const MICROSAM2_HF = (repo: string) => `https://huggingface.co/jax-image-tools/${repo}/resolve/main/`;
+const microSam2RepoUrl = (repo: string) => `https://huggingface.co/jax-image-tools/${repo}/resolve/main/`;
 /** patho-sam's instance decoder, for automatic segmentation (both patho-sam encoders' embeddings). */
 const PATHO_SAM_AIS_DECODER =
   'https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx/resolve/main/ais_decoder.fp16.onnx';
@@ -16,7 +16,7 @@ const PATHO_SAM_AIS_DECODER =
  * fp32 graphs' masks.
  */
 function microSam2(microSamId: string, label: string): SamModelDef {
-  const base = MICROSAM2_HF(`microsam2-${microSamId.replace(/_/g, '-')}-onnx`);
+  const base = microSam2RepoUrl(`microsam2-${microSamId.replace(/_/g, '-')}-onnx`);
   return {
     id: `microsam2-${microSamId.replace(/_/g, '-')}`,
     label,

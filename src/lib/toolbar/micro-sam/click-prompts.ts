@@ -71,6 +71,7 @@ export class ClickPrompts {
       },
       'default',
     );
+    this.frames?.unsubscribe(); // never two (arm returns early while armed; this is a guard)
     this.frames = this.viewport.frame$.subscribe(() => this.draw());
     document.addEventListener('keydown', this.onKey);
     this.draw();

@@ -1,3 +1,5 @@
+import { bilinearAxis } from '../segmentation/bilinear';
+
 /**
  * The features the micro-sam classifiers train on, computed from a SAM image
  * embedding exactly as micro-sam 2.0.2 does without AnyUp and without classical
@@ -75,26 +77,18 @@ export function resizeChannelsLast(
   ow: number,
 ): Float32Array {
   const out = new Float32Array(oh * ow * c);
-  const fy = h / oh;
-  const fx = w / ow;
+  const ax = bilinearAxis(w, ow);
+  const ay = bilinearAxis(h, oh);
   const plane = h * w;
   for (let y = 0; y < oh; y++) {
-    const sy = Math.min(h - 1, Math.max(0, (y + 0.5) * fy - 0.5));
-    const y0 = Math.floor(sy);
-    const y1 = Math.min(h - 1, y0 + 1);
-    const wy = sy - y0;
+    const r0 = ay.i0[y] * w;
+    const r1 = ay.i1[y] * w;
+    const wy = ay.w[y];
     for (let x = 0; x < ow; x++) {
-      const sx = Math.min(w - 1, Math.max(0, (x + 0.5) * fx - 0.5));
-      const x0 = Math.floor(sx);
-      const x1 = Math.min(w - 1, x0 + 1);
-      const wx = sx - x0;
+      const [a, b, d, e] = [r0 + ax.i0[x], r0 + ax.i1[x], r1 + ax.i0[x], r1 + ax.i1[x]];
+      const wx = ax.w[x];
       const o = (y * ow + x) * c;
-      const a = y0 * w + x0;
-      const b = y0 * w + x1;
-      const d = y1 * w + x0;
-      const e = y1 * w + x1;
-      for (let k = 0; k < c; k++) {
-        const base = k * plane;
+      for (let k = 0, base = 0; k < c; k++, base += plane) {
         const top = src[base + a] + (src[base + b] - src[base + a]) * wx;
         const bot = src[base + d] + (src[base + e] - src[base + d]) * wx;
         out[o + k] = top + (bot - top) * wy;

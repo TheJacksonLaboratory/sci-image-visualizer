@@ -63,12 +63,9 @@ export async function propagatePrompts(
   const total = mode === 'z' ? depth : depth - seed;
   let done = 0;
   const result: PropagationResult = new Map();
+  const keep = maskSink(result, opts);
   const put = (frame: number, objectId: number, m: SamTrackMask) => {
-    if (!m.present) return;
-    if (opts.onMask) return opts.onMask(frame, objectId, m);
-    let f = result.get(frame);
-    if (!f) result.set(frame, (f = new Map()));
-    f.set(objectId, m);
+    if (m.present) keep(frame, objectId, m);
   };
   const check = () => {
     if (opts.signal?.aborted) throw new DOMException('Propagation cancelled', 'AbortError');
@@ -153,12 +150,7 @@ export async function projectPrompts(
   const total = mode === 'z' ? depth : depth - seed;
   let done = 0;
   const result: PropagationResult = new Map();
-  const put = (frame: number, objectId: number, m: SamTrackMask) => {
-    if (opts.onMask) return opts.onMask(frame, objectId, m);
-    let f = result.get(frame);
-    if (!f) result.set(frame, (f = new Map()));
-    f.set(objectId, m);
-  };
+  const put = maskSink(result, opts);
   const check = () => {
     if (opts.signal?.aborted) throw new DOMException('Propagation cancelled', 'AbortError');
   };
@@ -271,5 +263,18 @@ export function maskPrompt(mask: Uint8Array, width: number, height: number): Sam
   return {
     box: { x0, y0, x1: x1 + 1, y1: y1 + 1 },
     points: [{ x: px + 0.5, y: py + 0.5, label: 1 }],
+  };
+}
+
+/** Where a propagation's masks go: to `opts.onMask` when given, else into `result`. */
+function maskSink(
+  result: PropagationResult,
+  opts: PropagationOptions,
+): (frame: number, objectId: number, m: SamTrackMask) => void {
+  return (frame, objectId, m) => {
+    if (opts.onMask) return opts.onMask(frame, objectId, m);
+    let f = result.get(frame);
+    if (!f) result.set(frame, (f = new Map()));
+    f.set(objectId, m);
   };
 }
