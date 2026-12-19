@@ -1,4 +1,17 @@
 {
   "include": ["src/**"],
-  "exclude": ["**/*.spec.ts", "src/test-setup.ts", "examples/**", "docs/**", "scripts/**"]
+  "exclude": ["**/*.spec.ts", "src/test-setup.ts", "examples/**", "docs/**", "scripts/**"],
+  "review": {
+    "rules": {
+      "cognitive-complexity": "summary",
+      "long-function": "summary",
+      "many-parameters": "summary",
+      "god-class": "summary",
+      "deep-nesting": "summary",
+      "naming-convention": "summary",
+      "flag-argument": "summary",
+      "similar-function": "summary",
+      "duplicated-code": "summary"
+    }
+  }
 }
