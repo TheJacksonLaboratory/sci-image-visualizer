@@ -260,7 +260,7 @@ export class MicroSamService {
   /** The last view encoded (for the classifiers and the click prompts): its session, the
    *  embedding, and the classifiers' feature map once asked for. */
   private view: EncodedView | null = null;
-  /** The objects clicked on the slice on screen, until a run follows them (see {@link addClick}). */
+  /** The objects clicked on the slice on screen, until a run follows them (see {@link addObject}). */
   private clicks: { image: string; slice: number; objects: ClickObject[] } | null = null;
   /** The click previews, one after another. */
   private previews: Promise<unknown> = Promise.resolve();
@@ -693,7 +693,7 @@ export class MicroSamService {
   // ── propagation and tracking ──────────────────────────────────────────────
 
   /**
-   * Follow the objects clicked (see {@link addClick}) or boxed on the slice on screen
+   * Follow the objects clicked (see {@link addObject}) or boxed on the slice on screen
    * through the stack: `z` segments them on every slice of a volume (both directions),
    * `t` tracks them forward through a time series, each object one track
    * (`properties.trackId`). The boxes (rectangles on the slice on screen) and the click
@@ -801,24 +801,31 @@ export class MicroSamService {
   }
 
   /**
-   * A click at image pixel (`x`, `y`) on the slice on screen: a new object to follow, or with
-   * `exclude` a point to leave out of the last one clicked (as the Segment toolbar's point
-   * prompt). Null when there is no object to exclude from. {@link segmentClick} shows it.
+   * A click at image pixel (`x`, `y`) on the slice on screen: a new object to follow.
+   * {@link segmentClick} shows it.
    */
-  addClick(viz: SliceTarget, x: number, y: number, exclude: boolean): ClickObject | null {
+  addObject(viz: SliceTarget, x: number, y: number): ClickObject {
     const objects = this.clickObjects(viz);
     const last = objects[objects.length - 1];
-    if (exclude) {
-      if (!last) return null;
-      last.points.push({ x, y, label: 0 });
-      return last;
-    }
     const obj: ClickObject = {
       id: Math.max(nextObjectId(viz), last ? last.id + 1 : 1),
       points: [{ x, y, label: 1 }],
     };
     this.clicks = { image: this.imageId(), slice: displaySlice(viz), objects: [...objects, obj] };
     return obj;
+  }
+
+  /**
+   * A point at image pixel (`x`, `y`) to leave out of the last object clicked on the slice on
+   * screen (as the Segment toolbar's point prompt). Null when no object has been clicked.
+   * {@link segmentClick} shows the object again.
+   */
+  excludePoint(viz: SliceTarget, x: number, y: number): ClickObject | null {
+    const objects = this.clickObjects(viz);
+    const last = objects[objects.length - 1];
+    if (!last) return null;
+    last.points.push({ x, y, label: 0 });
+    return last;
   }
 
   /**

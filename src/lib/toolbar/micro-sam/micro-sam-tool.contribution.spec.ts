@@ -36,12 +36,12 @@ function fakeService() {
     clickArmed: false,
     clicked,
     clickObjects: () => clicked,
-    addClick: jest.fn((_v: unknown, x: number, y: number, exclude: boolean) => {
-      if (exclude) return null;
+    addObject: jest.fn((_v: unknown, x: number, y: number) => {
       const o = { id: clicked.length + 1, points: [{ x, y, label: 1 as const }] };
       clicked.push(o);
       return o;
     }),
+    excludePoint: jest.fn(() => null),
     segmentClick: jest.fn(async () => true),
     clearClicks: jest.fn(() => clicked.splice(0)),
     status: new AsyncToolStatus(),
@@ -399,7 +399,7 @@ describe('MicroSamToolContribution', () => {
     const canvas = view.querySelector('canvas')!;
     const down = new MouseEvent('pointerdown', { button: 0, clientX: 3, clientY: 4 });
     canvas.dispatchEvent(down);
-    expect(service.addClick).toHaveBeenCalledWith(expect.anything(), 6, 8, false);
+    expect(service.addObject).toHaveBeenCalledWith(expect.anything(), 6, 8);
     expect(service.segmentClick).toHaveBeenCalledWith(expect.anything(), service.clicked[0]);
     await flush();
     expect(button('Clear 1 click')).toBeDefined();

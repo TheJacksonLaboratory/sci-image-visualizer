@@ -465,9 +465,9 @@ describe('MicroSamService', () => {
     frames = stack(1);
     const keep = square(28, 28, 2, 2);
     const { viz, live } = fakeViz([keep]);
-    const a = service.addClick(viz, 8, 8, false)!;
+    const a = service.addObject(viz, 8, 8);
     expect(await service.segmentClick(viz, a)).toBe(true);
-    const b = service.addClick(viz, 20, 20, false)!;
+    const b = service.addObject(viz, 20, 20);
     expect(b.id).toBe(a.id + 1);
     expect(await service.segmentClick(viz, b)).toBe(true);
     const preview = (id: number) => live().filter((r) => r.properties?.['objectId'] === id);
@@ -475,7 +475,7 @@ describe('MicroSamService', () => {
     expect(preview(2)[0].label).toBe('Object 2');
     expect(preview(2)[0].properties?.['microSamRun']).toBe('click');
     // Shift-click refines the last object: its outline is replaced, not added to.
-    expect(service.addClick(viz, 22, 22, true)).toBe(b);
+    expect(service.excludePoint(viz, 22, 22)).toBe(b);
     expect(b.points.map((q) => q.label)).toEqual([1, 0]);
     await service.segmentClick(viz, b);
     expect(preview(2)).toHaveLength(1);
@@ -489,8 +489,8 @@ describe('MicroSamService', () => {
     const { service } = setup();
     frames = stack(1);
     const { viz, live } = fakeViz();
-    expect(service.addClick(viz, 4, 4, true)).toBeNull();
-    const a = service.addClick(viz, 8, 8, false)!;
+    expect(service.excludePoint(viz, 4, 4)).toBeNull();
+    const a = service.addObject(viz, 8, 8);
     await service.segmentClick(viz, a);
     expect(live()).toHaveLength(1);
     service.clearClicks(viz);
@@ -503,7 +503,7 @@ describe('MicroSamService', () => {
     frames = stack(3, 1);
     const { viz } = fakeViz();
     service.setImage({ urls: ['a.tif'] } as never);
-    service.addClick(viz, 8, 8, false);
+    service.addObject(viz, 8, 8);
     expect(service.clickObjects(viz)).toHaveLength(1);
     service.setImage({ urls: ['b.tif'] } as never);
     expect(service.clickObjects(viz)).toHaveLength(0);
@@ -516,9 +516,9 @@ describe('MicroSamService', () => {
     const { service, session } = setup();
     frames = stack(1);
     const { viz, live } = fakeViz();
-    await service.segmentClick(viz, service.addClick(viz, 8, 8, false)!);
+    await service.segmentClick(viz, service.addObject(viz, 8, 8));
     (session.decode as jest.Mock).mockRejectedValueOnce(new Error('SAM embedding expired; re-encode the image.'));
-    await service.segmentClick(viz, service.addClick(viz, 20, 20, false)!);
+    await service.segmentClick(viz, service.addObject(viz, 20, 20));
     expect(session.embed).toHaveBeenCalledTimes(2);
     expect(live()).toHaveLength(2);
   });
@@ -527,7 +527,7 @@ describe('MicroSamService', () => {
     const { service } = setup();
     frames = stack(3, 1);
     const { viz, slices } = fakeViz();
-    const a = service.addClick(viz, 8, 8, false)!;
+    const a = service.addObject(viz, 8, 8);
     await service.segmentClick(viz, a);
     expect(await service.propagate(viz, 'z')).toBe(3);
     const s = slices()!;
@@ -543,7 +543,7 @@ describe('MicroSamService', () => {
     frames = stack(3, 0);
     const box = rect(20, 20, 6, 6);
     const { viz, slices } = fakeViz([box]);
-    service.addClick(viz, 6, 6, false);
+    service.addObject(viz, 6, 6);
     expect(await service.propagate(viz, 't')).toBe(6);
     const s = slices()!;
     expect(
@@ -624,7 +624,7 @@ describe('MicroSamService', () => {
     (session as { canPropagate: () => boolean }).canPropagate = () => false;
     frames = stack(3, 1);
     const { viz, slices } = fakeViz();
-    service.addClick(viz, 8, 8, false);
+    service.addObject(viz, 8, 8);
     expect(await service.propagate(viz, 'z')).toBe(3);
     expect([...slices()!.keys()].sort()).toEqual([0, 1, 2]);
     await expect(service.segmentAutomatically(viz, '2d', params)).resolves.toBeGreaterThan(0);

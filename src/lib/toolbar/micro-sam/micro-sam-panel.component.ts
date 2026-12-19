@@ -621,7 +621,7 @@ export class MicroSamPanelComponent implements OnInit {
   private onClick(x: number, y: number, exclude: boolean): void {
     const s = this.service();
     if (this.busy() && !this.previewing) return; // another run is going on
-    const obj = s.addClick(this.viz, x, y, exclude);
+    const obj = exclude ? s.excludePoint(this.viz, x, y) : s.addObject(this.viz, x, y);
     if (!obj) {
       this.say('Click an object first: Shift-click leaves a point out of it.', true);
       return;
