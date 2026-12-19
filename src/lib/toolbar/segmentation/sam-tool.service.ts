@@ -3,12 +3,12 @@ import { Injectable } from '@angular/core';
 import { CanvasToolHost } from '../tool-kit/canvas-tool';
 import { SamSessionService } from './sam-session.service';
 import { ISamSession } from '../../contracts/sam.contract';
-import { Region, Polygon, Rectangle } from '../../models/region';
+import { Region, Rectangle } from '../../models/region';
 import { makePolygon } from '../../models/polygon-factory';
-import { maskToPolygons } from '../../geometry/contour';
 import { MatrixFrame } from '../tool-kit/matrix-frame';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
 import { withoutRegions } from './segmentation-commit';
+import { MaskRing, segmentBoxPrompts } from './sam-box-prompts';
 
 /** @deprecated The SAM tool runs against the backend's canvas-tool host:
  *  use {@link CanvasToolHost}. */
@@ -96,26 +96,21 @@ export class SamToolService {
             this.status$.next('Encoding image…'),
           );
 
+          const rings = await segmentBoxPrompts(
+            session,
+            embedding,
+            rects.map((r) => r.bounds as Rectangle),
+            frame,
+            { onBox: (i, n) => this.status$.next(`Segmenting ${i + 1}/${n}…`) },
+          );
           const masks: Region[] = [];
           const consumed: Region[] = []; // prompt rectangles that produced a mask
-          for (let i = 0; i < rects.length; i++) {
-            this.status$.next(`Segmenting ${i + 1}/${rects.length}…`);
-            const b = rects[i].bounds as Rectangle;
-            // Rectangle is in data coords → convert to image (matrix) coords.
-            const box = {
-              x0: frame.toMatrixX(b.x),
-              y0: frame.toMatrixY(b.y),
-              x1: frame.toMatrixX(b.x + b.width),
-              y1: frame.toMatrixY(b.y + b.height),
-            };
-            const res = await session.decode(embedding, { box });
-            // Keep the largest connected piece (maskToPolygons returns largest-first).
-            const poly = maskToPolygons(res.mask, res.width, res.height, 0, 0)[0];
-            if (!poly) continue;
+          rings.forEach((ring, i) => {
+            if (!ring) return;
             // Inherit the prompt rectangle's colour.
-            masks.push(makeSamRegion(poly, frame, rects[i].color || host.getShapeColor()));
+            masks.push(makeSamRegion(ring, rects[i].color || host.getShapeColor()));
             consumed.push(rects[i]);
-          }
+          });
 
           // Commit against the regions as they are NOW: the user may have drawn,
           // edited or deleted regions during the (possibly minutes-long) run.
@@ -133,10 +128,9 @@ export class SamToolService {
   }
 }
 
-function makeSamRegion(poly: Polygon, frame: MatrixFrame, color: string): Region {
-  const ring = frame.ringToData(poly.xpoints, poly.ypoints);
+function makeSamRegion(ring: MaskRing, color: string): Region {
   const region = new Region();
-  region.bounds = makePolygon(ring.xs, ring.ys, { holes: frame.holesToData(poly.holes) });
+  region.bounds = makePolygon(ring.xs, ring.ys, { holes: ring.holes });
   // The source prompt rectangle's color, else the host default.
   region.color = color;
   // Default class/annotation name, matching the wand/brush + overlay-drawn regions.

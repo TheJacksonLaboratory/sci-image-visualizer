@@ -96,8 +96,8 @@
       <div class="sc-panel-body">
         @if (kind() === 'sam1') {
           <small class="sc-hint">
-            This model has no automatic segmentation: choose a micro-sam2 model or Cellpose-SAM, or click the
-            objects below.
+            This model has no automatic segmentation: draw a rectangle around each object, as for the toolbar's
+            Segment; each rectangle is segmented on this slice, or on every slice of the stack.
           </small>
         } @else {
           <small class="sc-hint">
@@ -112,8 +112,12 @@
             label="Segment slice"
             icon="pi pi-stop"
             size="small"
-            [disabled]="busy() || kind() === 'sam1'"
-            pTooltip="Segment every object in the view (or in the drawn rectangles), on this slice"
+            [disabled]="busy()"
+            [pTooltip]="
+              kind() === 'sam1'
+                ? 'Segment the object in each drawn rectangle, on this slice'
+                : 'Segment every object in the view (or in the drawn rectangles), on this slice'
+            "
             tooltipPosition="bottom"
             (onClick)="segment('2d')"
           ></p-button>
@@ -121,8 +125,12 @@
             label="Segment stack (3-D)"
             icon="pi pi-clone"
             size="small"
-            [disabled]="busy() || kind() === 'sam1'"
-            pTooltip="Segment every object in the view (or in the drawn rectangles) through the whole stack"
+            [disabled]="busy()"
+            [pTooltip]="
+              kind() === 'sam1'
+                ? 'Segment the object in each drawn rectangle, on every slice of the stack'
+                : 'Segment every object in the view (or in the drawn rectangles) through the whole stack'
+            "
             tooltipPosition="bottom"
             (onClick)="segment('3d')"
           ></p-button>

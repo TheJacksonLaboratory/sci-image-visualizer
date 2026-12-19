@@ -2,6 +2,7 @@ import { labelsToLabelledPolygons, maskToPolygons } from '../../geometry/contour
 import { smoothPixelRing } from '../../geometry/smooth-ring';
 import type { Polygon } from '../../models/region';
 import { MatrixFrame } from '../tool-kit/matrix-frame';
+import { MaskRing, largestMaskRing } from '../segmentation/sam-box-prompts';
 import type { ImageRect } from '../segmentation/view-at-scale';
 
 /**
@@ -18,11 +19,7 @@ export interface FrameMap {
 }
 
 /** One outline in image coordinates: the outer ring and its holes (`[[x, y], …]`). */
-export interface OutlineRing {
-  xs: number[];
-  ys: number[];
-  holes?: number[][][];
-}
+export type OutlineRing = MaskRing;
 
 /** An outline of one instance (`label`) on slice `z` of a label image. */
 export interface LabelOutline extends OutlineRing {
@@ -35,7 +32,8 @@ export interface ClassOutline extends OutlineRing {
   classIndex: number;
 }
 
-function frameOf(f: FrameMap): MatrixFrame {
+/** A frame map as the toolbar tools' matrix frame (frame pixels ↔ image coordinates). */
+export function matrixFrameOf(f: FrameMap): MatrixFrame {
   return MatrixFrame.from({
     ratios: [f.rect.width / f.width, f.rect.height / f.height],
     originX: f.rect.x,
@@ -43,36 +41,26 @@ function frameOf(f: FrameMap): MatrixFrame {
   });
 }
 
-/** `smooth`: the pixel staircase smoothed, then simplified to `epsilon` frame pixels. */
-function outline(poly: Polygon, frame: MatrixFrame, smooth: boolean, epsilon?: number): OutlineRing {
-  let xs = poly.xpoints;
-  let ys = poly.ypoints;
-  let holes = poly.holes;
-  if (smooth) {
-    const s = smoothPixelRing(xs, ys, undefined, epsilon);
-    xs = s.xs;
-    ys = s.ys;
-    holes = holes?.map((h) => {
-      const r = smoothPixelRing(
-        h.map((p) => p[0]),
-        h.map((p) => p[1]),
-        undefined,
-        epsilon,
-      );
-      return r.xs.map((x, k) => [x, r.ys[k]]);
-    });
-  }
-  const ring = frame.ringToData(xs, ys);
-  const out: OutlineRing = { xs: ring.xs, ys: ring.ys };
+/** A traced outline with the pixel staircase smoothed, then simplified to `epsilon` frame pixels. */
+function smoothOutline(poly: Polygon, frame: MatrixFrame, epsilon?: number): OutlineRing {
+  const smooth = (xs: number[], ys: number[]) => smoothPixelRing(xs, ys, undefined, epsilon);
+  const s = smooth(poly.xpoints, poly.ypoints);
+  const holes = poly.holes?.map((h) => {
+    const r = smooth(
+      h.map((p) => p[0]),
+      h.map((p) => p[1]),
+    );
+    return r.xs.map((x, k) => [x, r.ys[k]]);
+  });
+  const out: OutlineRing = frame.ringToData(s.xs, s.ys);
   const dataHoles = frame.holesToData(holes);
   if (dataHoles?.length) out.holes = dataHoles;
   return out;
 }
 
-/** The largest piece of a 0/1 frame mask, or null when the mask is empty. */
+/** The largest piece of a 0/1 frame mask, or null when the mask is empty (as the toolbar's SAM tools). */
 export function maskOutline(mask: Uint8Array, f: FrameMap): OutlineRing | null {
-  const poly = maskToPolygons(mask, f.width, f.height, 0, 0)[0];
-  return poly ? outline(poly, frameOf(f), false) : null;
+  return largestMaskRing(mask, f.width, f.height, matrixFrameOf(f));
 }
 
 /**
@@ -86,7 +74,7 @@ export function labelOutlines(
   f: FrameMap,
   minSize = 10,
 ): { outlines: LabelOutline[]; maxLabel: number } {
-  const frame = frameOf(f);
+  const frame = matrixFrameOf(f);
   const plane = f.width * f.height;
   const outlines: LabelOutline[] = [];
   let maxLabel = 0;
@@ -94,7 +82,7 @@ export function labelOutlines(
   for (let z = 0; z < depth; z++) {
     const slice = depth === 1 ? labels : labels.subarray(z * plane, (z + 1) * plane);
     for (const { label, polygon } of labelsToLabelledPolygons(slice, f.width, f.height, 0, 0, minSize)) {
-      outlines.push({ z, label, ...outline(polygon, frame, true) });
+      outlines.push({ z, label, ...smoothOutline(polygon, frame) });
     }
   }
   return { outlines, maxLabel };
@@ -110,14 +98,14 @@ export function classMapOutlines(
   nClasses: number,
   minSize = 16,
 ): ClassOutline[] {
-  const frame = frameOf(f);
+  const frame = matrixFrameOf(f);
   const out: ClassOutline[] = [];
   const mask = new Uint8Array(classMap.length);
   for (let k = 0; k < nClasses; k++) {
     for (let i = 0; i < classMap.length; i++) mask[i] = classMap[i] === k + 1 ? 1 : 0;
     for (const poly of maskToPolygons(mask, f.width, f.height, 0, 0, minSize)) {
       // Half a frame pixel: a class boundary holds no finer detail (it is interpolated).
-      out.push({ classIndex: k, ...outline(poly, frame, true, CLASS_EPSILON) });
+      out.push({ classIndex: k, ...smoothOutline(poly, frame, CLASS_EPSILON) });
     }
   }
   return out;

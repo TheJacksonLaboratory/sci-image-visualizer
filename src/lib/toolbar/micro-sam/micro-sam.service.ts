@@ -11,7 +11,6 @@ import {
   type SamEmbedding,
   type SamIntensityBounds,
   type SamModelDef,
-  type SamPrompt,
   type SamTrackMask,
 } from '../../contracts/sam.contract';
 import type { IVisualizer, ReadableChannel } from '../../contracts/visualizer.contract';
@@ -52,8 +51,11 @@ import {
   sliceRegions,
 } from './micro-sam-regions';
 import { PropagationOptions, projectPrompts, propagatePrompts } from './propagation';
-import type { ClickObject, ClickPoint } from './click-prompts';
+import { boxPromptIn, pointPromptIn, segmentBoxPrompts } from '../segmentation/sam-box-prompts';
+import { matrixFrameOf } from './micro-sam-contours';
+import type { ClickObject } from './click-prompts';
 import { RegionScopeCache } from '../../store/region-scope-cache';
+import { isAbortError } from '../../implementations/tile-server/transport';
 import { topmostRegionAt } from '../../region-overlay/region-geometry';
 import type { IImageInfo } from '../../contracts/image.contract';
 import { SimpleSliceAccessService } from '../../implementations/simple-slice-access.service';
@@ -397,6 +399,66 @@ export class MicroSamService {
   }
 
   /**
+   * The Segment toolbar's box prompts ({@link segmentBoxPrompts}), for the models with no
+   * automatic segmentation (micro-sam v1, patho-sam): each drawn rectangle of the slice on
+   * screen segmented on that slice (`2d`) or on every slice of the stack (`3d`), the largest
+   * piece of its mask kept. A rectangle's object takes its label and colour, and one object
+   * id on every slice; a rectangle that found an object is replaced by it, the others stay.
+   * The slices are read as the dialog's runs read them (the view, in the channels chosen).
+   */
+  segmentRectangles(viz: MicroSamTarget, dims: '2d' | '3d'): Promise<number | undefined> {
+    const task = dims === '2d' ? 'segmenting the rectangles' : 'segmenting the rectangles through the stack';
+    return this.run('Segmenting…', task, async (session, signal) => {
+      const boxes = promptBoxes(viz);
+      if (!boxes.length) {
+        throw new Error(
+          `${this.getModel().label} has no automatic segmentation: draw rectangles around the objects ` +
+            '(or choose a micro-sam2 model or Cellpose-SAM).',
+        );
+      }
+      const frames = await this.frames(viz);
+      const frame = matrixFrameOf(frames);
+      const stack = dims === '3d' && frames.depth > 1;
+      const slices = stack ? Array.from({ length: frames.depth }, (_, z) => z) : [frames.current];
+      const firstId = nextObjectId(viz);
+      const added = new Map<number, Region[]>();
+      const found = new Set<Region>();
+      for (const [i, z] of slices.entries()) {
+        signal.throwIfAborted();
+        const at = stack ? `Slice ${z + 1}/${frames.depth}: ` : '';
+        this.runProgress$.next(stack ? i / slices.length : -1);
+        this.status.status$.next(`${at}Encoding…`);
+        const embedding = await session.embed(await frames.read(z), { signal });
+        const rings = await segmentBoxPrompts(
+          session,
+          embedding,
+          boxes.map((b) => b.bounds as Rectangle),
+          frame,
+          { signal, onBox: (k, n) => this.status.status$.next(`${at}Segmenting ${k + 1}/${n}…`) },
+        );
+        rings.forEach((ring, k) => {
+          if (!ring) return;
+          found.add(boxes[k]);
+          addTo(
+            added,
+            z,
+            outlineRegion(ring, {
+              label: boxes[k].label || `Object ${firstId + k}`,
+              color: boxes[k].color,
+              source: MICRO_SAM_SOURCE,
+              properties: { microSamRun: 'box', objectId: firstId + k, ...(stack ? { z } : {}) },
+            }),
+          );
+        });
+      }
+      signal.throwIfAborted(); // a cancelled run writes nothing
+      const current = displaySlice(viz);
+      commitSlices(viz, current, added, (r, z) => z === current && found.has(r));
+      return countRegions(added);
+    });
+  }
+
+  /**
    * {@link segmentAutomatically} with Cellpose-SAM: the slice on screen (`2d`), or every slice
    * of the stack (`3d`), each segmented on its own and the slices' objects joined where they
    * overlap ({@link stitchSlices}), so an object keeps its id through the stack. Rectangles
@@ -553,10 +615,19 @@ export class MicroSamService {
           throw new Error('Click each object to follow on this slice (or draw a rectangle around it).');
         }
         const firstId = Math.max(nextObjectId(viz), ...clicked.map((o) => o.id + 1));
-        const prompts = [
-          ...clicked.map((o) => ({ objectId: o.id, prompt: pointPrompt(o.points, frames) })),
-          ...boxes.map((r, k) => ({ objectId: firstId + k, prompt: boxPrompt(r.bounds as Rectangle, frames) })),
-        ];
+        const frame = matrixFrameOf(frames);
+        const prompts = clicked.map((o) => ({
+          objectId: o.id,
+          prompt: pointPromptIn(o.points, frame, frames.width, frames.height),
+        }));
+        // A rectangle off the view prompts nothing, and stays.
+        const used = new Set<Region>();
+        boxes.forEach((r, k) => {
+          const prompt = boxPromptIn(r.bounds as Rectangle, frame, frames.width, frames.height);
+          if (!prompt) return;
+          prompts.push({ objectId: firstId + k, prompt });
+          used.add(r);
+        });
         this.status.status$.next('Reading the stack…');
         const bounds = await stackBounds(frames, 8, signal);
         // Each mask becomes a region as it arrives, so the masks are not all held at once;
@@ -605,7 +676,6 @@ export class MicroSamService {
           for (const p of outlining) p.catch(() => undefined);
         }
         signal.throwIfAborted(); // a cancelled run writes nothing
-        const used = new Set(boxes);
         const ids = new Set(clicked.map((o) => o.id));
         commitSlices(
           viz,
@@ -659,7 +729,8 @@ export class MicroSamService {
       this.run('Segmenting…', `segmenting object ${obj.id}`, async (session, signal) => {
         if (!this.clickObjects(viz).includes(obj)) return false; // cleared meanwhile
         let view = await this.encodeView(viz, session, signal);
-        const prompt = pointPrompt(obj.points, view.frame);
+        const f = view.frame;
+        const prompt = pointPromptIn(obj.points, matrixFrameOf(f), f.width, f.height);
         let res;
         try {
           res = await session.decode(view.embedding, prompt);
@@ -973,7 +1044,7 @@ export class MicroSamService {
             }
           } catch (e) {
             // Superseded by a view that moved again: keep the tiles done, go on from there.
-            if (isAbort(e) && this.extendAgain) return 0;
+            if (isAbortError(e) && this.extendAgain) return 0;
             throw e;
           }
         }
@@ -986,7 +1057,7 @@ export class MicroSamService {
           )
         : await this.runTask('Drawing the classes…', 'drawing the classes', (signal) => job(signal));
     } catch (e) {
-      if (!(isAbort(e) && this.extendAgain)) throw e;
+      if (!(isAbortError(e) && this.extendAgain)) throw e;
     } finally {
       this.extending = false;
     }
@@ -1719,35 +1790,6 @@ function selectedIndices(viz: Pick<IVisualizer, 'getSelectedShapeIndices$'>): nu
   return out;
 }
 
-/** A rectangle (image coordinates) as a box prompt in frame pixels. */
-export function boxPrompt(b: Rectangle, f: FrameMap): SamPrompt {
-  const kx = f.width / f.rect.width;
-  const ky = f.height / f.rect.height;
-  const clampX = (v: number) => Math.max(0, Math.min(f.width, v));
-  const clampY = (v: number) => Math.max(0, Math.min(f.height, v));
-  return {
-    box: {
-      x0: clampX((b.x - f.rect.x) * kx),
-      y0: clampY((b.y - f.rect.y) * ky),
-      x1: clampX((b.x + b.width - f.rect.x) * kx),
-      y1: clampY((b.y + b.height - f.rect.y) * ky),
-    },
-  };
-}
-
-/** Points (image coordinates) as a point prompt in frame pixels. */
-export function pointPrompt(points: readonly ClickPoint[], f: FrameMap): SamPrompt {
-  const kx = f.width / f.rect.width;
-  const ky = f.height / f.rect.height;
-  return {
-    points: points.map((p) => ({
-      x: Math.max(0, Math.min(f.width, (p.x - f.rect.x) * kx)),
-      y: Math.max(0, Math.min(f.height, (p.y - f.rect.y) * ky)),
-      label: p.label,
-    })),
-  };
-}
-
 /** Whether `r` is the click preview of one of the objects `ids`. */
 function isClickPreview(r: Region, ids: ReadonlySet<number>): boolean {
   return (
@@ -1869,10 +1911,6 @@ function covers(a: ImageRect, b: ImageRect): boolean {
     a.x + a.width >= b.x + b.width - tol &&
     a.y + a.height >= b.y + b.height - tol
   );
-}
-
-function isAbort(e: unknown): boolean {
-  return (e as { name?: string })?.name === 'AbortError';
 }
 
 function insideRect(r: Region, f: FrameMap): boolean {

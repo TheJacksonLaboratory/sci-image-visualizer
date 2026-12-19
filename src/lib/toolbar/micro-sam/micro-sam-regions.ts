@@ -3,7 +3,7 @@ import { makePolygon } from '../../models/polygon-factory';
 import { MultiPolygon, Polygon, Rectangle, Region } from '../../models/region';
 import type { ImageRect } from '../segmentation/view-at-scale';
 import type { Rings } from './features';
-import { FrameMap, OutlineRing, classMapOutlines, labelOutlines, maskOutline } from './micro-sam-contours';
+import { FrameMap, OutlineRing, classMapOutlines, labelOutlines } from './micro-sam-contours';
 
 export type { FrameMap } from './micro-sam-contours';
 
@@ -33,12 +33,6 @@ export function outlineRegion(o: OutlineRing, style: RegionStyle): Region {
   if (style.source) region.source = style.source;
   if (style.properties) region.properties = { ...style.properties };
   return region;
-}
-
-/** The largest piece of a 0/1 frame mask as a region, or null when the mask is empty. */
-export function maskRegion(mask: Uint8Array, f: FrameMap, style: RegionStyle): Region | null {
-  const o = maskOutline(mask, f);
-  return o ? outlineRegion(o, style) : null;
 }
 
 /** Every instance of a frame label image as regions (smoothed pixel outlines). */

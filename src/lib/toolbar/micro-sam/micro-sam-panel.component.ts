@@ -424,12 +424,18 @@ export class MicroSamPanelComponent implements OnInit {
 
   // ── actions ───────────────────────────────────────────────────────────────
 
+  /** Segment slice / stack: a model with no automatic segmentation segments the drawn rectangles,
+   *  as the Segment toolbar does. */
   segment(dims: Dims): Promise<void> {
+    const s = this.service();
+    const kind = this.kind();
     return this.act(
       () =>
-        this.kind() === 'cellpose'
-          ? this.service().segmentCellpose(this.viz, dims, { ...this.cellposeParams })
-          : this.service().segmentAutomatically(this.viz, dims, { ...this.params[dims] }),
+        kind === 'cellpose'
+          ? s.segmentCellpose(this.viz, dims, { ...this.cellposeParams })
+          : kind === 'sam1'
+            ? s.segmentRectangles(this.viz, dims)
+            : s.segmentAutomatically(this.viz, dims, { ...this.params[dims] }),
       (n) => (dims === '2d' ? `${n} objects segmented.` : `${n} outlines segmented through the stack.`),
     );
   }

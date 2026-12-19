@@ -10,16 +10,14 @@ import type {
 import { Polygon, Rectangle, Region } from '../../models/region';
 import { SamSessionService } from '../segmentation/sam-session.service';
 import { DEFAULT_SAM2_MODEL_ID } from '../segmentation/sam-model-registry';
-import { LABELLED, MICRO_SAM_PIXEL_SOURCE, MICRO_SAM_SOURCE, PREDICTED } from './micro-sam-regions';
+import { LABELLED, MICRO_SAM_PIXEL_SOURCE, MICRO_SAM_SOURCE, PREDICTED, regionBox } from './micro-sam-regions';
 import {
   CELLPOSE_SAM_ID,
   MicroSamService,
   cellposeDiameterPx,
   MicroSamTarget,
-  boxPrompt,
   isObject,
   isScribble,
-  pointPrompt,
 } from './micro-sam.service';
 import type { StackFrames } from './stack-frames';
 import type { TileAccessPort } from '../../contracts/ports/tile-access.port';
@@ -563,6 +561,57 @@ describe('MicroSamService', () => {
     await expect(service.segmentAutomatically(viz, '2d', params)).resolves.toBeGreaterThan(0);
   });
 
+  it("a SAM model with no automatic segmentation segments each rectangle as the toolbar's Segment", async () => {
+    const { service, session } = setup();
+    service.setModel('microsam-vit-t-lm');
+    frames = stack(1);
+    const tumor = Object.assign(rect(2, 2, 10, 10), { label: 'Tumor', color: '#ff8800' });
+    const plain = rect(16, 16, 8, 8);
+    const off = rect(100, 100, 8, 8); // off the view: nothing to segment, it stays
+    const { viz, live } = fakeViz([tumor, plain, off]);
+    expect(await service.segmentRectangles(viz, '2d')).toBe(2);
+    // Encoded once; one box prompt per rectangle on the view, in frame pixels.
+    expect(session.embed).toHaveBeenCalledTimes(1);
+    expect((session.decode as jest.Mock).mock.calls.map((c) => c[1].box)).toEqual([
+      { x0: 2, y0: 2, x1: 12, y1: 12 },
+      { x0: 16, y0: 16, x1: 24, y1: 24 },
+    ]);
+    const objects = live().filter((r) => r.source === MICRO_SAM_SOURCE);
+    expect(objects.map((r) => [r.label, r.color, r.properties?.['microSamRun']])).toEqual([
+      ['Tumor', '#ff8800', 'box'],
+      ['Object 2', undefined, 'box'],
+    ]);
+    // The rectangles that found an object are replaced by it; the other stays.
+    expect(live()).not.toContain(tumor);
+    expect(live()).not.toContain(plain);
+    expect(live()).toContain(off);
+    expect(regionBox(objects[0])).toEqual({ x: 2, y: 2, width: 10, height: 10 });
+  });
+
+  it('a SAM model with no automatic segmentation: the rectangles on every slice of the stack', async () => {
+    const { service, session } = setup();
+    service.setModel('patho-sam-vit-b');
+    frames = stack(3, 1);
+    const box = Object.assign(rect(4, 4, 8, 8), { label: 'Nucleus' });
+    const { viz, slices } = fakeViz([box]);
+    expect(await service.segmentRectangles(viz, '3d')).toBe(3);
+    expect(session.embed).toHaveBeenCalledTimes(3);
+    const s = slices()!;
+    expect([...s.keys()].sort()).toEqual([0, 1, 2]);
+    for (const z of [0, 1, 2]) {
+      const [o] = s.get(z)!.filter((r) => r.source === MICRO_SAM_SOURCE);
+      expect([o.label, o.properties?.['objectId'], o.properties?.['z']]).toEqual(['Nucleus', 1, z]);
+    }
+    expect(s.get(1)).not.toContain(box);
+  });
+
+  it('a SAM model with no automatic segmentation asks for rectangles', async () => {
+    const { service } = setup();
+    service.setModel('microsam-vit-t-lm');
+    frames = stack(1);
+    await expect(service.segmentRectangles(fakeViz().viz, '2d')).rejects.toThrow(/draw rectangles/);
+  });
+
   it('pixel classification: scribbles of two classes train a forest that splits the view', async () => {
     const { service } = setup();
     frames = stack(1);
@@ -995,31 +1044,6 @@ describe('MicroSamService', () => {
 });
 
 describe('micro-sam helpers', () => {
-  it('boxPrompt maps image coordinates to frame pixels, clamped', () => {
-    const box = Object.assign(new Rectangle(), { x: 10, y: 20, width: 40, height: 400 });
-    expect(boxPrompt(box, { rect: { x: 0, y: 0, width: 100, height: 100 }, width: 50, height: 50 })).toEqual({
-      box: { x0: 5, y0: 10, x1: 25, y1: 50 },
-    });
-  });
-
-  it('pointPrompt maps image coordinates to frame pixels, clamped, keeping the labels', () => {
-    const f = { rect: { x: 10, y: 0, width: 100, height: 100 }, width: 50, height: 50 };
-    expect(
-      pointPrompt(
-        [
-          { x: 30, y: 40, label: 1 },
-          { x: 0, y: 400, label: 0 },
-        ],
-        f,
-      ),
-    ).toEqual({
-      points: [
-        { x: 10, y: 20, label: 1 },
-        { x: 0, y: 50, label: 0 },
-      ],
-    });
-  });
-
   it('tells scribbles from objects', () => {
     const classes = [{ id: 1, name: 'Tumor', color: '#f00' }];
     const scribble = square(0, 0, 2, 2, 'Tumor');

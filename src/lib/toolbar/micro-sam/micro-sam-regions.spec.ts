@@ -5,11 +5,12 @@ import {
   classMapRegions,
   commitSlices,
   labelRegions,
-  maskRegion,
+  outlineRegion,
   regionBox,
   regionFrameRings,
   sliceRegions,
 } from './micro-sam-regions';
+import { maskOutline } from './micro-sam-contours';
 
 const frame = { rect: { x: 100, y: 50, width: 20, height: 20 }, width: 10, height: 10 }; // 2 image px per frame px
 
@@ -38,8 +39,8 @@ function target(stack = false) {
 }
 
 describe('micro-sam regions', () => {
-  it('maskRegion maps frame pixels to image coordinates', () => {
-    const r = maskRegion(square(2, 3, 6, 7), frame, {
+  it('a mask outline maps frame pixels to image coordinates, as a region with its style', () => {
+    const r = outlineRegion(maskOutline(square(2, 3, 6, 7), frame)!, {
       label: 'A',
       color: '#ff0000',
       source: 's',
@@ -50,7 +51,7 @@ describe('micro-sam regions', () => {
     expect(r.label).toBe('A');
     expect(r.source).toBe('s');
     expect(r.properties).toEqual({ k: 1 });
-    expect(maskRegion(new Uint8Array(100), frame, { label: 'A' })).toBeNull();
+    expect(maskOutline(new Uint8Array(100), frame)).toBeNull();
   });
 
   it('labelRegions keeps each instance label', () => {

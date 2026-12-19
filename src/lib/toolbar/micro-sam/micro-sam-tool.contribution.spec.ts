@@ -79,6 +79,7 @@ function fakeService() {
     autoDefaults: jest.fn(() => ({ ...DEFAULTS })),
     cancel: jest.fn(),
     segmentAutomatically: jest.fn(async () => 4),
+    segmentRectangles: jest.fn(async () => 2),
     propagate: jest.fn(async () => 9),
     getClasses: (t: 'pixel' | 'object') => classes[t],
     addClass: jest.fn(),
@@ -461,12 +462,20 @@ describe('MicroSamToolContribution', () => {
     expect(panel.cellposeParams).toEqual({ diameter: 0, diameterUm: 10, cellprobThreshold: 0 });
   });
 
-  it('a SAM model without automatic segmentation still takes clicks', () => {
-    const { host, button, render } = mount();
+  it('a SAM model without automatic segmentation segments the rectangles, and takes clicks', async () => {
+    const { service, host, button, click, render, message } = mount();
     TestBedPanel().setModel('microsam-vit-t-lm');
     render();
-    expect(button('Segment slice')!.disabled).toBe(true);
-    expect(host.textContent).toContain('has no automatic segmentation');
+    expect(button('Segment slice')!.disabled).toBe(false);
+    expect(host.textContent).toContain('has no automatic segmentation: draw a rectangle around each object');
+    click('Segment slice');
+    await flush();
+    expect(service.segmentRectangles).toHaveBeenCalledWith(expect.anything(), '2d');
+    expect(message()).toBe('2 objects segmented.');
+    click('Segment stack (3-D)');
+    await flush();
+    expect(service.segmentRectangles).toHaveBeenLastCalledWith(expect.anything(), '3d');
+    expect(service.segmentAutomatically).not.toHaveBeenCalled();
     expect(button('Click objects')!.disabled).toBe(false);
     expect(host.textContent).toContain('carried on as the prompt of the next slice');
   });
