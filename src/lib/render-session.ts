@@ -5,6 +5,7 @@ import { PlotType } from './contracts/plot-type';
 import { SpatialDataset } from './contracts/spatial-dataset.contract';
 import { IVisualizer } from './contracts/visualizer.contract';
 import { RenderOrchestrator } from './render-orchestrator';
+import { RegionScopeCache } from './store/region-scope-cache';
 import { Supersede } from './util/supersede';
 
 /** A user-facing message for a failure: an HttpErrorResponse's server message, an
@@ -89,9 +90,10 @@ export class ImageRenderSession {
     host.prepare(info);
     this.running = true;
     const smallCount = info.smallUrls?.length ?? 0;
+    // The same image to the regions, though its URLs are the small tier's (see RegionScopeCache.tierOf).
     const small =
       host.isHeatmap() && smallCount > 0 && smallCount === urls.length
-        ? { ...info, urls: info.smallUrls as string[] }
+        ? RegionScopeCache.tierOf({ ...info, urls: info.smallUrls as string[] }, info)
         : null;
     let overlayReleased = false;
     const releaseOverlay = () => {

@@ -3,6 +3,7 @@ import { isSignal } from '@angular/core';
 import { ImageRenderSession, RenderSessionHost } from './render-session';
 import { IImageInfo } from './contracts/image.contract';
 import { PlotType } from './contracts/plot-type';
+import { RegionScopeCache } from './store/region-scope-cache';
 
 /** The session is pinned end-to-end through VisualizerComponent (render preemption #5,
  *  CORE-11, image-less datasets); these cover it on its own. */
@@ -132,6 +133,12 @@ describe('ImageRenderSession', () => {
     const scene = setup({ isHeatmap: () => false });
     scene.session.render(info('a', tiers));
     expect(scene.visualizer.load.mock.calls[0][0].urls).toEqual(['/big']);
+  });
+
+  it("draws the small tier as the same image to the regions (a stack's slices are kept)", () => {
+    const { session, visualizer } = setup();
+    session.render(info('a', { urls: ['/big'], smallUrls: ['/small'] }));
+    expect(RegionScopeCache.imageKey(visualizer.load.mock.calls[0][0])).toBe('/big');
   });
 
   it('shows sharpening from the small tier until the large one lands, as a signal the view follows', async () => {

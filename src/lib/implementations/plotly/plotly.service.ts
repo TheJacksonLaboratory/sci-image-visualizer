@@ -1,5 +1,7 @@
 import { Injectable, Inject, Optional } from '@angular/core';
 
+import { cropCachedRegion } from '../../toolbar/crop/slide-crop';
+import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import * as Plotly from 'plotly.js-dist-min';
 import { Image } from 'image-js';
 import { HttpClient } from '@angular/common/http';
@@ -729,6 +731,10 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
       ...opts,
       context: () => this.segmentContext(),
     });
+  }
+  /** The browser slide-crop over the loaded frames (one per slice of a stack). */
+  public async cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
+    return cropCachedRegion(this.getCachedImageData(), this.activeFrameIndex(), box, z);
   }
   public segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);

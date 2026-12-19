@@ -3,9 +3,9 @@ import { Injectable } from '@angular/core';
 import { isSamModelReady } from './sam-model-registry';
 import { SamSessionService } from './sam-session.service';
 import { ISamSession, SamPrompt } from '../../contracts/sam.contract';
-import { Region, Polygon } from '../../models/region';
+import { Region } from '../../models/region';
 import { makePolygon, replaceBounds } from '../../models/polygon-factory';
-import { maskToPolygons } from '../../geometry/contour';
+import { MaskRing, largestMaskRing } from './sam-box-prompts';
 import { MatrixFrame } from '../tool-kit/matrix-frame';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
 import { ToolOverlayCanvas } from '../tool-kit/tool-overlay';
@@ -192,12 +192,12 @@ export class SamPointTool implements ICanvasTool<void> {
           this.status$.next('Segmenting…');
           const prompt: SamPrompt = { points: this.points.slice() };
           const res = await session.decode(embedding, prompt);
-          const poly = maskToPolygons(res.mask, res.width, res.height, 0, 0)[0];
-          if (!poly) {
+          const ring = largestMaskRing(res.mask, res.width, res.height, frame);
+          if (!ring) {
             this.status$.next('No mask for these points.');
             return;
           }
-          this.upsertPreview(host, poly, frame);
+          this.upsertPreview(host, ring);
           this.status$.next(
             'Segmented — click another fiber for a new region, Shift-click to refine, Esc to undo.',
           );
@@ -210,11 +210,10 @@ export class SamPointTool implements ICanvasTool<void> {
 
   /** Replace (or insert) the in-progress preview region in the shared store,
    *  against the regions as they are now (the run may have taken a while). */
-  private upsertPreview(host: CanvasToolHost, poly: Polygon, frame: MatrixFrame): void {
-    if (poly.xpoints.length < 3) return;
-    const ring = frame.ringToData(poly.xpoints, poly.ypoints);
+  private upsertPreview(host: CanvasToolHost, ring: MaskRing): void {
+    if (ring.xs.length < 3) return;
     const regions = host.getRegions();
-    const bounds = makePolygon(ring.xs, ring.ys, { holes: frame.holesToData(poly.holes) });
+    const bounds = makePolygon(ring.xs, ring.ys, { holes: ring.holes });
     const idx = this.regionId != null ? regions.findIndex((r) => r.id === this.regionId) : -1;
     let region: Region;
     if (idx >= 0) {

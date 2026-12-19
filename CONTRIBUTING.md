@@ -46,6 +46,14 @@ Two more checks run only when they have something to check:
 `docs/user-guide/` changes, and [`provenflow.yml`](.github/workflows/provenflow.yml) reviews a
 pull request that is ready for review (not a draft) and changes `src/` code other than specs.
 
+The ProvenFlow review comments inline only on likely defects (resource leaks, state machines,
+cancellation, Semgrep). Maintainability findings (complexity, function length, parameters, class
+size, nesting, naming, flag arguments, duplication) are listed in its summary instead, as set in
+`review.rules` of [`provenflow.config.json`](provenflow.config.json). To answer an inline comment,
+reply under it ("Fixed in …", "False positive: …", "Won't fix: …"): `pflow feedback` reads only
+those replies into [`provenflow-feedback.json`](provenflow-feedback.json), and a finding answered
+as a false positive is not commented inline again.
+
 ## Branches and pull requests
 
 **Every change to `main` goes through a pull request.** Nobody commits or pushes

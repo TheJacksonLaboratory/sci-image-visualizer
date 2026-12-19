@@ -1,5 +1,7 @@
 import type { Viewer } from 'napari-js';
 
+import { cropCachedRegion } from '../../toolbar/crop/slide-crop';
+import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import { CanvasToolId } from '../../contracts/display-types';
 import { ICoordinateTransform } from '../../contracts/coordinate-transform.contract';
 import { PixelData } from '../../contracts/visualizer.contract';
@@ -408,6 +410,14 @@ export class NapariToolBridge {
     await this.runReadback(); // the SAM embedding samples the currently-displayed image
     this.cachedImageSource = null;
     return this.deps.samTool.segmentBoxes(this.toolHost);
+  }
+
+  /** The browser slide-crop over a fresh readback, as Cellpose's rectangles read it. */
+  async cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
+    if (!this.host.viewer() || !this.coordTransform) return null;
+    await this.runReadback();
+    this.cachedImageSource = null;
+    return cropCachedRegion(this.toolHost.getCachedImageData(), this.toolHost.getActiveFrameIndex(), box, z);
   }
 
   /** Cellpose over the drawn rectangles (see {@link segmentRectangles}). */

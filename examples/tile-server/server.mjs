@@ -5,6 +5,19 @@
 //   GET  /tile?info=<b64>&res=&col=&row=&z=&tileSize=[&channel=] -> image/png
 //   POST /zoom/region  { info, roi, screen, zIndex }             -> image/png
 //
+// …the SLIDE-CROP contract (the JIT slide-crop worker's, small; see lib/crop.mjs):
+//
+//   POST /crop { info, regions: [{x,y,width,height,name?}], zIndex?, scale?, carryGeoJson?: [{name, geojson}] }
+//        -> { outputDir, results: [<cut-out>], origins: { <cut-out>: CropOrigin },
+//             carried: null | { <cut-out>: [{ source, uri: <cutout-stem>.<source-suffix>, features }] } }
+//   GET  /crop/:outputDir/:file               -> a cut-out (PNG) or a carried / placed GeoJSON
+//   POST /crop/:outputDir/place { cutout, name?, geojson } -> { file: <stem>.full-image.geojson, geojson }
+//
+// …STACKS OF PLAIN IMAGE FILES ($STACK_DIR/<dir>/, one image per slice), served as image
+// `stack-<dir>` through every tile route above, slice by slice (lib/stacks.mjs):
+//
+//   GET  /stacks                              -> { stacks: [{ id, name, slices, width, height }] }
+//
 // …plus the SPATIAL-OMICS data plane the library's SpatialDataHttpService
 // speaks (see src/lib/implementations/spatial-data-http/spatial-wire.ts):
 //
@@ -48,7 +61,7 @@ import sharp from 'sharp';
 
 const pathJoin = path.join;
 const sharpFor = (raw, width, height) => sharp(raw, { raw: { width, height, channels: 3 } });
-import { loadDescriptor, readTile, readRegion, readPreview, listImages } from './lib/cog.mjs';
+import { loadDescriptor, readTile, readRegion, readPreview, listImages, cogPath } from './lib/cog.mjs';
 import {
   listSpatialDatasets,
   loadManifest,
@@ -83,6 +96,10 @@ import {
   stImage,
 } from './lib/spatial-st.mjs';
 import { writePyramid } from './lib/pyramid.mjs';
+import { listStacks, buildStack } from './lib/stacks.mjs';
+import { cropRegions, cutoutStem, placeCutoutGeoJson } from './lib/crop.mjs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import {
   listH5adDatasets,
   h5adManifest,
@@ -151,6 +168,11 @@ const REGION_DIR = process.env.REGION_DIR
   ? process.env.REGION_DIR
   : new URL('./regions', import.meta.url).pathname;
 
+// Stacks of plain image files, one sub-directory per stack (see lib/stacks.mjs).
+const STACK_DIR = process.env.STACK_DIR ? process.env.STACK_DIR : new URL('./stacks', import.meta.url).pathname;
+// Where POST /crop writes its cut-outs, carried GeoJSON and placed results, one directory per crop.
+const CROP_DIR = process.env.CROP_DIR ? process.env.CROP_DIR : new URL('./crops', import.meta.url).pathname;
+
 const app = express();
 
 // OpenSeadragon's tile loader sets ajaxWithCredentials:true, which forbids a
@@ -159,6 +181,8 @@ const app = express();
 app.use(cors({ origin: true, credentials: true }));
 // A region export carries the viewer's edited regions back: larger than the other bodies.
 app.use('/regions/:id/export', express.json({ limit: '200mb' }));
+// A crop carries the GeoJSON drawn on the whole image; a place brings a cut-out's results back.
+app.use('/crop', express.json({ limit: '200mb' }));
 app.use(express.json({ limit: '1mb' }));
 // Cell-group tables imported from the viewer: about 30 MB for 700k cells with long labels.
 app.use('/spatial/:id/groups', express.text({ type: '*/*', limit: '50mb' }));
@@ -274,10 +298,35 @@ async function ensureZarrImage(imageId) {
   await pyramidJobs.get(imageId);
 }
 
+/** Build a stack of plain image files into $COG_DIR the first time it is asked for. */
+const stackJobs = new Map();
+async function ensureStackImage(imageId) {
+  if (!imageId.startsWith('stack-')) return;
+  try {
+    await loadDescriptor(COG_DIR, imageId);
+    return;
+  } catch {
+    /* build it */
+  }
+  if (!stackJobs.has(imageId)) {
+    stackJobs.set(
+      imageId,
+      buildStack(STACK_DIR, imageId, cogPath(COG_DIR, imageId)).finally(() => stackJobs.delete(imageId)),
+    );
+  }
+  await stackJobs.get(imageId);
+}
+
+/** Whatever an image id needs built before the tile routes can read it. */
+async function ensureImage(imageId) {
+  await ensureZarrImage(imageId).catch(() => undefined);
+  await ensureStackImage(imageId).catch((err) => console.warn(`[tile-server] stack ${imageId}: ${err?.message || err}`));
+}
+
 app.get('/tiles/info', async (req, res) => {
   try {
     const { image } = decodeInfo(req.query.info);
-    await ensureZarrImage(image).catch(() => undefined);
+    await ensureImage(image);
     const desc = await loadDescriptor(COG_DIR, image);
     // Pyramids are pre-generated, so the descriptor is always ready (200). A
     // server that lazily fetched the source from a bucket would return 202 here
@@ -292,7 +341,7 @@ app.get('/tile', async (req, res) => {
   try {
     const { image } = decodeInfo(req.query.info);
     // A client that jumps straight to /tile still gets a built pyramid.
-    await ensureZarrImage(image).catch(() => undefined);
+    await ensureImage(image);
     const png = await readTile(
       COG_DIR,
       image,
@@ -317,6 +366,7 @@ app.get('/tile', async (req, res) => {
 app.get('/preview', async (req, res) => {
   try {
     const { image } = decodeInfo(req.query.info);
+    await ensureImage(image);
     const png = await readPreview(
       COG_DIR,
       image,
@@ -334,10 +384,97 @@ app.post('/zoom/region', async (req, res) => {
     const { info, roi, screen, zIndex } = req.body ?? {};
     const { image } = decodeInfo(info);
     if (!roi || typeof roi.width !== 'number') throw new Error('roi required');
+    await ensureImage(image);
     const png = await readRegion(COG_DIR, image, roi, screen, zIndex);
     res.set('Content-Type', 'image/png').send(png);
   } catch (err) {
     res.status(400).json({ error: String(err?.message || err) });
+  }
+});
+
+app.get('/stacks', async (_req, res) => res.json({ stacks: await listStacks(STACK_DIR) }));
+
+// ── Slide crop ──────────────────────────────────────────────────────────────
+// Names follow the JIT slide-crop status: `results`, `origins` (CropOrigin per cut-out) and
+// `carried` (the carried GeoJSON files per cut-out, jit-parent PR #177).
+const CROP_ID = /^[0-9a-f-]{36}$/;
+const CROP_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function cropDir(id) {
+  if (!CROP_ID.test(String(id))) throw new RangeError('unknown crop');
+  return pathJoin(path.resolve(CROP_DIR), id);
+}
+
+app.post('/crop', async (req, res) => {
+  try {
+    const { info, regions, zIndex, scale, carryGeoJson } = req.body ?? {};
+    const { image } = decodeInfo(info);
+    await ensureImage(image);
+    const carry = Array.isArray(carryGeoJson) ? carryGeoJson : [];
+    const cutouts = await cropRegions(COG_DIR, image, { regions, zIndex, scale, carry });
+    const id = randomUUID();
+    const dir = cropDir(id);
+    await mkdir(dir, { recursive: true });
+    const results = [];
+    const origins = {};
+    // As jit-parent's SegmentationStatus.carried: null when nothing was asked for; per cut-out only
+    // the files with at least one feature (no key when none), as { source, uri, features }.
+    const carried = carry.length ? {} : null;
+    for (const c of cutouts) {
+      const name = `${c.stem}.png`;
+      await writeFile(pathJoin(dir, name), c.png);
+      results.push(name);
+      origins[name] = c.origin;
+      const used = new Set();
+      c.carried.forEach((k, i) => {
+        const features = k.geojson?.features?.length ?? 0;
+        if (!features) return;
+        let file = `${c.stem}.${k.suffix}`;
+        for (let n = 2; used.has(file); n += 1) file = `${c.stem}.${n}.${k.suffix}`;
+        used.add(file);
+        (carried[name] ??= []).push({ source: String(carry[i]?.name ?? ''), uri: file, features, geojson: k.geojson });
+      });
+      for (const e of carried?.[name] ?? []) {
+        await writeFile(pathJoin(dir, e.uri), JSON.stringify(e.geojson));
+        delete e.geojson;
+      }
+    }
+    await writeFile(pathJoin(dir, 'crop.json'), JSON.stringify({ image, zIndex: zIndex ?? 0, origins }));
+    res.json({ outputDir: id, results, origins, carried });
+  } catch (err) {
+    res.status(400).json({ error: String(err?.message || err) });
+  }
+});
+
+app.get('/crop/:id/:file', async (req, res) => {
+  try {
+    const file = String(req.params.file);
+    if (!CROP_FILE.test(file) || file.includes('..')) throw new RangeError('bad file');
+    const body = await readFile(pathJoin(cropDir(req.params.id), file));
+    res.type(file.endsWith('.png') ? 'image/png' : 'application/json').send(body);
+  } catch (err) {
+    res.status(err instanceof RangeError || err?.code === 'ENOENT' ? 404 : 400).json({ error: String(err?.message || err) });
+  }
+});
+
+// What a step found in a cut-out (GeoJSON in the cut-out's pixels), placed back in the whole
+// image as `<stem>.full-image.geojson` — CropGeoJson.place over the cut-out's CropOrigin.
+app.post('/crop/:id/place', async (req, res) => {
+  try {
+    const dir = cropDir(req.params.id);
+    const { cutout, name, geojson } = req.body ?? {};
+    const meta = JSON.parse(await readFile(pathJoin(dir, 'crop.json'), 'utf8'));
+    const key = String(cutout ?? '');
+    const origin = meta.origins[key] ?? meta.origins[`${key}.png`];
+    if (!origin) throw new RangeError(`unknown cut-out: ${key}`);
+    if (!geojson || typeof geojson !== 'object') throw new Error('geojson required');
+    const stem = cutoutStem(String(name ?? '').replace(/\.geo\.?json$|\.json$/i, ''), key.replace(/\.png$/i, ''));
+    const placed = placeCutoutGeoJson(geojson, origin);
+    const file = `${stem}.full-image.geojson`;
+    await writeFile(pathJoin(dir, file), JSON.stringify(placed));
+    res.json({ file, geojson: placed });
+  } catch (err) {
+    res.status(err instanceof RangeError || err?.code === 'ENOENT' ? 404 : 400).json({ error: String(err?.message || err) });
   }
 });
 

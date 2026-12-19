@@ -234,12 +234,13 @@ and a plain-DOM body. Plot modes are added on `PLOT_TYPE_CONTRIBUTIONS`, run by
 
 ## Workers
 
-| Entry                                     | Created by                                                          |
-| ----------------------------------------- | ------------------------------------------------------------------- |
-| `region-editor/mask.worker.ts`            | `region-editor/mask-worker.ts`                                      |
-| `toolbar/segmentation/onnx-sam.worker.ts` | `toolbar/segmentation/onnx-sam-session.ts`                          |
-| `spatial/tsne.worker.ts`                  | `spatial/tsne-worker.ts`                                            |
-| `workers/spatial-math.worker.ts`          | `workers/spatial-math-worker.ts`, through `workers/spatial-math.ts` |
+| Entry                                           | Created by                                                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `region-editor/mask.worker.ts`                  | `region-editor/mask-worker.ts`                                                                    |
+| `toolbar/segmentation/onnx-sam.worker.ts`       | `toolbar/segmentation/onnx-sam-session.ts`                                                        |
+| `toolbar/micro-sam/micro-sam-compute.worker.ts` | `toolbar/micro-sam/micro-sam-compute-worker.ts`, through `toolbar/micro-sam/micro-sam-compute.ts` |
+| `spatial/tsne.worker.ts`                        | `spatial/tsne-worker.ts`                                                                          |
+| `workers/spatial-math.worker.ts`                | `workers/spatial-math-worker.ts`, through `workers/spatial-math.ts`                               |
 
 Each is created with `new Worker(new URL('./x.worker', import.meta.url), { type: 'module' })`
 from a small factory module, which jest mocks so ts-jest never compiles

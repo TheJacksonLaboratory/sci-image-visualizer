@@ -1,3 +1,4 @@
+import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import type { CachedImageData } from '../wand/wand-tool.service';
 import { MatrixFrame } from '../tool-kit/matrix-frame';
 import { framePixels } from '../tool-kit/frame-pixels';
@@ -45,6 +46,41 @@ export function cropImageRegion(cached: CachedImageData, frameIndex: number, box
   if (cw <= 0 || ch <= 0) return null;
   const data = frameRegionToRgba(cached, frameIndex, mx0, my0, cw, ch);
   return { data, width: cw, height: ch, matrixX0: mx0, matrixY0: my0 };
+}
+
+/**
+ * {@link cropImageRegion} as the visualizer API serves it (`IVisualizer.cropImageRegion`):
+ * the cut-out with its origin in data coordinates (data = origin + pixel · scale), for
+ * slice `z` of the cached pixels (default: the active frame, `activeFrame`). Null when the
+ * box misses the image, or when slice `z` is not cached: a cache of one frame holds only
+ * the active slice.
+ */
+export function cropCachedRegion(
+  cached: CachedImageData | null | undefined,
+  activeFrame: number,
+  box: CropBox,
+  z?: number,
+): ImageCrop | null {
+  if (!cached || cached.frames.length === 0) return null;
+  let frameIndex = activeFrame;
+  if (z !== undefined && z !== activeFrame) {
+    if (cached.frames.length < 2 || z < 0 || z >= cached.frames.length) return null;
+    frameIndex = z;
+  }
+  const crop = cropImageRegion(cached, frameIndex, box);
+  if (!crop) return null;
+  const frame = MatrixFrame.from(cached);
+  return {
+    data: crop.data,
+    width: crop.width,
+    height: crop.height,
+    origin: {
+      x: frame.toDataX(crop.matrixX0),
+      y: frame.toDataY(crop.matrixY0),
+      scaleX: frame.rx,
+      scaleY: frame.ry,
+    },
+  };
 }
 
 /**

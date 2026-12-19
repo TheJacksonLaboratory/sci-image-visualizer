@@ -9,6 +9,8 @@ import { RegionStore } from './store/region-store.service';
 import { SamToolService } from './toolbar/segmentation/sam-tool.service';
 import { SamPointToolService } from './toolbar/segmentation/sam-point-tool.service';
 import { CellSegmentToolService } from './toolbar/segmentation/cell-segment-tool.service';
+import { MicroSamService } from './toolbar/micro-sam/micro-sam.service';
+import { MicroSamToolContribution } from './toolbar/micro-sam/micro-sam-tool.contribution';
 import { SpatialSelectionStore } from './store/spatial-selection.service';
 import { IntensityProfileService } from './intensity/intensity-profile.service';
 import { VISUALIZER } from './contracts/visualizer.contract';
@@ -85,6 +87,11 @@ export function provideVisualization(): Provider[] {
     SamToolService,
     SamPointToolService,
     CellSegmentToolService,
+    // The micro-sam tool's run status, classes and classifiers belong to the viewer; its
+    // dialog contribution is bound here too so the viewer's injector hands it that service.
+    // Both share the root SamSessionService (one model per tab).
+    MicroSamService,
+    MicroSamToolContribution,
     // The host-facing contracts, bound here at the SAME (component) scope so they
     // resolve to the isolated router instance, not root.
     ...VISUALIZER_TOKEN_BINDINGS,

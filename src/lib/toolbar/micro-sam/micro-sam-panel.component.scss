@@ -1,0 +1,265 @@
+// The look of the spatial-omics dialog: its collapsible sections, rows, labels and hints.
+@use '../../spatial-controls/spatial-panel';
+
+:host {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.ms-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+// The sections keep their own spacing from .ms-body's gap.
+.sc-panel {
+  margin-bottom: 0;
+}
+
+.sc-panel-head > .pi:first-child {
+  font-size: 0.85rem;
+}
+
+.ms-model-info {
+  line-height: 1.35;
+}
+
+.ms-buttons,
+.ms-io {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.ms-io {
+  gap: 0;
+  margin-top: -0.2rem;
+}
+
+.ms-params {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-left: 1.1rem;
+
+  p-button {
+    align-self: flex-start;
+  }
+}
+
+:host ::ng-deep .ms-number {
+  flex: 1 1 0;
+  min-width: 0;
+
+  .p-inputnumber {
+    width: 100%;
+  }
+
+  input {
+    width: 100%;
+    min-width: 0;
+    text-align: center;
+  }
+}
+
+.ms-classes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+
+  .ms-add {
+    align-self: flex-start;
+  }
+}
+
+.ms-class {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ms-class-name {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+// Stuck to the foot of the dialog's scrolling body, so the progress and Cancel stay in
+// sight whichever section is scrolled to. It reaches over the dialog body's bottom padding
+// (PrimeNG's 1.5rem), so nothing scrolls by underneath it.
+.ms-status {
+  --ms-foot: 1.5rem;
+  position: sticky;
+  bottom: calc(-1 * var(--ms-foot));
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: calc(-1 * var(--ms-foot));
+  padding: 0.5rem 0 calc(0.25rem + var(--ms-foot));
+  border-top: 1px solid var(--p-content-border-color, #dee2e6);
+  background: var(--p-dialog-background, var(--p-content-background, #fff));
+}
+
+.ms-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ms-progress {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+:host ::ng-deep .ms-progress .p-progressbar {
+  height: 6px;
+}
+
+.ms-message {
+  min-height: 1.2em;
+  font-size: 0.82rem;
+}
+
+// The spatial-omics dialog's disclosure row (its own stylesheet, not the shared partial).
+.sc-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.2rem 0;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+
+  i {
+    font-size: 0.7rem;
+    color: var(--p-text-muted-color, #6c757d);
+  }
+
+  small {
+    font-weight: 400;
+    color: var(--p-text-muted-color, #6c757d);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover {
+    color: var(--p-primary-color, #3b82f6);
+  }
+}
+
+.ms-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ms-swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+  flex: none;
+  border: 1px solid rgba(0, 0, 0, 0.3);
+}
+
+.ms-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin-top: 0.4rem;
+}
+
+.ms-clear {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.ms-opacity {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+
+  .sc-lbl {
+    flex: none;
+  }
+
+  p-slider {
+    flex: 1;
+    min-width: 6rem;
+  }
+
+  .sc-val {
+    flex: none;
+    width: 2.6rem;
+    text-align: right;
+  }
+}
+
+.ms-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+// A model of the Model dropdown, with its info icon at the end (the toolbar's model menus' look).
+.ms-model-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.ms-model-label {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+.ms-model-info-icon {
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  opacity: 0.55;
+  // It only reveals text; its click is swallowed so it cannot switch models.
+  cursor: help;
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  line-height: 1;
+
+  &:hover {
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--p-primary-color, #2196f3);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
+
+// The tooltip is appended to body: wide enough to read the description as a paragraph. The
+// width is the tooltip box's own (PrimeNG caps it at 12.5rem and places it by that width), not
+// its text's: a text wider than its box spills out of it, past where it was placed (off screen).
+// PrimeNG sizes the box `fit-content` inline, so it is capped here with `max-width`.
+::ng-deep .p-tooltip.ms-model-tooltip {
+  max-width: min(22rem, calc(100vw - 2rem));
+}
+
+::ng-deep .ms-model-tooltip .p-tooltip-text {
+  line-height: 1.4;
+}

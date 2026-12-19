@@ -13,7 +13,7 @@ import {
   regionsToGeoJson,
 } from '../models/region-geojson';
 import { VisualizerStore } from './visualizer-store.service';
-import { IRegionStore } from '../contracts/visualizer.contract';
+import { IRegionStore, RegionPolygons, RegionPolygonsOptions } from '../contracts/visualizer.contract';
 import { IRegionEditApi, IRegionSourceApi } from '../contracts/region-store.contract';
 import { applyPresetColors, colorForLabel, presetKey } from './class-color.util';
 import {
@@ -440,8 +440,14 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
    * rectangle's corners, a polygon with its holes (a bézier as its curve), one
    * polygon per part of a multi-polygon. Open polylines are annotation-only and
    * excluded. Coordinates are rounded to whole pixels.
+   *
+   * With `{ byRegion: true }`, each region with its own polygons (an open polyline with none), in
+   * region order: the class of every polygon is known without matching the flat list back.
    */
-  getRegionPolygons(): Polygon[] {
+  getRegionPolygons(): Polygon[];
+  getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
+  getRegionPolygons(options?: RegionPolygonsOptions): Polygon[] | RegionPolygons[] {
+    if (options?.byRegion) return this.regions.map((region) => ({ region, polygons: regionPolygons(region) }));
     return this.regions.flatMap((region) => regionPolygons(region));
   }
 
