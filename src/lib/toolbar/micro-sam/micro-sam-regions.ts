@@ -3,7 +3,8 @@ import { makePolygon } from '../../models/polygon-factory';
 import { MultiPolygon, Polygon, Rectangle, Region } from '../../models/region';
 import type { ImageRect } from '../segmentation/view-at-scale';
 import type { Rings } from './features';
-import { FrameMap, OutlineRing, classMapOutlines, labelOutlines } from './micro-sam-contours';
+import { FrameMap, OutlineRing, classMapOutlines, labelOutlines, matrixFrameOf } from './micro-sam-contours';
+import { regionBBox } from '../../region-overlay/region-geometry';
 
 export type { FrameMap } from './micro-sam-contours';
 
@@ -115,9 +116,7 @@ function polyRings(p: Polygon): Rings[] {
 
 /** Rings in image coordinates → frame pixel coordinates. */
 export function toFrameRings(rings: Rings, f: FrameMap): Rings {
-  const kx = f.width / f.rect.width;
-  const ky = f.height / f.rect.height;
-  return rings.map((ring) => ring.map(([x, y]) => [(x - f.rect.x) * kx, (y - f.rect.y) * ky]));
+  return matrixFrameOf(f).holesToMatrix(rings) ?? [];
 }
 
 /** A region as one set of frame-pixel rings (all its polygons together, even-odd). */
@@ -125,21 +124,10 @@ export function regionFrameRings(r: Region, f: FrameMap): Rings {
   return regionRings(r).flatMap((rings) => toFrameRings(rings, f));
 }
 
-/** The region's bounding box in image coordinates, or null without geometry. */
+/** The region's bounding box in image coordinates (see `regionBBox`), or null without geometry. */
 export function regionBox(r: Region): ImageRect | null {
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  for (const rings of regionRings(r)) {
-    for (const [x, y] of rings[0] ?? []) {
-      x0 = Math.min(x0, x);
-      y0 = Math.min(y0, y);
-      x1 = Math.max(x1, x);
-      y1 = Math.max(y1, y);
-    }
-  }
-  return x1 >= x0 && y1 >= y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+  const b = regionBBox(r);
+  return b ? { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 } : null;
 }
 
 // ── committing across slices ────────────────────────────────────────────────

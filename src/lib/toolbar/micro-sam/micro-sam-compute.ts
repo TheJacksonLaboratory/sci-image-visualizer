@@ -4,6 +4,7 @@ import {
   MicroSamComputeResults,
   runMicroSamCompute,
 } from './micro-sam-compute-ops';
+import { abortError } from '../../implementations/tile-server/transport';
 
 /** Makes the worker; may be async, as the default one is (it imports the factory on demand). */
 export type MicroSamComputeWorkerFactory = () => Worker | Promise<Worker>;
@@ -24,10 +25,6 @@ interface Pending {
   reject: (reason: unknown) => void;
   onProgress?: (fraction: number) => void;
   detach: () => void;
-}
-
-function abortError(): DOMException {
-  return new DOMException('Cancelled', 'AbortError');
 }
 
 /**

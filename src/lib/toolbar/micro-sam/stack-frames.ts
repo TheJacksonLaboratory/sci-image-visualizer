@@ -8,10 +8,12 @@ import {
   currentSliceCount,
   downsampleRgba,
   fetchCrop,
+  intersectRect,
   sampleCaptureRect,
 } from '../segmentation/view-at-scale';
 import type { SliceFileReader } from './slice-files';
 import { channelsToRgba } from '../../implementations/tile-server/channel-region';
+import { abortError } from '../../implementations/tile-server/transport';
 
 /** RGBA pixels of one frame. */
 export interface FramePixels {
@@ -99,7 +101,7 @@ export async function openStackFrames(
 ): Promise<StackFrames | null> {
   const capture = captureView(viz);
   if (!capture) return null;
-  const area = opts.area ? intersect(opts.area, capture.rect) : capture.rect;
+  const area = opts.area ? intersectRect(opts.area, capture.rect) : capture.rect;
   if (!area) return null;
   const box = { x0: area.x, y0: area.y, x1: area.x + area.width, y1: area.y + area.height };
   const depth = Math.max(1, currentSliceCount(viz));
@@ -221,14 +223,6 @@ function capFrame(p: FramePixels): FramePixels {
   return { data: downsampleRgba(p.data, p.width, p.height, width, height), width, height };
 }
 
-function intersect(a: ImageRect, b: ImageRect): ImageRect | null {
-  const x0 = Math.max(a.x, b.x);
-  const y0 = Math.max(a.y, b.y);
-  const x1 = Math.min(a.x + a.width, b.x + b.width);
-  const y1 = Math.min(a.y + a.height, b.y + b.height);
-  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
-}
-
 /**
  * micro-sam2's volume normalisation: the 2nd/98th percentiles per channel pooled over
  * the stack, sampled on at most `maxSlices` evenly spaced slices (each read once more).
@@ -243,7 +237,7 @@ export async function stackBounds(
   for (let k = 0; k < n; k++) picks.add(Math.round((k * (frames.depth - 1)) / Math.max(1, n - 1)));
   let hists: Float64Array[] | undefined;
   for (const z of picks) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    if (signal?.aborted) throw abortError();
     const f = await frames.read(z);
     hists = channelHistograms(f.data, f.width, f.height, hists);
   }

@@ -432,10 +432,3 @@ export function planeToImage(plane: Float32Array, geometry: Sam2Geometry): Float
   }
   return bilinearPlane(content, cw, ch, geometry.imageWidth, geometry.imageHeight);
 }
-
-/** Number of foreground pixels of a 0/1 mask. */
-export function maskArea(mask: Uint8Array): number {
-  let n = 0;
-  for (let i = 0; i < mask.length; i++) n += mask[i];
-  return n;
-}

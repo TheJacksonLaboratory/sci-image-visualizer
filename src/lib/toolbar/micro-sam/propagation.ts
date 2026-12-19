@@ -1,3 +1,4 @@
+import { countMask } from '../../spatial/spatial-selection';
 import type {
   ISamSession,
   ISamStackSession,
@@ -175,7 +176,7 @@ export async function projectPrompts(
   for (const p of prompts) {
     check();
     const m = await session.decode(seedEmbedding, p.prompt);
-    if (!maskArea(m.mask)) continue;
+    if (!countMask(m.mask)) continue;
     const next = maskPrompt(m.mask, m.width, m.height);
     if (next) seedMasks.set(p.objectId, next);
     seeds.set(p.objectId, m.mask.slice());
@@ -195,7 +196,7 @@ export async function projectPrompts(
       for (const [id, prev] of [...live]) {
         check();
         const m = await session.decode(embedding, prev.prompt);
-        const next = maskArea(m.mask) ? maskPrompt(m.mask, m.width, m.height) : null;
+        const next = countMask(m.mask) ? maskPrompt(m.mask, m.width, m.height) : null;
         if (!next || maskIou(prev.mask, m.mask) < minIou) {
           live.delete(id);
           continue;
@@ -209,13 +210,6 @@ export async function projectPrompts(
   await run(false);
   if (mode === 'z' && seed > 0) await run(true);
   return result;
-}
-
-/** Number of pixels in a 0/1 mask. */
-function maskArea(mask: Uint8Array): number {
-  let n = 0;
-  for (let i = 0; i < mask.length; i++) if (mask[i]) n++;
-  return n;
 }
 
 /** Intersection over union of two 0/1 masks of one size. */

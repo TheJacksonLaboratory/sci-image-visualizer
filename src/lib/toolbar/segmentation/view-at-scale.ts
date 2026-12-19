@@ -13,6 +13,15 @@ export interface ImageRect {
 }
 
 /** The current view as RGBA pixels at a chosen scale, and where it sits on the image. */
+/** Where two rectangles overlap (by more than `min` each way), or null. */
+export function intersectRect(a: ImageRect, b: ImageRect, min = 0): ImageRect | null {
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.width, b.x + b.width);
+  const y1 = Math.min(a.y + a.height, b.y + b.height);
+  return x1 - x0 > min && y1 - y0 > min ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+}
+
 export interface ViewSample {
   /** RGBA pixels, row-major. */
   data: Uint8ClampedArray;

@@ -22,12 +22,14 @@ import {
   captureView,
   currentMicronsPerPixel,
   fetchCrop,
+  intersectRect,
   sampleCaptureRect,
 } from '../segmentation/view-at-scale';
 import { channelsToRgba } from '../../implementations/tile-server/channel-region';
 import { DEFAULT_SAM2_MODEL_ID, SAM_MODELS, getSamModel, sam2Models } from '../segmentation/sam-model-registry';
 import { CELL_SEGMENTER, type ICellSegmenter } from '../../contracts/cell-segmenter.contract';
 import { stitchSlices } from './label-stitch';
+import { cellDiameterPx } from '../segmentation/cellpose-tool.contribution';
 import { SamSessionService } from '../segmentation/sam-session.service';
 import { EmbeddingImage, OBJECT_RECIPE, PIXEL_RECIPE } from './features';
 import { LoadedForest, forestCompatibility, fromJitForest, toJitForest } from './forest-json';
@@ -141,8 +143,8 @@ export const CELLPOSE_DEFAULTS: CellposeParams = { diameter: 0, diameterUm: 10, 
  * pixel size (`mpp`, µm per pixel), else the pixel setting. 0 segments the view as it is.
  */
 export function cellposeDiameterPx(params: CellposeParams, mpp: number | null): number {
-  const d = mpp && mpp > 0 ? params.diameterUm / mpp : params.diameter;
-  return Number.isFinite(d) && d > 0 ? d : 0;
+  // The Segment toolbar's Cellpose-SAM rule, on the dialog's fields.
+  return cellDiameterPx({ cellDiameterUm: params.diameterUm, cellDiameterPx: params.diameter }, mpp) ?? 0;
 }
 
 /** Cellpose's `min_size`: smaller pieces are dropped (pixels of the view). */
@@ -1093,7 +1095,7 @@ export class MicroSamService {
       const area = [...out.values()].map((t) => t.rect);
       let grown = false;
       for (const b of boxes) {
-        if (!area.some((a) => intersectRect(a, b))) continue;
+        if (!area.some((a) => intersectRect(a, b, 0.5))) continue;
         for (const t of gridTiles(grid, b, null)) {
           const k = tileKey(z, t);
           const s = grid.tiles.get(k);
@@ -1150,7 +1152,7 @@ export class MicroSamService {
     commitSlices(viz, z, new Map([[z, regions]]), (r, rz) => {
       if (rz !== z || r.source !== MICRO_SAM_PIXEL_SOURCE) return false;
       const b = regionBox(r);
-      return !!b && rects.some((t) => intersectRect(t, b));
+      return !!b && rects.some((t) => intersectRect(t, b, 0.5));
     });
     grid.traced.set(z, key);
     return regions.length;
@@ -1887,19 +1889,11 @@ export function gridTiles(
         width: g.tileWidth,
         height: g.tileHeight,
       };
-      const rect = bounds ? intersectRect(tile, bounds) : tile;
+      const rect = bounds ? intersectRect(tile, bounds, 0.5) : tile;
       if (rect) out.push({ col, row, rect });
     }
   }
   return out;
-}
-
-function intersectRect(a: ImageRect, b: ImageRect): ImageRect | null {
-  const x0 = Math.max(a.x, b.x);
-  const y0 = Math.max(a.y, b.y);
-  const x1 = Math.min(a.x + a.width, b.x + b.width);
-  const y1 = Math.min(a.y + a.height, b.y + b.height);
-  return x1 - x0 > 0.5 && y1 - y0 > 0.5 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
 }
 
 /** Whether `a` holds `b` (to a pixel). */

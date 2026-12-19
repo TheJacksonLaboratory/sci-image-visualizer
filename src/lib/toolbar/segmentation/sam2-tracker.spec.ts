@@ -1,3 +1,4 @@
+import { countMask } from '../../spatial/spatial-selection';
 import {
   SAM2_LABEL_BOX_BOTTOM_RIGHT,
   SAM2_LABEL_BOX_TOP_LEFT,
@@ -6,7 +7,6 @@ import {
   buildSam2Prompt,
   chwToTokens,
   logitsToImageMask,
-  maskArea,
   percentileBounds,
   preprocessSam2,
   resamplePlane,
@@ -108,7 +108,7 @@ describe('sam2-onnx-core', () => {
     const logits = Float32Array.from([5, 5, -5, -5, 5, 5, -5, -5, 5, 5, -5, -5, 5, 5, -5, -5]);
     const m = resizeLogitsToMask(logits, 4, 4, 8, 2);
     expect(Array.from(m.subarray(0, 8))).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
-    expect(maskArea(m)).toBe(8);
+    expect(countMask(m)).toBe(8);
   });
 });
 
@@ -223,7 +223,7 @@ describe('sam2-tracker', () => {
     expect(m.width).toBe(16);
     expect(m.height).toBe(8);
     expect(m.present).toBe(true);
-    expect(maskArea(m.mask)).toBe(8 * 4);
+    expect(countMask(m.mask)).toBe(8 * 4);
     expect(t.objectIds()).toEqual([1]);
   });
 
@@ -312,7 +312,7 @@ describe('sam2-tracker', () => {
     await t.addPrompt(1, 1, {});
     const m = await t.track(1, 2, false);
     expect(m.present).toBe(false);
-    expect(maskArea(m.mask)).toBe(0);
+    expect(countMask(m.mask)).toBe(0);
   });
 
   it('keeps frame features in an LRU and refuses unknown frames / objects', async () => {
