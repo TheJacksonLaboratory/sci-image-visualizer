@@ -1,4 +1,5 @@
 import { Inject, Injectable, NgZone, Optional, inject } from '@angular/core';
+import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import { Observable, BehaviorSubject, Subject, of } from 'rxjs';
 import { Image } from 'image-js';
 import { saveAs } from 'file-saver';
@@ -759,6 +760,10 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   }
   segmentRectangles(): Promise<number> {
     return this.tools.segmentRectangles();
+  }
+  /** The browser slide-crop over a fresh readback (see the tool bridge). */
+  cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
+    return this.tools.cropImageRegion(box, z);
   }
   segmentRectanglesCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     return this.tools.segmentRectanglesCellpose({ ...opts, context: () => this.segmentContext() });

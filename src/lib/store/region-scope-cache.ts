@@ -7,6 +7,17 @@ import { withRegionZ } from '../models/region-clone';
  *  writes one geojson per slice-file (a folder of numbered images). */
 export type StackSaveLayout = 'combined' | 'per-slice-file';
 
+/** A z-stack's per-slice state, as {@link RegionScopeCache} holds the active image's. */
+interface StackState {
+  bySlice: Map<number, Region[]>;
+  sliceZ: number;
+  layout: StackSaveLayout;
+  initialNonEmpty: Set<number>;
+}
+
+/** A resolution tier's image (see {@link RegionScopeCache.tierOf}). */
+const tierImages = new WeakMap<IImageInfo, IImageInfo>();
+
 /**
  * Where the region store's *live* set comes from and goes back to: a per-image
  * cache (keyed by the image's first URL, else its file name) and, while a
@@ -19,6 +30,8 @@ export type StackSaveLayout = 'combined' | 'per-slice-file';
  */
 export class RegionScopeCache {
   private byImage = new Map<string, Region[]>();
+  /** A z-stack's every slice, per image, kept when another image comes up (see {@link switchImage}). */
+  private stacks = new Map<string, StackState>();
   private imageKey: string | undefined;
 
   private bySlice = new Map<number, Region[]>();
@@ -29,11 +42,27 @@ export class RegionScopeCache {
    *  now empty, so clearing a slice and saving removes its geojson. */
   private initialNonEmpty = new Set<number>();
 
-  /** The cache key for an image: its first URL, else its file name. */
+  /**
+   * Mark `tier` as `image` at another resolution (the quick low-resolution pass a render draws
+   * first, whose URLs are not the image's): it then has the image's key, so drawing it is no
+   * switch to another image, which would end the stack's per-slice regions. Returns `tier`.
+   */
+  static tierOf(tier: IImageInfo, image: IImageInfo): IImageInfo {
+    tierImages.set(tier, image);
+    return tier;
+  }
+
+  /**
+   * The cache key for an image: its first URL, else its file name (a tier's: its image's). A stack
+   * of slice URLs is keyed apart from its first slice opened alone (a folder's first file), which
+   * has the same first URL.
+   */
   static imageKey(imageInfo: IImageInfo | undefined): string | undefined {
+    if (imageInfo) imageInfo = tierImages.get(imageInfo) ?? imageInfo;
     if (!imageInfo) return undefined;
-    if (imageInfo.urls && imageInfo.urls.length > 0 && imageInfo.urls[0]) {
-      return imageInfo.urls[0];
+    const urls = imageInfo.urls;
+    if (urls && urls.length > 0 && urls[0]) {
+      return imageInfo.isStack && urls.length > 1 ? `${urls[0]}\n(stack of ${urls.length})` : urls[0];
     }
     return imageInfo.fileName || undefined;
   }
@@ -64,16 +93,39 @@ export class RegionScopeCache {
   }
 
   /**
-   * Make `key` the active image: ends stack mode, caches `live` under the
-   * outgoing image, and returns the incoming image's regions (or []). Null when
-   * `key` already is the active image (repeated replots keep their regions).
+   * Make `key` the active image: caches `live` under the outgoing image (a z-stack: every slice,
+   * with the slice shown and how it saves) and returns the incoming image's regions (or []). An
+   * image cached as a stack comes back in stack mode, on the slice it was left on; any other
+   * ends stack mode (its loader enters it again for a new z-stack). Null when `key` already is
+   * the active image (repeated replots keep their regions).
    */
   switchImage(key: string | undefined, live: Region[]): Region[] | null {
     if (this.imageKey === key) return null;
-    // The loader re-enters stack mode afterwards if the new image is a z-stack.
+    if (this.imageKey) {
+      this.byImage.set(this.imageKey, live.slice());
+      if (this.stack) {
+        this.bySlice.set(this.sliceZ, live.slice());
+        this.stacks.set(this.imageKey, {
+          bySlice: this.bySlice,
+          sliceZ: this.sliceZ,
+          layout: this.layout,
+          initialNonEmpty: this.initialNonEmpty,
+        });
+      } else {
+        this.stacks.delete(this.imageKey);
+      }
+    }
     this.exitStack();
-    if (this.imageKey) this.byImage.set(this.imageKey, live.slice());
     this.imageKey = key;
+    const stack = key ? this.stacks.get(key) : undefined;
+    if (stack) {
+      this.stack = true;
+      this.bySlice = stack.bySlice;
+      this.sliceZ = stack.sliceZ;
+      this.layout = stack.layout;
+      this.initialNonEmpty = stack.initialNonEmpty;
+      return (this.bySlice.get(this.sliceZ) ?? []).slice();
+    }
     const cached = key ? this.byImage.get(key) : undefined;
     return cached ? cached.slice() : [];
   }

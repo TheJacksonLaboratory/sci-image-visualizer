@@ -59,7 +59,7 @@ speed and domain.
 | --- | --- | --- | --- |
 | **micro-sam ViT-T** (default) | Light microscopy; small and fast | ~14 MB | CPU (WebAssembly) |
 | **micro-sam ViT-B** | Light microscopy; highest accuracy | ~172 MB | GPU (WebGPU) |
-| **patho-sam ViT-B** | Histopathology (H&E, stained tissue) | ~180 MB | GPU (WebGPU) |
+| **patho-sam ViT-B** | Histopathology (H&E, stained tissue) | ~180 MB (+22 MB for automatic segmentation) | GPU (WebGPU) |
 | **patho-sam ViT-B (int8)** | Histopathology on slow connections | ~100 MB | CPU (WebAssembly) |
 
 All are Segment Anything models fine-tuned for biomedical images. They differ in the image encoder (the
@@ -106,6 +106,58 @@ field, in the unit the image supports:
 
 A diameter of 0 segments the pixels as displayed. The Cellpose-SAM model is large (about 588 MB) and
 downloads on first use.
+
+## SAM segmentation
+
+<i class="pi pi-sparkles"></i> **SAM segmentation** opens a dialog over the Image view with micro-sam2 (SAM
+2.1 Hiera models fine-tuned by [micro-sam](https://github.com/computational-cell-analytics/micro-sam)),
+micro-sam and patho-sam (SAM 1), and Cellpose-SAM. It works on the **view on screen**: the area you see, as
+displayed or in the channels chosen (or the drawn rectangles in it, for automatic segmentation), cut out the
+same way as Cellpose-SAM's rectangles. For a stack, the same area of every
+slice is read from the viewer when it holds every slice, else from the tile server; without either, only the
+slice on screen can be used.
+One run at a time; **Cancel** stops a long one, and opening another image stops it too (its result is not written). The stack's controls (**Segment stack (3-D)**, the
+2-D / 3-D choice of the parameters, the **Interactive 3-D and tracking** section and both
+**Apply to all slices**) show only when the image is a stack.
+
+| Section | Control | What it does |
+| --- | --- | --- |
+| Model | model list | Hover a model's info icon for its description. The model for every section: micro-sam2 (automatic, clicks, memory propagation), micro-sam / patho-sam (drawn rectangles, clicks and classifiers; propagation carries each outline on, stopping when the object is gone or changes too much; patho-sam also automatic, with micro-sam's instance decoder, ~22 MB downloaded on first use), or Cellpose-SAM (automatic only: **Cell diameter**, in µm when the image reports its pixel size (default 10 µm), else in image pixels, 0 = as it is; **Cell threshold**, −6 to 6, lower finds more cells). A change of features drops the trained classifiers. |
+| Channels | channel list | For a multichannel (non-RGB) image: up to three channels the models read, in red, green and blue in the order chosen (one: gray). None: the image as displayed. Changing them drops the trained classifiers. |
+| Automatic segmentation | **Segment slice** | Every object in the view, on this slice; with rectangles drawn, inside each rectangle, which its objects replace (as Cellpose-SAM does), with its label and colour. Each rectangle is read with a margin of half its size around it (at most a tenth of the view), and its objects are those centred in it, whole. Replaces earlier automatic outlines in the same area, even when it finds nothing there. With micro-sam (no automatic segmentation): the object in each drawn rectangle, as the toolbar's **Segment** finds it, with the rectangle's label and colour; a rectangle that found nothing stays. |
+| | **Segment stack (3-D)** | Every object through the stack, in 3-D: an object keeps its `objectId` on every slice. Rectangles work as for a slice; with micro-sam, each rectangle is segmented on every slice, one `objectId` per rectangle. With patho-sam or Cellpose-SAM, slice by slice, the slices' objects joined where they overlap. |
+| | **Parameters** | Foreground threshold, seed density, minimum size (pixels of the view), smoothing, foreground weight, separately for 2-D and 3-D (on a stack). With patho-sam: **Foreground threshold**, **Centre distance** and **Boundary distance** (0–1; a seed is where both distances are below theirs) and **Minimum size** (pixels), micro-sam's defaults 0.5, 0.5, 0.5 and 0. **Model defaults** resets them. |
+| Interactive segmentation | **Click objects** | While on, a click on an object segments it at once (a green dot marks the click); Shift- or Alt-click leaves a point out of the last object (a red dot); Esc clears the clicks. Turn it off to pan. |
+| Interactive 3-D and tracking (a stack) | **Propagate through z** | The objects clicked or boxed on this slice, on every slice of the volume (both directions). |
+| | **Track forward** | The same objects followed from this slice to the last, each slice the next time frame; each object is one track (`trackId`, `t`). |
+| Pixel classification | **Paint** | Arms the brush with that class: scribbles are regions with the class's name. |
+| | **Train & classify** | Trains a random forest (200 trees, depth 10) on the scribbles, then splits the view into class regions. |
+| | **Classify view** | Classifies the view with the current classifier. |
+| | **Apply to all slices** | Classifies every slice of the stack (micro-sam's Apply to Volume). |
+| | **Clear annotations** | Removes this slice's scribbles; the classifier stays. |
+| | **Clear classification** | Removes this slice's class regions; the scribbles and the classifier stay, and the class map stops following the view until the next classification. |
+| | **Filled classes**, **Opacity** | Show the regions filled in their class colours (the default after classifying, at 60%), or as outlines; **Opacity** sets the fill (5–100%, every region's) and fills outlines. Both are in the object classification section too. The class edges follow the classifier's probabilities interpolated between its feature cells, so they are smooth rather than the cells' steps. |
+| | **Extend to the view** | On by default. Once the view is classified, panning or zooming out classifies the parts of the view not yet classified: in tiles the size of the view classified, read at its scale (from the tile server, or the chosen channels; an image without a tile server is read from the screen), nearest the centre first, up to 24 tiles each time the view settles. Every tile is normalised with the intensities of the view classified, and the tiles in view are drawn as one class map: a class across tiles is one region, with no tile edges. Moving again stops the run and goes on from the new view; the tiles done stay. |
+| Object classification | **Label** | While pressed, a click on an object gives it that class, as a training label (`properties.microSam = "labelled"`), marked by a dot in the class colour; selected outlines are labelled at once. Esc or **Label** again stops. |
+| | **Train & predict** | Trains on the labelled outlines, then classifies the others in the view (`"predicted"`, with `confidence`). |
+| | **Classify view** | Classifies the unlabelled outlines of the view without training. |
+| | **Apply to all slices** | Classifies the unlabelled outlines of every slice. |
+| | **Clear annotations** | Gives this slice's labelled outlines back what they were, and removes their dots; the classifier stays. |
+| | **Clear classification** | Gives this slice's predicted outlines back the name and colour they had before their first prediction; the labels and the classifier stay. |
+| Both classifiers | **Classify each new image or slice** | With a classifier kept, classifies each image or slice as it opens, once (objects: segmented first when there are none). |
+| Both classifiers | **Export** / **Import** | Saves or loads a `.forest.json` classifier (shared with the JIT micro-sam worker). |
+
+Regions it adds are in source `micro-sam` (class regions: `micro-sam-pixel`). The micro-sam2 models are
+also in the SAM model picker, for **Segment** and **SAM point prompts**.
+
+| Message | Meaning |
+| --- | --- |
+| Draw a rectangle around each object to follow, on this slice. | Propagation needs rectangles on the slice on screen. |
+| Propagation needs a stack: this image has one plane. | The image has one plane, or its other slices cannot be read. |
+| Paint scribbles of at least two classes … | The pixel classifier needs examples of two classes or more. |
+| Label objects of at least two classes … | The object classifier needs labelled outlines of two classes or more. |
+| This classifier was trained on … features; select that model | The file belongs to another model: select it, then import. |
+| … classical features … / … AnyUp … | The file was trained on features the browser cannot compute. |
 
 ## Progress and results
 

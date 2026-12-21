@@ -121,5 +121,11 @@ describe('CellposeSegmenterService.segmentCells — options', () => {
 
     await svc.segmentCells(image);
     expect((segment.mock.calls[1] as unknown[])[1]).toMatchObject({ diameter: undefined, resample: false });
+    expect((segment.mock.calls[1] as unknown[])[1]).not.toHaveProperty('dynamics');
+
+    // The cell-probability threshold goes to the flow dynamics; the signal cancels the run.
+    const signal = new AbortController().signal;
+    await svc.segmentCells(image, undefined, { cellprobThreshold: -2, signal });
+    expect((segment.mock.calls[2] as unknown[])[1]).toMatchObject({ dynamics: { cellprobThreshold: -2 }, signal });
   });
 });

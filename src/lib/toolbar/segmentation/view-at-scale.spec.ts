@@ -1,7 +1,15 @@
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, EMPTY, of } from 'rxjs';
 
 import { tracePixels } from '../../implementations/plotly/plotly-readback';
-import { currentMicronsPerPixel, downsampleRgba, sampleViewAtScale, toRgba, ViewSource } from './view-at-scale';
+import type { TileAccessPort } from '../../contracts/ports/tile-access.port';
+import {
+  currentMicronsPerPixel,
+  downsampleRgba,
+  fetchCrop,
+  sampleViewAtScale,
+  toRgba,
+  ViewSource,
+} from './view-at-scale';
 
 /** A view whose screen shows `rect` of a `imgW`×`imgH` image as `w`×`h` pixels (value = x). */
 function view(
@@ -152,5 +160,12 @@ describe('sampleViewAtScale — channels (#105 review)', () => {
   it('keeps RGBA as it is', () => {
     const data = new Uint8ClampedArray([1, 2, 3, 4]);
     expect(toRgba({ data, width: 1, height: 1, channels: 4 })).toBe(data);
+  });
+});
+
+describe('fetchCrop', () => {
+  it('gives null, not an EmptyError, when the host has no crop for the image', async () => {
+    const tiles = { zoomOnRegion: () => EMPTY } as unknown as TileAccessPort;
+    await expect(fetchCrop(tiles, { x: 0, y: 0, width: 64, height: 64 }, 64, 64, 1)).resolves.toBeNull();
   });
 });

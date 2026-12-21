@@ -61,6 +61,85 @@ Set the diameter to 0 to segment the pixels as displayed.
     view was too large to read at the cells' best scale: zoom in, or draw rectangles. A run can be undone
     in one step with ++ctrl+z++.
 
+## Segment, follow and classify with SAM segmentation
+
+Click <i class="pi pi-sparkles"></i> **SAM segmentation** at the start of the toolbar (Image view). A dialog
+opens; it stays open while you change slices. Choose a model at the top:
+
+- a **micro-sam2** model segments automatically, takes clicks and follows objects through a stack with
+  SAM2's memory;
+- **micro-sam** (ViT-T, ViT-B) and **patho-sam** segment drawn rectangles, take clicks and feed the
+  classifiers, and follow objects by carrying each object's outline on to the next slice. **patho-sam**
+  also segments automatically, every nucleus of the view, with micro-sam's instance decoder (about 22 MB
+  more, downloaded the first time); micro-sam has no automatic segmentation;
+- **Cellpose-SAM** segments automatically, a slice or every slice of a stack (the slices' cells joined
+  where they overlap), with two parameters: the cell diameter and the cell threshold. The diameter is in
+  µm when the image has a pixel size (the dialog shows what it is in pixels), else in pixels.
+
+The model's features are what the classifiers learn from, so a classifier belongs to the model it was
+trained with (with Cellpose-SAM chosen, the classifiers use micro-sam2 Hiera-T's).
+
+**Choose channels.** For an image with several channels of different data (a multi-fluorescence image),
+the **Channels** list picks up to three for the models, in red, green and blue in the order chosen (one
+alone is read as gray), whatever the display shows. With none chosen, the models read the image as it is
+displayed. Changing the channels drops the trained classifiers. An RGB image has no list.
+
+**Segment every object automatically.** Zoom to the objects, then click **Segment slice**, or **Segment
+stack (3-D)** for every slice of a stack (one object keeps its number from slice to slice). To segment
+only some areas, draw rectangles (++r++) around them first: as with Cellpose-SAM, each rectangle is
+segmented and replaced by its objects, which take the rectangle's label and colour. A rectangle is read
+with a margin of context around it, so one drawn tight around a single cell finds it; its objects are those
+centred in it, whole, even where they cross its edge (a rectangle with none stays; objects found without rectangles are each named and coloured on their own). Running again replaces the earlier
+automatic outlines in the same area (also when it finds nothing). Open **Parameters** to change the thresholds; **Model
+defaults** puts back the model's own values.
+
+With patho-sam, automatic segmentation is micro-sam's: the instance decoder predicts each pixel's
+foreground and its distances to the object's centre and boundary, and a watershed from the centres
+separates touching nuclei. Its **Parameters** are the foreground threshold, the centre- and
+boundary-distance thresholds (lower: fewer, surer seeds) and a minimum size in pixels. Rectangles work as
+with micro-sam2. A stack is segmented slice by slice and the slices' objects joined where they overlap, as
+with Cellpose-SAM.
+
+With micro-sam, which has no automatic segmentation, draw a rectangle around each object
+first: **Segment slice** then segments the object in each rectangle as the toolbar's **Segment** does, and
+**Segment stack (3-D)** does so on every slice of the stack (each rectangle one object through the stack).
+
+**Segment objects by clicking them.** Under **Interactive segmentation**, turn on **Click objects** and
+click each object: a green dot marks the click and the object is outlined at once (Shift-click leaves a
+point out of the last object; Esc clears the clicks).
+
+**Follow objects through a stack.** The **Interactive 3-D and tracking** section, **Segment stack (3-D)**,
+the 2-D / 3-D choice of the parameters and **Apply to all slices** show only when a stack is open. Click
+the objects on one slice as above, or draw rectangles (++r++) around them, then click **Propagate through
+z** (a volume: every slice, both directions) or **Track forward** (a time series: from this slice to the
+last, each slice the next time frame, each object one track). The clicks and rectangles are replaced by the
+outlines. A long run shows its progress at the foot of the dialog; the ✕ beside it stops the run.
+
+**Classify pixels.** Name the classes (two to start, **+ Class** for more), click **Paint** beside a class
+and paint a few strokes of it on the image with the brush; do the same for each class. Click **Train &
+classify**: the view is split into class regions, filled in their colours (**Filled classes** switches to
+outlines, **Opacity** sets how much of the image shows through). Pan or zoom out and the class map follows: the new parts of the view are classified tile by
+tile, at the scale you trained at (**Extend to the view** turns this off). Paint more where it is wrong and
+train again; strokes on other slices or images add to the
+training. **Classify view** applies the classifier to a new view without training, **Apply to all slices**
+to every slice of a stack, **Clear annotations** removes this slice's strokes, and **Clear
+classification** its class regions.
+
+**Classify objects.** Segment objects first (automatically, with Cellpose-SAM, or by hand). Click **Label**
+beside a class, then click a few objects of that class on the view: each one clicked is labelled, and a dot
+in the class colour marks it. Do the same for each class (Esc, or **Label** again, stops). Click **Train &
+predict**: the other objects in the view get a class and a confidence. To correct one, label it with the
+right class and train again. **Classify view** classifies a new view without training, **Apply to all
+slices** every slice's objects, **Clear annotations** removes this slice's labels, and **Clear
+classification** its predicted classes.
+
+**Classify image after image.** Train on a first image, then turn on **Classify each new image or slice**:
+each image or slice you open is classified at once with the classifier kept (its objects segmented first,
+when it has none). Correct it, train again, and go on: the labels of every image train the classifier.
+
+**Keep a classifier.** **Export** saves it as a `.forest.json` file; **Import** loads one, trained here or
+by the micro-sam step of a JAX Image Tools pipeline. Select the model it was trained with first.
+
 ## Pick the right SAM model
 
 1. Click the <i class="pi pi-chevron-down"></i> next to **Segment**.
@@ -73,6 +152,8 @@ Set the diameter to 0 to segment the pixels as displayed.
 | Microscopy, accuracy matters | micro-sam ViT-B |
 | H&E or other stained histology | patho-sam ViT-B |
 | Histology on a slow connection | patho-sam ViT-B (int8) |
+| Cells, with the newer SAM 2.1 models | micro-sam2 Hiera-T (cells), or Hiera-B+ / Hiera-L for accuracy |
+| Electron microscopy: mitochondria or nuclei | micro-sam2 Hiera-S (EM mitochondria / EM nuclei) |
 
 The choice applies to both SAM tools. It is not remembered after a reload.
 

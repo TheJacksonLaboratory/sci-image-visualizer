@@ -1,6 +1,6 @@
 import * as ort from 'onnxruntime-web';
 
-import type { SamPrompt } from '../../contracts/sam.contract';
+import type { SamFeatureMap, SamPrompt } from '../../contracts/sam.contract';
 
 /**
  * Shared, DOM-free SAM inference primitives used by BOTH inference backends:
@@ -217,6 +217,27 @@ export function bestMaskIndex(iou: Float32Array | number[]): number {
   let best = 0;
   for (let i = 1; i < iou.length; i++) if (iou[i] > iou[best]) best = i;
   return best;
+}
+
+/**
+ * A SAM1 embedding as a {@link SamFeatureMap}: the image embedding covers the
+ * `inputSize`² input, whose top-left `round(w·scale) × round(h·scale)` holds the
+ * image (longest side fitted, padded bottom/right — see {@link preprocess}).
+ */
+export function sam1FeatureMap(e: CoreEmbedding, inputSize: number): SamFeatureMap {
+  return {
+    data: e.data,
+    dims: e.dims,
+    geometry: {
+      size: inputSize,
+      imageWidth: e.imageWidth,
+      imageHeight: e.imageHeight,
+      sx: e.scale,
+      sy: e.scale,
+      contentWidth: Math.round(e.imageWidth * e.scale),
+      contentHeight: Math.round(e.imageHeight * e.scale),
+    },
+  };
 }
 
 /** Run the encoder on an RGBA image → a reusable embedding. */

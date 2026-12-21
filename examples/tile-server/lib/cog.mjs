@@ -154,6 +154,12 @@ function sliceOf(desc, z) {
   return v;
 }
 
+/** The level file a crop of slice `z` reads: the flat composite, or channel 0 of a
+ *  multichannel pyramid (as a box-zoom region does). */
+export function levelPath(cogDir, imageId, desc, res, z) {
+  return levelFile(cogDir, imageId, res, channelOf(desc), sliceOf(desc, z));
+}
+
 function levelFile(cogDir, imageId, res, channel, z) {
   const zKey = z === null || z === undefined ? '' : `_z${z}`;
   const cKey = channel === null || channel === undefined ? '' : `_c${channel}`;

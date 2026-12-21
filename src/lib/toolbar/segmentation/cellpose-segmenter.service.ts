@@ -120,6 +120,10 @@ export class CellposeSegmenterService implements ICellSegmenter {
         // Cellpose's default): mask edges follow the flows at full detail instead of a
         // nearest-neighbour upscale of the network-resolution masks.
         resample: diameter !== undefined,
+        ...(options?.cellprobThreshold !== undefined
+          ? { dynamics: { cellprobThreshold: options.cellprobThreshold } }
+          : {}),
+        ...(options?.signal ? { signal: options.signal } : {}),
         // cellpose-js runs inference in its worker (these fire between tiles) and
         // averaging/dynamics on the main thread; surface both so the toast shows
         // real progress instead of looking stuck.

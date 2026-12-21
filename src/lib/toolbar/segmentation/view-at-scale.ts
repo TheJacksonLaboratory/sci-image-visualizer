@@ -13,6 +13,15 @@ export interface ImageRect {
 }
 
 /** The current view as RGBA pixels at a chosen scale, and where it sits on the image. */
+/** Where two rectangles overlap (by more than `min` each way), or null. */
+export function intersectRect(a: ImageRect, b: ImageRect, min = 0): ImageRect | null {
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.width, b.x + b.width);
+  const y1 = Math.min(a.y + a.height, b.y + b.height);
+  return x1 - x0 > min && y1 - y0 > min ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+}
+
 export interface ViewSample {
   /** RGBA pixels, row-major. */
   data: Uint8ClampedArray;
@@ -344,9 +353,9 @@ export function downsampleRgba(
   return out;
 }
 
-/** Re-crop `rect` on the server at `w`×`h`. Null on any failure, so the caller falls back
+/** Re-crop `rect` of slice `zIndex` on the server at `w`×`h`. Null on any failure, so the caller falls back
  *  to the screen pixels — a coarser view beats a failed run. */
-async function fetchCrop(
+export async function fetchCrop(
   tiles: TileAccessPort,
   rect: ImageRect,
   w: number,
@@ -362,7 +371,9 @@ async function fetchCrop(
       height: Math.round(rect.height),
     } as Rectangle;
     const screen = { x: 0, y: 0, width: w, height: h } as Rectangle;
-    const bytes = await firstValueFrom(tiles.zoomOnRegion(roi, screen, zIndex));
+    // A host without a crop for this image (a serverless one) completes without a
+    // value: that is no crop, not an EmptyError.
+    const bytes = await firstValueFrom(tiles.zoomOnRegion(roi, screen, zIndex), { defaultValue: null });
     if (!bytes || bytes.byteLength === 0) return null;
     const bitmap = await createImageBitmap(new Blob([bytes]));
     // Read the size BEFORE close(): closing an ImageBitmap zeroes it.

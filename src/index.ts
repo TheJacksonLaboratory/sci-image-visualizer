@@ -120,7 +120,20 @@ export {
   setSamModelUrls,
   setDefaultSamModel,
   getDefaultSamModelId,
+  // micro-sam2 (SAM 2.1): the models, and where a host points their files (#137).
+  DEFAULT_SAM2_MODEL_ID,
+  sam2Models,
+  setSam2ModelFiles,
 } from './lib/toolbar/segmentation/sam-model-registry';
+
+// ── micro-sam tool (#137): automatic segmentation, propagation, tracking, classifiers ──
+/** The built-in micro-sam dialog tool, and the service that runs its work. */
+export { MicroSamToolContribution, MICRO_SAM_TOOL_ID } from './lib/toolbar/micro-sam/micro-sam-tool.contribution';
+export { MicroSamService } from './lib/toolbar/micro-sam/micro-sam.service';
+export type { MicroSamClass, ClassifierTask } from './lib/toolbar/micro-sam/micro-sam.service';
+/** The portable `*.forest.json` classifier format (shared with the JIT micro-sam worker). */
+export { toJitForest, fromJitForest, forestCompatibility } from './lib/toolbar/micro-sam/forest-json';
+export type { JitForestFile, LoadedForest } from './lib/toolbar/micro-sam/forest-json';
 
 // ── onnxruntime-web WASM location (host overrides once, at app init) ───────
 export { setOrtWasmBase, getOrtWasmBase } from './lib/toolbar/segmentation/ort-runtime-config';

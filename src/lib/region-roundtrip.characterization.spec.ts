@@ -117,6 +117,25 @@ describe('PlotlyService region round-trip (characterization)', () => {
     expect(polys[0].xpoints).toEqual([0, 10, 10, 0]);
   });
 
+  it('getRegionPolygons({ byRegion: true }) gives every region with its own polygons, in order', () => {
+    service.setRegions(
+      [
+        makeRectRegion(1, 0, 0, 10, 10),
+        makePolyRegion(3, [0, 10, 5], [0, 0, 10], false), // open — no polygons
+        makePolyRegion(4, [20, 30, 25], [20, 20, 30], true),
+      ],
+      false,
+      true,
+      '#ffffff',
+    );
+
+    const grouped = service.getRegionPolygons({ byRegion: true });
+    expect(grouped.map((g) => g.region.id)).toEqual(service.getRegions().map((r) => r.id));
+    expect(grouped.map((g) => g.polygons.length)).toEqual([1, 0, 1]);
+    // The same polygons as the flat list, in the same order.
+    expect(grouped.flatMap((g) => g.polygons)).toEqual(service.getRegionPolygons());
+  });
+
   it('append mode does not duplicate a region with identical geometry', () => {
     service.setRegions([makeRectRegion(1, 0, 0, 50, 50)], false, true, '#ffffff', false);
     expect(service.getRegions().length).toBe(1);

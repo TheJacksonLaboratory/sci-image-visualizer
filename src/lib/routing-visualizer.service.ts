@@ -32,6 +32,12 @@ import {
   IIntensitySampling,
   IOsdViewOptions,
   IVolumeResolution,
+  ChannelRect,
+  CropBox,
+  ReadableChannel,
+  ImageCrop,
+  RegionPolygons,
+  RegionPolygonsOptions,
 } from './contracts/visualizer.contract';
 import { SPATIAL_DATA_PORT, SpatialDataPort } from './contracts/ports/spatial-data.port';
 import type { SpatialDataset } from './contracts/spatial-dataset.contract';
@@ -778,8 +784,10 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   getRegions(): Region[] {
     return this.regionStore.getRegions();
   }
-  getRegionPolygons(): Polygon[] {
-    return this.regionStore.getRegionPolygons();
+  getRegionPolygons(): Polygon[];
+  getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
+  getRegionPolygons(options?: RegionPolygonsOptions): Polygon[] | RegionPolygons[] {
+    return options ? this.regionStore.getRegionPolygons(options) : this.regionStore.getRegionPolygons();
   }
   getRegionUpdateEvent(): Observable<Region[]> {
     return this.regionStore.getRegionUpdateEvent();
@@ -1645,6 +1653,24 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
    *  segment is the slice the regions belong to, not the volume on screen. */
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
     return this.regionBackend().segmentViewCellpose(opts);
+  }
+  /** The region backend's browser slide-crop, like Cellpose's rectangles: the pixels the
+   *  regions are edited on (the slice pane while the volume view is split). */
+  cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
+    return this.regionBackend().cropImageRegion?.(box, z) ?? Promise.resolve(null);
+  }
+  /** The region backend's channels, like its crop: the image the regions are edited on. */
+  getReadableChannels(): ReadableChannel[] | null {
+    return this.regionBackend().getReadableChannels?.() ?? null;
+  }
+  readChannelRegion(
+    rect: ChannelRect,
+    width: number,
+    height: number,
+    z: number,
+    channels: readonly number[],
+  ): Promise<Uint8ClampedArray[] | null> {
+    return this.regionBackend().readChannelRegion?.(rect, width, height, z, channels) ?? Promise.resolve(null);
   }
   /** The region backend's, like the Cellpose runs: the pixel size of the image they segment. */
   getMicronsPerPixel(): number | null {

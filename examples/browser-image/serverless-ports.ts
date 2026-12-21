@@ -34,6 +34,8 @@ export class ExampleImageStateAdapter implements ImageStatePort, OnDestroy {
   /** Object URLs WE created (decoded TIFF/DICOM blobs, or a picked File) — revoke
    *  these on the next load. Bundled asset URLs aren't ours, so they never go here. */
   private ownedUrls: string[] = [];
+  /** Bundled DICOM slices decoded, by URL (see decodeBundledDicom). */
+  private readonly bundledDicom = new Map<string, Promise<DecodedSlice>>();
   /** Bumped by every "Open annotations…" choice: an open that finds it changed was superseded. */
   private annotationOpens = 0;
   /** For a TILED (Mode A) image, the opaque base64 token the tile server decodes
@@ -90,7 +92,33 @@ export class ExampleImageStateAdapter implements ImageStatePort, OnDestroy {
 
   /** Load a single DICOM slice by URL (decoded to a grayscale PNG blob). */
   async setImageFromDicomUrl(url: string, fileName: string): Promise<void> {
-    await this.loadDicom(await fetch(url).then((r) => r.arrayBuffer()), fileName);
+    this.loading$.next(true);
+    try {
+      const { width, height, blobUrl } = await this.decodeBundledDicom(url);
+      this.emit([blobUrl], fileName, width, height, /*isGrayscale*/ true, []);
+    } catch (e) {
+      console.error('[example] DICOM decode failed', e);
+      this.clear();
+    } finally {
+      this.loading$.next(false);
+    }
+  }
+
+  /**
+   * A bundled DICOM slice decoded once per tab: opening it again gives the same blob URL, so the
+   * viewer knows it for the same image and brings back the regions drawn on it (the region store
+   * keeps them per image URL). Never revoked: the bundled set is small.
+   */
+  private decodeBundledDicom(url: string): Promise<DecodedSlice> {
+    let decoded = this.bundledDicom.get(url);
+    if (!decoded) {
+      decoded = fetch(url)
+        .then((r) => r.arrayBuffer())
+        .then((buf) => decodeDicom(buf));
+      this.bundledDicom.set(url, decoded);
+      decoded.catch(() => this.bundledDicom.delete(url));
+    }
+    return decoded;
   }
 
   /** Load a folder of DICOM slices as a z-stack: decode each to a PNG blob and
@@ -100,12 +128,11 @@ export class ExampleImageStateAdapter implements ImageStatePort, OnDestroy {
     this.loading$.next(true);
     try {
       const decoded: DecodedSlice[] = [];
-      for (const url of urls) {
-        decoded.push(await decodeDicom(await fetch(url).then((r) => r.arrayBuffer())));
-      }
+      for (const url of urls) decoded.push(await this.decodeBundledDicom(url));
       if (!decoded.length) { this.clear(); return; }
       const blobs = decoded.map((d) => d.blobUrl);
-      this.emit(blobs, stackName, decoded[0].width, decoded[0].height, /*grayscale*/ true, blobs, {
+      // Kept for the tab (see decodeBundledDicom): none is ours to revoke.
+      this.emit(blobs, stackName, decoded[0].width, decoded[0].height, /*grayscale*/ true, [], {
         isStack: true,
         initialZIndex: Math.min(Math.max(0, initialIndex), blobs.length - 1),
       });

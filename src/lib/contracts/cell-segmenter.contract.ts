@@ -37,6 +37,13 @@ export interface CellSegmentOptions {
    * the image is segmented as it is.
    */
   diameter?: number;
+  /**
+   * Cell-probability threshold (cellpose-SAM: default 0, from about −6 to 6): pixels above
+   * it can belong to a cell. Lower finds more and larger cells, higher fewer and smaller.
+   */
+  cellprobThreshold?: number;
+  /** Stops the run: it then rejects with an `AbortError`. */
+  signal?: AbortSignal;
 }
 
 /** A segmenter that labels every cell of an image (one exclusive label per pixel). */

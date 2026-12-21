@@ -9,6 +9,159 @@ file was added.
 
 ## [Unreleased]
 
+### Added
+
+- **micro-sam2 in the browser** (#137). Six micro-sam2 models (SAM 2.1 Hiera, fine-tuned by micro-sam:
+  Hiera-T/S/B+/L for cells, Hiera-S for EM mitochondria and EM nuclei; fp16 weights) join the SAM model
+  picker, so **Segment** and **SAM point prompts** work with them as with the micro-sam v1 models. The
+  v1 models stay, and micro-sam ViT-T stays the default of the SAM tools.
+- **The SAM segmentation tool** (<i class="pi pi-sparkles"></i>, Image view): a dialog with
+  - **a choice of models**: the six micro-sam2 models, the Segment toolbar's micro-sam (ViT-T, ViT-B) and
+    patho-sam (ViT-B, int8) models, and Cellpose-SAM, grouped by what they can do, each with an info icon
+    whose tooltip describes it (as the toolbar's model menus). micro-sam has no
+    automatic segmentation (its instance decoders are not exported): with it
+    **Segment slice** and **Segment stack** segment each drawn rectangle as the toolbar's **Segment** does
+    (one box prompt each, the same code), on the slice or on every slice of the stack; they also take
+    clicks, follow objects and feed the classifiers. Cellpose-SAM segments automatically and takes no
+    prompts; its parameters are the cell diameter and the cell-probability threshold, and the classifiers
+    then use the default micro-sam2 model's features. The diameter is in µm when the image reports its
+    pixel size (10 µm by default, shown with what it is in pixels of the image, as the Segment toolbar's
+    Cellpose-SAM), else in image pixels; 0 segments the view as it is;
+  - **a choice of channels** for a multichannel (non-RGB) image, such as fluorescence channels: up to
+    three, read on their own (the tile server's per-channel tiles, or a serverless image's channel files)
+    and laid in red, green and blue in the order chosen, as micro-sam maps an image's channels (one is
+    read as gray). Every run reads them, whatever the display shows: segmentation, tracking and the
+    classifiers. Hidden for an RGB image;
+  - **automatic segmentation** of the view, or inside drawn rectangles as with Cellpose-SAM (a
+    rectangle is read with a margin of context, so one drawn tight around a single cell finds it; its
+    objects are those centred in it, whole, and take its label and colour), on the slice on screen or through the whole stack in 3-D (micro-sam2's UniSAM2 head, with micro-sam's
+    post-processing ported to JavaScript and each model's default parameters). With Cellpose-SAM a stack
+    is segmented slice by slice and the slices' objects joined where they overlap (Cellpose's
+    `stitch_threshold`, 0.25), so an object keeps its id through the stack;
+  - **patho-sam automatic segmentation**: every nucleus of the view, with micro-sam's instance (AIS)
+    decoder exported to ONNX (fp16, ~22 MB, downloaded on first use) and micro-sam's seeded watershed from
+    the centre and boundary distances ported to JavaScript; its parameters are micro-sam's (foreground,
+    centre- and boundary-distance thresholds, minimum size). The decoder runs as micro-sam runs it (its
+    BatchNorms on the image's own statistics), and on an H&E view it finds the nuclei micro-sam finds.
+    Rectangles work as with micro-sam2, and a stack is segmented slice by slice and joined as with
+    Cellpose-SAM. patho-sam ViT-B's encoder is now `encoder.fp16w.onnx`: fp16 weights computed in fp32,
+    the same download, because the fully fp16 encoder drifts on WebGPU (embedding off by up to 0.6),
+    which prompts tolerate but the decoder does not (305 nuclei instead of ~490);
+  - **click prompts** (**Click objects**, under **Interactive segmentation**, as micro-sam's napari
+    plugin): one click on an object puts a green dot where it landed and segments the object at once;
+    Shift- or Alt-click leaves a point out of the last object (a red dot), and Esc clears the clicks.
+    For a stack, rectangles drawn around objects can be followed too;
+  - **a stack's controls only for a stack**: **Segment stack (3-D)**, the 2-D / 3-D choice of the
+    parameters, the **Interactive 3-D and tracking** section and **Apply to all slices** show only when
+    the image open is a stack;
+  - **interactive 3-D**: the objects clicked or boxed on one slice are segmented on every slice,
+    propagating both ways along z with SAM2's memory, with progress and **Cancel**. micro-sam and patho-sam,
+    without that memory, carry each object's mask on to the next slice as its prompt (its box and an inner
+    point), as micro-sam's 3-D annotator does, until it is gone or changes too much (IoU below 0.8 in z,
+    0.5 in time);
+  - **interactive tracking**: the clicked or boxed objects are followed forward through the frames, each
+    object one track (`properties.trackId`);
+  - **pixel classification**, as micro-sam's: paint a few strokes of each class with the brush, train a
+    random forest on the model's features and get class regions, shown filled in their class colours (a
+    class map; **Filled classes** switches back to outlines, **Opacity** sets the fill, in both
+    classification sections). Class boundaries run where the class
+    probabilities, interpolated between the feature grid's cells, cross: smooth edges, not the cells'
+    squares (each cell keeps its class at its centre). Once classified, the class map follows the
+    view (**Extend to the view**, on by default): panned or zoomed out, the parts of the view not yet
+    classified are classified in tiles the size of the view classified, read at its scale (from the tile
+    server or the chosen channels; else from the screen) and normalised with the intensities of the view
+    classified (as micro-sam normalises the whole image before tiling), nearest the centre first, up to
+    24 tiles a move. The classified tiles in view are then traced as one class map, so a class spread over
+    several tiles is one region, without the tiles' edges.
+    **Apply to all slices** classifies every slice of a stack (micro-sam's Apply to Volume), and
+    **Clear annotations** removes the slice's scribbles, **Clear classification** its class regions;
+  - **object classification**, as micro-sam's: press a class's **Label**, then click objects on the view:
+    each click labels the object under it, marked by a dot in the class colour (selected outlines are
+    labelled at once). Train, predict the others (`properties.confidence`), correct and retrain;
+    **Classify view** predicts without training again, **Apply to all slices** classifies every slice and
+    **Clear annotations** gives the slice's labelled objects back what they were, **Clear
+    classification** its predicted objects (a prediction remembers what the object was);
+  - **batch classification** (micro-sam's batch annotators): with **Classify each new image or slice**,
+    each image or slice opened is classified with the classifier kept, once, its objects segmented first
+    when it has none; what is labelled on each image trains the classifier together;
+  - **import and export of classifiers** as `*.forest.json`, the format the JIT micro-sam worker reads and
+    writes, so a classifier trained in the browser runs on the server and the other way round.
+    The pixels come from the library's crop engines: the browser slide-crop Cellpose-SAM uses, and the
+    tile server's crop for slices the viewer does not hold. A stack opened from a local folder of images
+    is read from its slice files, every slice the same way, so 3-D runs and propagation work on it too.
+    A host can hide the tool with `toolbarTools.microSam = false`. The models load through the shared
+    SAM session, so the one-model-per-tab rule holds, without changing the model the Segment toolbar
+    uses. Cancel stops a run without changing any region.
+  - **Objects in 3D.** In the Volume view, the Region Editor's <i class="pi pi-box"></i> button shows every
+    object (each class whose regions share one `properties.objectId`, as micro-sam's objects do) as its
+    own surface in its colour, rebuilt from its outlines on every slice. Objects a later run adds join
+    them. The class list shows few of them, because most objects aren't on the slice on screen.
+  - **On the GPU, off the page's thread.** The memory attention, memory encoder, mask decoder and
+    UniSAM2 head run on WebGPU where the browser has it (15–20× faster than WASM: a 3-object, 44-slice
+    propagation takes seconds where it took minutes), with WASM when it does not; the single-mask
+    decoder stays on WASM (its `GatherElements` shader fails on onnxruntime-web 1.26's WebGPU). The
+    head is the re-exported one, fetched again once (`unisam2_decoder.fp16w.onnx?v=3`): its Conv3d
+    rewritten as Conv2d over the slices, which WebGPU runs, and every tensor of an 8-slice block kept
+    under 2 GiB, past which onnxruntime-web's WebGPU returns garbage without an error
+    (browser-onnx-tools). A graph that fails on WebGPU is rebuilt on WASM, and a head run larger than
+    the GPU's buffers (at most 2 GiB) runs on WASM instead. 3-D automatic segmentation runs on the GPU
+    only (a block of 8 slices runs out of WASM memory) and says so when the GPU cannot run it. The outlines and the classifiers (features, training,
+    prediction) run in a worker of their own, and the regions are built a few milliseconds at a time.
+  - **Cancel stops the work, not just the wait**: the SAM worker stops a cancelled call at its next step
+    (between graph runs, and between the post-processing phases) and keeps its model; the classifier
+    worker is terminated. `ISamSession` calls take an optional `{ signal }` (`SamCallOptions`).
+- **`ISamSession.embed(image, { bounds })`** (`SamEmbedOptions`): a percentile-normalising model
+  (micro-sam2) normalises the image with these intensity bounds instead of its own, so the tiles of
+  one image are normalised alike.
+- **`IVisualizer.getReadableChannels()` and `.readChannelRegion()`** (optional): the channels of a
+  multichannel image a tool can read on their own, and an area of chosen channels as gray planes, the
+  channel's own values without the display's tints and windows. The OpenSeadragon backend reads them
+  from the tile server's per-channel tiles (the coarsest real level that holds the detail) or a
+  serverless image's channel files; the routing visualizer forwards them to the region backend.
+- **`CellSegmentOptions.cellprobThreshold` and `.signal`**: the cell-probability threshold of a
+  Cellpose-SAM run (its flow dynamics' `cellprobThreshold`), and an `AbortSignal` that stops it.
+- **µSAM2 vision encoders load in onnxruntime-web**: the SAM2 engine creates the encoder session with
+  graph optimizations disabled. onnxruntime-web 1.26 refuses every SAM 2.1 / µSAM2 vision encoder
+  otherwise (`[ShapeInferenceError] Can't merge shape info`); with them off it matches Python
+  (browser-onnx-tools #5). The other graphs keep the defaults.
+- **`IVisualizer.cropImageRegion(box, z?)`**: the browser slide-crop (`cropImageRegion`, what Cellpose-SAM's
+  rectangles are cut with) as an API. It returns the cut-out of a box (data coordinates) from the pixels
+  the region tools work on, with its `CropOrigin` `{ x, y, scaleX, scaleY }` (the JIT slide-crop's), or
+  null when the box misses the image or slice `z` is not loaded. Plotly, OpenSeadragon and napari-js
+  implement it; the router forwards it to the backend regions are edited on.
+- **`getRegionPolygons({ byRegion: true })`**: every region, in `getRegions()` order, with its own polygons
+  (`RegionPolygons` `{ region, polygons }`; none for an open polyline), on `IRegionStore`, `IVisualizer`
+  and the host handle. A host can tell the polygons apart by class (the areas to cut out from the
+  prompts, say) without matching the flat list back to the regions by position. Without the option,
+  `getRegionPolygons()` is unchanged.
+- **Example tile server: micro-sam's sample images.** `scripts/fetch-microsam-samples.mjs` downloads the
+  sample data micro-sam's `sample_data.py` names (sha256-checked): LIVECell and HeLa 2-D images, the
+  whole-slide example, the image series of the batch annotators, the Lucchi EM volume, the 3-D nucleus
+  volume and the DIC-C2DH-HeLa time series. It lays them out as pyramids and stacks, and the browser
+  example lists them in its gallery.
+- **Example tile server**: stacks of plain image files (`$STACK_DIR`, `GET /stacks`) served slice by
+  slice like the slides, and a slide-crop endpoint (`POST /crop`) that returns cut-outs with their
+  `CropOrigin`, carries GeoJSON to each cut-out in its coordinates and places results back as
+  `<stem>.full-image.geojson`, as jit-service does. The example gallery lists the server's stacks.
+
+### Fixed
+
+- **A stack keeps its regions when you change the plot type.** Switching a z-stack from Image to
+  Volume, or changing anything else that redraws the same image (the plot type, the 3D resolution),
+  loaded the image's saved regions again on top of the current ones. A stack with no saved file came
+  back with every slice empty, so regions drawn, segmented or imported since were lost, both in the
+  Region Editor and in the view. The saved regions now load once per image, and what you have stays
+  through a redraw. In the Volume view, those regions can be shown in 3D from the Region Editor, as
+  regions loaded from a z-indexed GeoJSON can. A tiled stack's quick low-resolution first pass also
+  no longer counts as another image, which emptied every slice except the one on screen.
+- **Regions come back when you return to an image.** The regions of each image you open are kept
+  for the tab, so opening another image and coming back shows them again. For a z-stack, only the
+  slice on screen was kept, and coming back loaded the image's saved file over them: a stack came
+  back empty, and an image with a saved file lost what was drawn since. Every slice now comes back,
+  and the saved file loads once per image (again only if it changed). A stack and its first slice
+  opened alone are kept apart. In the example app, the bundled DICOM slices are decoded once per tab,
+  so they are recognised when opened again.
+
 ## [0.23.0] — 2026-12-04
 
 ### Added

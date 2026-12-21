@@ -77,6 +77,51 @@ export interface LoadedImage {
   readonly filename: string | undefined;
 }
 
+/** A box in image data coordinates (as a Rectangle region stores it). */
+export interface CropBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * Where a cut-out sits in the image it was cut from: its pixel (u, v) is the image's
+ * (`x + u · scaleX`, `y + v · scaleY`), in data coordinates. The same contract as the
+ * JIT slide-crop's `CropOrigin`, so results are placed back the same way.
+ */
+export interface CropOrigin {
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+}
+
+/** A browser slide-crop's cut-out: RGBA pixels and their {@link CropOrigin}. */
+export interface ImageCrop {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+  origin: CropOrigin;
+}
+
+/** A channel a tool can read on its own (`IVisualizer.readChannelRegion`): a multichannel,
+ *  non-RGB image's, such as one fluorescence channel. */
+export interface ReadableChannel {
+  index: number;
+  name: string;
+  /** Display tint, `#rrggbb`, when known. */
+  color?: string;
+}
+
+/** An area of the image in full-resolution (level-0) pixels. */
+export interface ChannelRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /**
  * The render/viewport role: load data, render it (image or plot), and handle
  * zoom, stack navigation, and pixel readback.
@@ -179,6 +224,23 @@ export interface IDataRenderer {
 }
 
 /** Region/shape state: CRUD, selection, classification colours, GeoJSON I/O. */
+/**
+ * One region with the closed polygons {@link IRegionStore.getRegionPolygons} makes of it, so a
+ * caller can tell the polygons apart by the region's class (e.g. the areas to cut out from the
+ * prompts) without matching the flat list back to the regions.
+ */
+export interface RegionPolygons {
+  region: Region;
+  /** Empty for an open polyline; one per closed part of a multi-polygon. */
+  polygons: Polygon[];
+}
+
+/** Options for {@link IRegionStore.getRegionPolygons}. */
+export interface RegionPolygonsOptions {
+  /** Group the polygons by the region they come from ({@link RegionPolygons}). */
+  byRegion: true;
+}
+
 export interface IRegionStore {
   setRegions(
     regions: Region[],
@@ -191,6 +253,11 @@ export interface IRegionStore {
   getRegions(): Region[];
   /** The current regions as polygons (rectangles expanded), for server requests. */
   getRegionPolygons(): Polygon[];
+  /**
+   * With `{ byRegion: true }`: every region, in {@link getRegions} order, with its polygons (the same
+   * polygons as the flat list, in the same order).
+   */
+  getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
   /** Emits the region set whenever it changes. */
   getRegionUpdateEvent(): Observable<Region[]>;
 
@@ -298,6 +365,35 @@ export interface IToolController {
    *  backend regions are edited on (the slice pane while the volume view is split), read
    *  at the scale `diameterPx` asks for rather than the zoom's (#98). Returns regions added. */
   segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number>;
+  /**
+   * The browser slide-crop (`cropImageRegion`, the crop Cellpose-SAM's rectangles use) as a
+   * service: the box (image data coordinates) cut from the pixels the backend regions are
+   * edited on already holds — a fresh viewport readback (OpenSeadragon, napari-js) or the
+   * loaded frame (Plotly) — with where the cut-out sits in the image. `z` names a slice of
+   * a stack; omitted, the slice on screen. Null when the box misses the image or that slice
+   * is not in the backend's pixels (read it from the tile server then). Optional: a
+   * backend without cached pixels has none.
+   */
+  cropImageRegion?(box: CropBox, z?: number): Promise<ImageCrop | null>;
+  /**
+   * The channels {@link readChannelRegion} reads: a multichannel, non-RGB image's (such as
+   * fluorescence channels), in order. Null or empty for an RGB or single-channel image, or a
+   * backend that cannot read them. Optional.
+   */
+  getReadableChannels?(): ReadableChannel[] | null;
+  /**
+   * Channels `channels` of the `rect` area (full-resolution pixels) of slice `z`, each as a
+   * gray plane of `width × height` bytes: the channel's own 8-bit values, without the
+   * display's tints, windows or hidden channels. For tools that work on chosen channels
+   * (the SAM segmentation dialog). Null when the image has no channels to read. Optional.
+   */
+  readChannelRegion?(
+    rect: ChannelRect,
+    width: number,
+    height: number,
+    z: number,
+    channels: readonly number[],
+  ): Promise<Uint8ClampedArray[] | null>;
   /**
    * µm per full-resolution pixel of the image the region tools work on (the slice pane while
    * the volume view is split), as the backend's scale bar measures it: the tile server's
@@ -801,6 +897,8 @@ export interface VisualizerHandle {
   hasRegions(): boolean;
   /** The current regions as polygons, for a server request (crop / processing). */
   getRegionPolygons(): Polygon[];
+  /** The polygons grouped by region (see {@link IRegionStore.getRegionPolygons}). */
+  getRegionPolygons(options: RegionPolygonsOptions): RegionPolygons[];
 }
 
 /**

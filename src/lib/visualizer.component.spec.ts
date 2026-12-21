@@ -1310,7 +1310,9 @@ describe('VisualizerComponent (UI shell)', () => {
       plotService.getRegions.mockReturnValue([{ id: 1 }]);
       expect(component.hasRegions()).toBe(true);
       component.getRegionPolygons();
-      expect(plotService.getRegionPolygons).toHaveBeenCalled();
+      expect(plotService.getRegionPolygons).toHaveBeenCalledWith();
+      component.getRegionPolygons({ byRegion: true });
+      expect(plotService.getRegionPolygons).toHaveBeenLastCalledWith({ byRegion: true });
     });
 
     it('onWandSensitivityChange updates state + service and guards bad values', () => {

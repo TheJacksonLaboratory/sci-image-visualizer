@@ -68,6 +68,11 @@ export class SamSessionService implements OnDestroy {
    */
   private static instances = 0;
   private readonly instance = ++SamSessionService.instances;
+  /**
+   * Sessions of models other than the selected one, by model id, for a tool that
+   * brings its own model (the micro-sam dialog): see {@link withModelSession}.
+   */
+  private readonly borrowed = new Map<string, SamSessionService>();
 
   constructor(@Optional() @Inject(MODEL_RESIDENCY) residency: ModelResidency | null = null) {
     this.residency = residency ?? modelResidency;
@@ -142,6 +147,31 @@ export class SamSessionService implements OnDestroy {
     return this.residency.use(this.residencyId(), () => fn((onProgress) => this.acquire(onProgress)));
   }
 
+  /**
+   * {@link withSession} for model `modelId`, WITHOUT changing the selected model
+   * (the one the Segment toolbar's box and point tools use and its picker shows).
+   * The selected model's own session serves when the ids match; otherwise a session
+   * of that model, kept here by id, is acquired as its own {@link ModelResidency}
+   * use — so the selected model's session is released first (one model per tab) and
+   * rebuilt from the download cache when the toolbar next runs.
+   */
+  withModelSession<T>(
+    modelId: string,
+    fn: (acquire: (onProgress?: (fraction: number) => void) => Promise<ISamSession>) => Promise<T>,
+  ): Promise<T> {
+    const model = getSamModel(modelId);
+    if (model.id === this.model.id) return this.withSession(fn);
+    if (this.destroyed) return Promise.reject(new Error('The SAM session was disposed with its viewer.'));
+    let other = this.borrowed.get(model.id);
+    if (!other) {
+      other = new SamSessionService(this.residency);
+      other.model = model;
+      other.createSession = () => this.createSession();
+      this.borrowed.set(model.id, other);
+    }
+    return other.withSession(fn);
+  }
+
   /** Load (or reuse) the session. Callers hold a residency use around it. */
   private async acquire(onProgress?: (fraction: number) => void): Promise<ISamSession> {
     for (;;) {
@@ -207,6 +237,8 @@ export class SamSessionService implements OnDestroy {
    * provides its own.
    */
   ngOnDestroy(): void {
+    for (const other of this.borrowed.values()) other.ngOnDestroy();
+    this.borrowed.clear();
     this.residency.unregister(this.residencyId());
     this.destroyed = true;
     this.generation++; // an in-flight load disposes its session when it lands

@@ -127,6 +127,29 @@ describe('SamSessionService', () => {
     expect(session.embed).toHaveBeenCalledTimes(2);
   });
 
+  it('withModelSession runs another model without changing the selected one, and is disposed with it', async () => {
+    const sessions: ISamSession[] = [];
+    svc.useSessionFactory(async () => {
+      const s = slowSession();
+      s.finish();
+      sessions.push(s.session);
+      return s.session;
+    });
+    const used = await svc.withModelSession('microsam-vit-b-lm', (acquire) => acquire());
+    expect((used as ISamSession & { model?: SamModelDef }).model?.id).toBe('microsam-vit-b-lm');
+    expect(svc.getModel().id).toBe('microsam-vit-t-lm');
+    expect(svc.hasSession()).toBe(false);
+    // The selected model's own session serves when the ids match.
+    const own = await svc.withModelSession('microsam-vit-t-lm', (acquire) => acquire());
+    expect(svc.hasSession()).toBe(true);
+    expect((own as ISamSession & { model?: SamModelDef }).model?.id).toBe('microsam-vit-t-lm');
+    // Loading the selected model released the other one (one model per tab).
+    expect(sessions[0].dispose).toHaveBeenCalled();
+    svc.ngOnDestroy();
+    expect(sessions[1].dispose).toHaveBeenCalled();
+    await expect(svc.withModelSession('microsam-vit-b-lm', (acquire) => acquire())).rejects.toThrow('disposed');
+  });
+
   it('rejects with a clear message when the model has no ONNX URLs', async () => {
     setSamModelUrls('microsam-vit-t-lm', '', '');
     await expect(svc.ensureSession()).rejects.toThrow(/not configured/);
