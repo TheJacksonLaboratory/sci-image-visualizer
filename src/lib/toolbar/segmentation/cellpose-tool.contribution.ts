@@ -83,11 +83,14 @@ function formatMpp(mpp: number): string {
  * or in pixels, sets the resolution it works at — the visualizer's zoom stays as the
  * user left it.
  */
+/** Cellpose-SAM's toolbar icon, which the Cell Segmentation dialog's button shares. */
+export const CELLPOSE_ICON_SRC = 'assets/plotting/cells.svg';
+
 @Injectable({ providedIn: 'root' })
 export class CellposeToolContribution implements ToolbarToolContribution {
   readonly id = CELLPOSE_TOOL_ID;
   readonly label = 'Cellpose-SAM';
-  readonly icon = { src: 'assets/plotting/cells.svg' };
+  readonly icon = { src: CELLPOSE_ICON_SRC };
   readonly runTooltip = 'Segment cells with Cellpose-SAM in the displayed view, or in drawn rectangles';
   readonly modelTooltip = 'Set cell diameter';
   readonly paramsTooltip = 'Cellpose-SAM parameters (cell diameter)';

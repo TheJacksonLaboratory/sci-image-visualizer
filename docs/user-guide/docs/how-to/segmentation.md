@@ -63,7 +63,7 @@ Set the diameter to 0 to segment the pixels as displayed.
 
 ## Segment, follow and classify with Cell Segmentation
 
-Click <i class="pi pi-sparkles"></i> **Cell Segmentation** at the start of the toolbar (Image view). A dialog
+Click ![](../assets/icons/cells.svg){ .siv-icon } **Cell Segmentation** at the start of the toolbar (Image view). A dialog
 opens; it stays open while you change slices. Choose a model at the top:
 
 - a **micro-sam2** model segments automatically, takes clicks and follows objects through a stack with
