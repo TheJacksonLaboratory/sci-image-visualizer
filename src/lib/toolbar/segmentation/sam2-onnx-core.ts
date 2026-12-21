@@ -1,5 +1,5 @@
 import type { SamInputGeometry, SamIntensityBounds, SamPrompt } from '../../contracts/sam.contract';
-import { bilinearAxis, bilinearPlane } from './bilinear';
+import { bilinearPlane, bilinearRows } from './bilinear';
 
 /**
  * DOM-free SAM2 primitives (micro-sam2 / SAM 2.1 Hiera), shared by the SAM Web
@@ -390,21 +390,10 @@ export function resizeLogitsToMask(
   threshold = 0,
 ): Uint8Array {
   const out = new Uint8Array(dw * dh);
-  const ax = bilinearAxis(sw, dw);
-  const ay = bilinearAxis(sh, dh);
-  for (let y = 0; y < dh; y++) {
-    const r0 = ay.i0[y] * sw;
-    const r1 = ay.i1[y] * sw;
-    const wy = ay.w[y];
-    for (let x = 0; x < dw; x++) {
-      const x0 = ax.i0[x];
-      const x1 = ax.i1[x];
-      const wx = ax.w[x];
-      const top = logits[r0 + x0] + (logits[r0 + x1] - logits[r0 + x0]) * wx;
-      const bot = logits[r1 + x0] + (logits[r1 + x1] - logits[r1 + x0]) * wx;
-      out[y * dw + x] = top + (bot - top) * wy > threshold ? 1 : 0;
-    }
-  }
+  bilinearRows(logits, sw, sh, dw, dh, (y, values) => {
+    const o = y * dw;
+    for (let x = 0; x < dw; x++) out[o + x] = values[x] > threshold ? 1 : 0;
+  });
   return out;
 }
 

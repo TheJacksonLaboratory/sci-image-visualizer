@@ -24,11 +24,23 @@ export function bilinearAxis(src: number, dst: number): BilinearAxis {
   return { i0, i1, w };
 }
 
-/** Plain bilinear resize of one `sw`×`sh` plane to `dw`×`dh` (see {@link bilinearAxis}). */
-export function bilinearPlane(src: Float32Array, sw: number, sh: number, dw: number, dh: number): Float32Array {
-  const out = new Float32Array(dw * dh);
+/**
+ * The bilinear resize of one `sw`×`sh` plane to `dw`×`dh` (see {@link bilinearAxis}), one
+ * output row at a time: `row(y, values)` gets row `y` in a buffer reused for every row, so
+ * a caller that keeps the values copies them. Each caller writes the result its own way (a
+ * float plane, a thresholded mask) without a full-size float plane in between.
+ */
+export function bilinearRows(
+  src: Float32Array,
+  sw: number,
+  sh: number,
+  dw: number,
+  dh: number,
+  row: (y: number, values: Float64Array) => void,
+): void {
   const ax = bilinearAxis(sw, dw);
   const ay = bilinearAxis(sh, dh);
+  const values = new Float64Array(dw);
   for (let y = 0; y < dh; y++) {
     const r0 = ay.i0[y] * sw;
     const r1 = ay.i1[y] * sw;
@@ -39,8 +51,15 @@ export function bilinearPlane(src: Float32Array, sw: number, sh: number, dw: num
       const wx = ax.w[x];
       const top = src[r0 + x0] + (src[r0 + x1] - src[r0 + x0]) * wx;
       const bot = src[r1 + x0] + (src[r1 + x1] - src[r1 + x0]) * wx;
-      out[y * dw + x] = top + (bot - top) * wy;
+      values[x] = top + (bot - top) * wy;
     }
+    row(y, values);
   }
+}
+
+/** Plain bilinear resize of one `sw`×`sh` plane to `dw`×`dh` (see {@link bilinearRows}). */
+export function bilinearPlane(src: Float32Array, sw: number, sh: number, dw: number, dh: number): Float32Array {
+  const out = new Float32Array(dw * dh);
+  bilinearRows(src, sw, sh, dw, dh, (y, values) => out.set(values, y * dw));
   return out;
 }
