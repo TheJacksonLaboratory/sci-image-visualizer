@@ -6,6 +6,7 @@ import {
   CellSegmentToolService,
   minCellPixels,
   planViewTiles,
+  withinSizes,
 } from './cell-segment-tool.service';
 import { CachedImageData, CanvasToolHost } from '../tool-kit/canvas-tool';
 import { ICellSegmenter, CellSegmentation } from '../../contracts/cell-segmenter.contract';
@@ -453,5 +454,24 @@ describe('CellSegmentToolService.segmentView — tiles (A+B+C)', () => {
     const poly = get()[0].bounds as Polygon;
     // A traced outline has only whole-pixel corners; a smoothed one cuts them.
     expect(poly.xpoints.some((x) => !Number.isInteger(x))).toBe(true);
+  });
+});
+
+describe('withinSizes', () => {
+  // A 10 × 10 square: area 100 image pixels, in either winding.
+  const xs = [0, 10, 10, 0];
+  const ys = [0, 0, 10, 10];
+
+  it('keeps every cell when neither limit is set', () => {
+    expect(withinSizes(xs, ys, {})).toBe(true);
+    expect(withinSizes(xs, ys, { minAreaPx: 0, maxAreaPx: 0 })).toBe(true);
+  });
+
+  it('drops a cell smaller than the minimum or larger than the maximum', () => {
+    expect(withinSizes(xs, ys, { minAreaPx: 100 })).toBe(true);
+    expect(withinSizes(xs, ys, { minAreaPx: 101 })).toBe(false);
+    expect(withinSizes(xs, ys, { maxAreaPx: 100 })).toBe(true);
+    expect(withinSizes(xs, ys, { maxAreaPx: 99 })).toBe(false);
+    expect(withinSizes([...xs].reverse(), [...ys].reverse(), { minAreaPx: 50, maxAreaPx: 150 })).toBe(true);
   });
 });

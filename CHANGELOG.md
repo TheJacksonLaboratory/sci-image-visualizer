@@ -9,6 +9,16 @@ file was added.
 
 ## [Unreleased]
 
+### Added
+
+- Cell Segmentation dialog: **Maximum object size** and **Outline simplification** for every model's
+  automatic segmentation, next to the minimum size, and patho-sam's **Foreground smoothing** and
+  **Distance smoothing**. The sizes are in µm² and µm when the image reports its pixel size (with the
+  size in image pixels shown), else in image pixels, and no longer depend on the zoom.
+- Cellpose-SAM toolbar tool: **Minimum** and **Maximum cell size** in **Set cell diameter…**, in µm²
+  with a pixel size, else in pixels. `segmentViewCellpose` and `segmentRectanglesCellpose` take them as
+  `minAreaPx` / `maxAreaPx` (`CellposeRunOptions`).
+
 ### Changed
 
 - **The SAM segmentation dialog is now called Cell Segmentation** (Image view): its toolbar label,

@@ -365,28 +365,41 @@ describe('MicroSamToolContribution', () => {
     render();
     (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
     render();
-    expect(host.querySelectorAll('p-inputnumber').length).toBe(5);
+    // The model's four, then the object sizes and the outline simplification.
+    expect(host.querySelectorAll('p-inputnumber').length).toBe(7);
     const panel = TestBedPanel();
-    panel.setParam('minSize', 80);
+    panel.setParam('sigma', 2);
+    panel.setSize('maxSize', 900);
     render();
     click('Segment slice');
     await flush();
     expect(service.segmentAutomatically).toHaveBeenCalledWith(
       expect.anything(),
       '2d',
-      expect.objectContaining({ minSize: 80 }),
+      expect.objectContaining({ sigma: 2 }),
+      { minArea: 50, maxArea: 900, tolerance: 0 },
     );
     expect(message()).toBe('4 objects segmented.');
     click('Segment stack (3-D)');
     await flush();
-    expect(service.segmentAutomatically).toHaveBeenLastCalledWith(expect.anything(), '3d', DEFAULTS);
+    expect(service.segmentAutomatically).toHaveBeenLastCalledWith(
+      expect.anything(),
+      '3d',
+      DEFAULTS,
+      expect.anything(),
+    );
     // An emptied or negative field keeps the value.
-    panel.setParam('minSize', null);
-    panel.setParam('minSize', -3);
-    expect(panel.params['2d'].minSize).toBe(80);
+    panel.setParam('sigma', null);
+    panel.setParam('sigma', -3);
+    expect(panel.params['2d'].sigma).toBe(2);
+    panel.setSize('maxSize', -1);
+    expect(panel.sizes.maxSize).toBe(900);
+    panel.setSize('maxSize', 10);
+    expect(panel.sizesProblem()).toMatch(/below the minimum/);
     expect(button('Model defaults')).toBeDefined();
     click('Model defaults');
-    expect(panel.params['2d'].minSize).toBe(50);
+    expect(panel.params['2d'].sigma).toBe(DEFAULTS.sigma);
+    expect(panel.sizes).toEqual({ minSize: 50, maxSize: 0, simplify: 0 });
   });
 
   it('Click objects: a click on the view segments an object; Clear forgets the clicks', async () => {
@@ -440,8 +453,19 @@ describe('MicroSamToolContribution', () => {
     (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
     render();
     const labels = Array.from(host.querySelectorAll('.ms-params .sc-lbl')).map((l) => l.textContent?.trim());
-    expect(labels).toEqual(['Cell diameter (µm)', 'Cell threshold']);
+    expect(labels).toEqual([
+      'Cell diameter (µm)',
+      'Cell threshold',
+      'Minimum object size (µm²)',
+      'Maximum object size (µm²)',
+      'Outline simplification (µm)',
+    ]);
     expect(host.textContent).toContain('10 µm = 21 px at 0.48 µm per pixel');
+    // The sizes in µm reach the run in image pixels, with their pixels shown.
+    panel.setSize('maxSize', 48);
+    panel.setSize('simplify', 0.96);
+    expect(panel.sizeInPixels('maxSize')).toBe('= 208 px at 0.48 µm/px');
+    expect(panel.sizeInPixels('simplify')).toBe('= 2 px at 0.48 µm/px');
     panel.setCellposeParam('diameterUm', 0);
     expect(panel.diameterInPixels()).toBe('As it is (0.48 µm per pixel)');
   });
@@ -455,17 +479,24 @@ describe('MicroSamToolContribution', () => {
     (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
     render();
     const labels = Array.from(host.querySelectorAll('.ms-params .sc-lbl')).map((l) => l.textContent?.trim());
-    expect(labels).toEqual(['Cell diameter (px)', 'Cell threshold']);
+    expect(labels).toEqual([
+      'Cell diameter (px)',
+      'Cell threshold',
+      'Minimum object size (px)',
+      'Maximum object size (px)',
+      'Outline simplification (px)',
+    ]);
     panel.setCellposeParam('diameter', 24);
     panel.setCellposeParam('cellprobThreshold', -2);
     panel.setCellposeParam('cellprobThreshold', -9); // outside −6…6: kept
     click('Segment stack (3-D)');
     await flush();
-    expect(service.segmentCellpose).toHaveBeenCalledWith(expect.anything(), '3d', {
-      diameter: 24,
-      diameterUm: 10,
-      cellprobThreshold: -2,
-    });
+    expect(service.segmentCellpose).toHaveBeenCalledWith(
+      expect.anything(),
+      '3d',
+      { diameter: 24, diameterUm: 10, cellprobThreshold: -2 },
+      { minArea: 0, maxArea: 0, tolerance: 0 },
+    );
     expect(service.segmentAutomatically).not.toHaveBeenCalled();
     expect(message()).toBe('6 outlines segmented through the stack.');
     expect(button('Click objects')).toBeUndefined();
@@ -510,7 +541,12 @@ describe('MicroSamToolContribution', () => {
     expect(button('Apply to all slices')).toBeUndefined();
     click('Segment slice');
     await flush();
-    expect(service.segmentAutomatically).toHaveBeenCalledWith(expect.anything(), '2d', expect.anything());
+    expect(service.segmentAutomatically).toHaveBeenCalledWith(
+      expect.anything(),
+      '2d',
+      expect.anything(),
+      expect.anything(),
+    );
   });
 
   it('on a stack: the stack runs, 3-D parameters, propagation and every-slice classification', () => {
@@ -537,21 +573,38 @@ describe('MicroSamToolContribution', () => {
     (host.querySelector('.sc-disclosure') as HTMLButtonElement).click();
     render();
     const labels = Array.from(host.querySelectorAll('.ms-params .sc-lbl')).map((l) => l.textContent?.trim());
-    expect(labels).toEqual(['Foreground threshold', 'Centre distance', 'Boundary distance', 'Minimum size (px)']);
+    expect(labels).toEqual([
+      'Foreground threshold',
+      'Centre distance',
+      'Boundary distance',
+      'Foreground smoothing',
+      'Distance smoothing',
+      'Minimum object size (px)',
+      'Maximum object size (px)',
+      'Outline simplification (px)',
+    ]);
     panel.setDecoderParam('centerDistanceThreshold', 0.4);
     panel.setDecoderParam('foregroundThreshold', 1.5); // above 1: kept
-    panel.setDecoderParam('minSize', 30);
+    panel.setDecoderParam('distanceSmoothing', 2);
+    panel.setSize('minSize', 30);
+    panel.setSize('simplify', 1.5);
     click('Segment slice');
     await flush();
     expect(service.segmentWithDecoder).toHaveBeenCalledWith(
       expect.anything(),
       '2d',
-      expect.objectContaining({ centerDistanceThreshold: 0.4, foregroundThreshold: 0.5, minSize: 30 }),
+      expect.objectContaining({ centerDistanceThreshold: 0.4, foregroundThreshold: 0.5, distanceSmoothing: 2 }),
+      { minArea: 30, maxArea: 0, tolerance: 1.5 },
     );
     expect(message()).toBe('5 objects segmented.');
     click('Segment stack (3-D)');
     await flush();
-    expect(service.segmentWithDecoder).toHaveBeenLastCalledWith(expect.anything(), '3d', expect.anything());
+    expect(service.segmentWithDecoder).toHaveBeenLastCalledWith(
+      expect.anything(),
+      '3d',
+      expect.anything(),
+      expect.anything(),
+    );
     expect(service.segmentRectangles).not.toHaveBeenCalled();
     click('Model defaults');
     expect(panel.decoderParams.centerDistanceThreshold).toBe(0.5);
@@ -634,7 +687,8 @@ describe('MicroSamToolContribution', () => {
     const { service, host, teardown } = mount();
     TestBedPanel().setModel('microsam2-hvit-s-cells');
     expect(service.setModel).toHaveBeenCalledWith('microsam2-hvit-s-cells');
-    expect(service.autoDefaults).toHaveBeenCalledTimes(4);
+    // Each time: both dimensionalities' parameters, and the 2-D minimum size for the sizes.
+    expect(service.autoDefaults).toHaveBeenCalledTimes(6);
     expect(TestBedPanel().modelGroups.map((g) => g.items.length)).toEqual([2, 2, 1]);
     teardown();
     expect(host.childElementCount).toBe(0);

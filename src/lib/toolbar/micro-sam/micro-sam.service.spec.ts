@@ -322,6 +322,28 @@ describe('MicroSamService', () => {
     expect(s.get(2)).toHaveLength(2);
   });
 
+  it("the dialog's sizes, in image pixels, reach the model and the outlines in the frame's pixels", async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    (session.autoSegment as jest.Mock).mockImplementation(async () => ({
+      labels: centreAndCorner(),
+      width: S,
+      height: S,
+      depth: 1,
+    }));
+    // The area is read at 2 image px per frame px: the centred object, 8 × 8 frame px, is 256 image px.
+    const box = () => fakeViz([rect(100, 200, 32, 32)]).viz;
+    const sizes = (maxArea: number) => ({ minArea: 40, maxArea, tolerance: 0 });
+    expect(await service.segmentAutomatically(box(), '2d', params, sizes(200))).toBe(0);
+    // micro-sam2's own minimum, in frame pixels: 40 image px = 10.
+    expect(session.autoSegment).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ minSize: 10 }),
+      expect.anything(),
+    );
+    expect(await service.segmentAutomatically(box(), '2d', params, sizes(300))).toBe(1);
+  });
+
   it('automatic 2-D in drawn rectangles: each read with context, its objects those centred in it, whole', async () => {
     const { service, session } = setup();
     frames = stack(1);

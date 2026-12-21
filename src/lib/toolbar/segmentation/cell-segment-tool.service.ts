@@ -39,6 +39,24 @@ export function minCellPixels(diameter: number | null | undefined): number {
   return Math.max(10, Math.round(Math.PI * ((d * CELLPOSE_MIN_CELL_FRACTION) / 2) ** 2));
 }
 
+/**
+ * Whether a cell's outline (in full-resolution image coordinates) has an area within the run's
+ * `minAreaPx` and `maxAreaPx`, in image pixels.
+ */
+export function withinSizes(
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number>,
+  opts: Pick<CellSegmentRunOptions, 'minAreaPx' | 'maxAreaPx'>,
+): boolean {
+  const min = opts.minAreaPx ?? 0;
+  const max = opts.maxAreaPx ?? 0;
+  if (min <= 0 && max <= 0) return true;
+  let twice = 0;
+  for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) twice += xs[j] * ys[i] - xs[i] * ys[j];
+  const area = Math.abs(twice) / 2;
+  return area >= min && (max <= 0 || area <= max);
+}
+
 /** Options of a Cellpose run. */
 export interface CellSegmentRunOptions {
   /**
@@ -47,6 +65,10 @@ export interface CellSegmentRunOptions {
    * {@link CELLPOSE_TARGET_DIAMETER_PX}. Omitted or 0: the pixels as displayed.
    */
   diameterPx?: number | null;
+  /** Cells with a smaller area, in full-resolution image pixels, are dropped. */
+  minAreaPx?: number | null;
+  /** Cells with a larger area, in full-resolution image pixels, are dropped; omitted or 0: none. */
+  maxAreaPx?: number | null;
   /**
    * Identity of what is being segmented — the image and slice on screen. Read at the
    * start of the run and again before its cells are committed: a different value
@@ -176,6 +198,7 @@ export class CellSegmentToolService {
           for (const poly of polys) {
             const smooth = smoothPolygon(poly);
             const ring = frame.ringToData(smooth.xs, smooth.ys);
+            if (!withinSizes(ring.xs, ring.ys, opts)) continue;
             const color = rects[i].color || host.getShapeColor();
             cells.push(makeCellRegion(ring.xs, ring.ys, frame.holesToData(smooth.holes), color));
           }
@@ -273,6 +296,7 @@ export class CellSegmentToolService {
           for (const poly of labelsToPolygons(seg.labels, seg.width, seg.height, 0, 0, minSize)) {
             const smooth = smoothPolygon(poly);
             const ring = frame.ringToData(smooth.xs, smooth.ys);
+            if (!withinSizes(ring.xs, ring.ys, opts)) continue;
             const cell = makeCellRegion(ring.xs, ring.ys, frame.holesToData(smooth.holes));
             if (centreIn(cell, tile.core, tile.lastX, tile.lastY)) cells.push(cell);
           }

@@ -52,7 +52,17 @@ export interface ObjectPredictions {
 }
 
 export type MicroSamComputeRequest =
-  | { op: 'labelOutlines'; labels: Uint32Array; depth: number; frame: FrameMap; minSize: number }
+  | {
+      op: 'labelOutlines';
+      labels: Uint32Array;
+      depth: number;
+      frame: FrameMap;
+      minSize: number;
+      /** Objects with more pixels than this on a slice are dropped; 0 or absent keeps them. */
+      maxSize?: number;
+      /** Outline simplification in frame pixels; absent: the default smoothing. */
+      epsilon?: number;
+    }
   | { op: 'maskOutline'; mask: Uint8Array; frame: FrameMap }
   | {
       op: 'pixelSamples';
@@ -95,7 +105,7 @@ export async function runMicroSamCompute(
 ): Promise<MicroSamComputeResults[MicroSamComputeRequest['op']]> {
   switch (req.op) {
     case 'labelOutlines':
-      return labelOutlines(req.labels, req.depth, req.frame, req.minSize);
+      return labelOutlines(req.labels, req.depth, req.frame, req.minSize, req.maxSize, req.epsilon);
     case 'maskOutline':
       return maskOutline(req.mask, req.frame);
     case 'pixelSamples': {

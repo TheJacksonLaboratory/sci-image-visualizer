@@ -1,7 +1,7 @@
 import { Injectable, Inject, Optional } from '@angular/core';
 
 import { cropCachedRegion } from '../../toolbar/crop/slide-crop';
-import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
+import type { CellposeRunOptions, CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import * as Plotly from 'plotly.js-dist-min';
 import { Image } from 'image-js';
 import { HttpClient } from '@angular/common/http';
@@ -725,7 +725,7 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
   public segmentRectangles(): Promise<number> {
     return this.samTool.segmentBoxes(this.toolHost);
   }
-  public segmentRectanglesCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
+  public segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);
     return this.cellSegmentTool.segmentBoxes(this.toolHost, this.cellSegmenter, {
       ...opts,
@@ -736,7 +736,7 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
   public async cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     return cropCachedRegion(this.getCachedImageData(), this.activeFrameIndex(), box, z);
   }
-  public segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
+  public segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);
     return this.cellSegmentTool.segmentView(this, this.cellSegmenter, {
       ...opts,
