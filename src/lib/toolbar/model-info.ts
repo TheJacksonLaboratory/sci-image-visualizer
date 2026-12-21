@@ -27,8 +27,8 @@ export const MODEL_INFO: Record<string, string> = {
   'patho-sam-vit-b':
     '<b>patho-sam ViT-B</b><br>Histopathology finetuned (H&amp;E / stained tissue). ViT-Base ' +
     'encoder, GPU-accelerated. Use it for pathology slides — it segments tissue/nuclei better ' +
-    'than the microscopy models. Also segments every nucleus automatically in the SAM ' +
-    "segmentation dialog (micro-sam's instance decoder, ~22&nbsp;MB more, downloaded on first use).",
+    'than the microscopy models. Also segments every nucleus automatically in the Cell ' +
+    "Segmentation dialog (micro-sam's instance decoder, ~22&nbsp;MB more, downloaded on first use).",
   'patho-sam-vit-b-int8':
     '<b>patho-sam ViT-B (int8)</b><br>Same model, int8-quantized — ~100&nbsp;MB vs ' +
     '~180&nbsp;MB (smaller download). Runs on WASM (slower encode than the fp16 version); ' +

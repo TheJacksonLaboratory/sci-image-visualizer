@@ -26,12 +26,12 @@ export const MICRO_SAM_TOOL_ID = 'micro-sam';
 export class MicroSamToolContribution implements ToolbarDialogToolContribution {
   readonly kind = 'dialog' as const;
   readonly id = MICRO_SAM_TOOL_ID;
-  readonly label = 'SAM segmentation';
+  readonly label = 'Cell Segmentation';
   readonly icon = { pi: 'pi-sparkles' };
   readonly tooltip =
-    'SAM segmentation: micro-sam, patho-sam and Cellpose-SAM — automatic segmentation, propagation, tracking and classification';
+    'Cell Segmentation: micro-sam, patho-sam and Cellpose-SAM — automatic segmentation, propagation, tracking and classification';
   readonly order = 50;
-  readonly dialog = { title: 'SAM segmentation', width: '26rem' };
+  readonly dialog = { title: 'Cell Segmentation', width: '26rem' };
 
   constructor(
     private readonly service: MicroSamService,

@@ -4,7 +4,7 @@ import { MatrixFrame } from '../tool-kit/matrix-frame';
 
 /**
  * The SAM prompts' shared steps, data coordinates ↔ the encoded image's pixels: the toolbar's
- * Segment (box prompts) and point prompts, and the SAM segmentation dialog, which segments
+ * Segment (box prompts) and point prompts, and the Cell Segmentation dialog, which segments
  * rectangles the same way on the slice on screen or on every slice of a stack.
  */
 

@@ -107,9 +107,9 @@ field, in the unit the image supports:
 A diameter of 0 segments the pixels as displayed. The Cellpose-SAM model is large (about 588 MB) and
 downloads on first use.
 
-## SAM segmentation
+## Cell Segmentation
 
-<i class="pi pi-sparkles"></i> **SAM segmentation** opens a dialog over the Image view with micro-sam2 (SAM
+<i class="pi pi-sparkles"></i> **Cell Segmentation** opens a dialog over the Image view with micro-sam2 (SAM
 2.1 Hiera models fine-tuned by [micro-sam](https://github.com/computational-cell-analytics/micro-sam)),
 micro-sam and patho-sam (SAM 1), and Cellpose-SAM. It works on the **view on screen**: the area you see, as
 displayed or in the channels chosen (or the drawn rectangles in it, for automatic segmentation), cut out the
