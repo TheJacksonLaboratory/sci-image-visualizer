@@ -1,4 +1,4 @@
-import { PlotlyService } from './plotly.service';
+import type { PlotlyService } from './plotly.service';
 import { IRegionOverlay, RegionToolMode } from '../../contracts/region-overlay.contract';
 
 /**
