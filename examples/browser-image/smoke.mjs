@@ -2,14 +2,15 @@
 // `node examples/browser-image/smoke.mjs`. Serves the built dist and loads it in
 // chromium, failing on any console/page error or if <visualizer> doesn't render.
 //
-// One exception, and it is deliberate: a 4xx from the configured TILE SERVER on a
-// `spatial/` path is TOLERATED. The example's spatial gallery is data-driven — it asks
-// `/spatial/datasets` at startup and shows whatever the server reports, catching a failure
-// and simply offering no spatial entries. A tile server older than the spatial data plane
-// is therefore a SUPPORTED configuration, not a broken build; the browser still logs the
-// 404 as a console error, and failing on it blocks the Pages deploy over something the
-// application handles by design. Anything else from that origin, and any 4xx from the
-// locally served bundle, still fails.
+// One exception, and it is deliberate: a 4xx from the configured TILE SERVER on one of
+// the gallery's DISCOVERY routes is TOLERATED: a `spatial/` path, or `/stacks`. The
+// example's gallery is data-driven: at startup it asks `/spatial/datasets` and `/stacks`
+// and shows whatever the server reports, catching a failure and simply offering no
+// spatial or stack entries. A tile server older than those routes is therefore a
+// SUPPORTED configuration, not a broken build; the browser still logs the 404 as a
+// console error, and failing on it blocks the Pages deploy over something the application
+// handles by design. Anything else from that origin, and any 4xx from the locally served
+// bundle, still fails.
 // Catches white-page runtime failures (JIT-unavailable, CJS-interop, wrong Pages
 // base) that a green build hides. Honors PAGES_BASE so it probes the SAME subpath
 // the public deploy uses.
@@ -27,12 +28,13 @@ const TILE_ORIGIN = (() => {
   try { return new URL(process.env.VITE_TILE_SERVER ?? '').origin; } catch { return null; }
 })();
 
-/** A spatial-data-plane request the example is designed to survive losing. */
-function toleratedSpatial(url) {
+/** A gallery discovery request (spatial data plane, stacks) the example survives losing. */
+function toleratedDiscovery(url) {
   if (!TILE_ORIGIN || !url) return false;
   try {
     const u = new URL(url);
-    return u.origin === TILE_ORIGIN && /(^|\/)spatial(\/|$)/.test(u.pathname);
+    return u.origin === TILE_ORIGIN
+      && (/(^|\/)spatial(\/|$)/.test(u.pathname) || /\/stacks$/.test(u.pathname));
   } catch { return false; }
 }
 
@@ -62,7 +64,7 @@ try {
     // Playwright reports the failing request's URL as the message's location, which is
     // what lets an expected spatial 404 be told apart from a real script error.
     const at = m.location?.()?.url ?? '';
-    if (toleratedSpatial(at)) { tolerated.push(at); return; }
+    if (toleratedDiscovery(at)) { tolerated.push(at); return; }
     errors.push('console: ' + m.text());
   });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -132,9 +134,9 @@ try {
   await browser.close();
   console.log(`base: ${BASE} | rendered: ${rendered} | tiles: ${tiles} | dropdown: ${overlayOpts} | resize Δ: ${resizeDelta}px | h-overflow: ${hOverflow}px | col skew: ${colSkew}px | dcm tiles: ${dcmTiles} | dcm slice ok: ${dcmSliceOk}`);
   if (tolerated.length) {
-    // Reported, not silenced: the demo will show no spatial-omics folder until the tile
-    // server serves these routes, and that is worth seeing in the build log.
-    console.log('TOLERATED (tile server has no spatial data plane):\n  '
+    // Reported, not silenced: the demo will show no spatial-omics folder or server stacks
+    // until the tile server serves these routes, and that is worth seeing in the build log.
+    console.log('TOLERATED (tile server lacks these discovery routes):\n  '
       + [...new Set(tolerated)].join('\n  '));
   }
   if (errors.length) { console.log('ERRORS:\n  ' + errors.join('\n  ')); failed = true; }
