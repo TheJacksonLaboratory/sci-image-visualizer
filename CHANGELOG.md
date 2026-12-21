@@ -9,6 +9,8 @@ file was added.
 
 ## [Unreleased]
 
+## [0.24.0] — 2026-12-21
+
 ### Added
 
 - **micro-sam2 in the browser** (#137). Six micro-sam2 models (SAM 2.1 Hiera, fine-tuned by micro-sam:
@@ -3276,7 +3278,8 @@ Backfilled: 0.3.1 was published without an entry.
   napari-js WebGPU renderings, regions & annotation, channels/colormaps, and
   browser-side SAM and cellpose segmentation.
 
-[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.5...v0.23.0
 [0.22.5]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.4...v0.22.5
 [0.22.4]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.3...v0.22.4
