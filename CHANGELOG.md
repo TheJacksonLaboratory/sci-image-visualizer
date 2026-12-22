@@ -9,6 +9,8 @@ file was added.
 
 ## [Unreleased]
 
+## [0.25.0] — 2026-12-22
+
 ### Added
 
 - Cell Segmentation dialog: **Maximum object size** and **Outline simplification** for every model's
@@ -3306,7 +3308,8 @@ Backfilled: 0.3.1 was published without an entry.
   napari-js WebGPU renderings, regions & annotation, channels/colormaps, and
   browser-side SAM and cellpose segmentation.
 
-[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.5...v0.23.0
 [0.22.5]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.4...v0.22.5
