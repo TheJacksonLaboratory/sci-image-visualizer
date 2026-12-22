@@ -63,10 +63,23 @@ export interface IVertexEraserOptions {
  * vertex eraser, box zoom and SAM point prompts. Any other id (a region draw
  * mode such as `'drawrect'`, `'pan'`) arms none of them.
  */
-export type CanvasToolId = 'wand' | 'brush' | 'eraseVertex' | 'zoomToBox' | 'samPoint';
+export type CanvasToolId =
+  | 'wand'
+  | 'brush'
+  | 'eraseVertex'
+  | 'zoomToBox'
+  | 'samPoint'
+  /** The vertex tools: canvas tools on Plotly only (the OpenSeadragon and napari-js
+   *  region overlays handle these modes themselves). */
+  | 'drawpolygon'
+  | 'addpoint'
+  | 'deletepoint';
 
-/** Every {@link CanvasToolId}. */
+/** The canvas tools every backend has. */
 export const CANVAS_TOOL_IDS: readonly CanvasToolId[] = ['wand', 'brush', 'eraseVertex', 'zoomToBox', 'samPoint'];
+
+/** The vertex tools: canvas tools on Plotly only. */
+export const VERTEX_CANVAS_TOOL_IDS: readonly CanvasToolId[] = ['drawpolygon', 'addpoint', 'deletepoint'];
 
 /** Whether `id` names an on-canvas tool. */
 export function isCanvasToolId(id: string | null | undefined): id is CanvasToolId {

@@ -19,6 +19,9 @@ export interface ICoordinateTransform {
   dataLengthToScreen(dataLength: number): number;
   /** True once the viewport is laid out and conversions are valid. */
   isReady(): boolean;
+  /** Data coordinates -> client (mouse event) pixel: lets a tool draw shapes it
+   *  keeps in data coordinates (the Plotly polygon preview). */
+  dataToClient?(x: number, y: number): { x: number; y: number };
 }
 
 /** What a backend supplies so the tools can attach + convert coordinates. */

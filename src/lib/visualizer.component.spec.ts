@@ -2086,7 +2086,7 @@ describe('VisualizerComponent — context menu (characterization)', () => {
     ]);
   });
 
-  it('Heatmap (Plotly 2D), a merged region selected, Zoom selection armed: no vertex or Bézier items', () => {
+  it('Heatmap (Plotly 2D), a merged region selected, Zoom selection armed: vertex items, no Bézier items', () => {
     view(PlotType.HEATMAP);
     component['activeDragMode'] = 'zoom';
     const multi = new Region();
@@ -2114,6 +2114,7 @@ describe('VisualizerComponent — context menu (characterization)', () => {
       'Zoom to box',
       'Pan',
       ...TOOLS_2D,
+      ...VERTEX_TOOLS,
     ]);
   });
 

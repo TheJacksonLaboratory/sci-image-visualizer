@@ -18,6 +18,8 @@ export class PlotlyRegionOverlay implements IRegionOverlay {
   setMode(mode: RegionToolMode): void {
     // 'select' is a neutral mode for Plotly (no drag mode); region selection is
     // driven by the table / active-shape sampling, so just clear the drag mode.
+    // The vertex modes (drawpolygon/addpoint/deletepoint) clear it too: canvas tools
+    // (VertexEditTool) take the pointer for them.
     const dragMode =
       mode === 'drawrect'
         ? 'drawrect'

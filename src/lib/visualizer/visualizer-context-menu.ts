@@ -7,7 +7,7 @@ import { MultiPolygon, Polygon, Rectangle, Region } from '../models/region';
 export interface ContextMenuState {
   /** 2D view (region tools, step zoom) vs a 3D scene (camera modes). */
   isHeatmap: boolean;
-  /** The built-in type on screen; the Image view adds the vertex and Bézier items. */
+  /** The built-in type on screen; the Image view adds the Bézier items. */
   basePlotType: PlotType;
   activeDragMode: string | null;
   activeSurface3dMode: string;
@@ -96,16 +96,12 @@ export function buildContextMenu(state: ContextMenuState, actions: ContextMenuAc
     toggle('Rectangle', 'pi pi-stop', 'drawrect'),
     toggle('Wand', 'wand-icon', 'wand'),
     toggle('Vertex eraser', 'pi pi-eraser', 'eraseVertex'),
+    // Every 2D view edits vertices: the OpenSeadragon and napari-js overlays themselves,
+    // Plotly through its vertex canvas tools.
+    toggle('Polygon (click vertices)', 'polygon-vertices-icon', 'drawpolygon'),
+    toggle('Add vertex', 'vertex-add-icon', 'addpoint'),
+    toggle('Delete vertex', 'vertex-delete-icon', 'deletepoint'),
   );
-  // Vertex editing runs on the OpenSeadragon overlay, which backs the Image plot
-  // type. Hidden for other 2D types (Plotly), where these modes are no-ops.
-  if (isImageView) {
-    items.push(
-      toggle('Polygon (click vertices)', 'polygon-vertices-icon', 'drawpolygon'),
-      toggle('Add vertex', 'vertex-add-icon', 'addpoint'),
-      toggle('Delete vertex', 'vertex-delete-icon', 'deletepoint'),
-    );
-  }
   return items;
 }
 

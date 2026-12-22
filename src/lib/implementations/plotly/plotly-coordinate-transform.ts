@@ -32,6 +32,16 @@ export class PlotlyCoordinateTransform implements ICoordinateTransform {
     };
   }
 
+  dataToClient(x: number, y: number): { x: number; y: number } {
+    const { xaxis, yaxis } = this.axes();
+    const rect = this.getContainer()?.getBoundingClientRect();
+    if (!xaxis || !yaxis || !rect) return { x: NaN, y: NaN };
+    return {
+      x: rect.left + xaxis._offset + xaxis.l2p(x),
+      y: rect.top + yaxis._offset + yaxis.l2p(y),
+    };
+  }
+
   dataLengthToScreen(dataLength: number): number {
     const { xaxis } = this.axes();
     if (!xaxis) return 0;
