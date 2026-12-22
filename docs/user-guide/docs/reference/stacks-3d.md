@@ -59,14 +59,11 @@ While a 3D view builds, a badge at the bottom centre shows what is happening ("B
 | --- | --- |
 | <i class="pi pi-search"></i> **Zoom** | Zooms the camera. |
 | <i class="pi pi-arrows-alt"></i> **Pan** | Moves the camera sideways. |
-| <i class="pi pi-globe"></i> **Orbital rotation** | Rotates freely. |
-| <i class="pi pi-sync"></i> **Turntable rotation** | Rotates around the vertical axis. The default. |
+| <i class="pi pi-globe"></i> **Orbital rotation** | Rotates freely around the screen's axes, in any direction. |
+| <i class="pi pi-sync"></i> **Turntable rotation** | Rotates around the vertical axis and tilts, with no limit. Sets a scene leaning after an orbital rotation upright. The default. |
 | <i class="pi pi-home"></i> **Reset camera to default** | (button) Fits the scene again. |
 
 The mouse wheel zooms in every camera mode.
-
-!!! note
-    In the WebGPU 3D views, **Orbital rotation** and **Turntable rotation** behave the same: both rotate.
 
 ### Axes, wireframe and resolution
 

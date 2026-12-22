@@ -679,6 +679,7 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     this.syncAnnotations();
     this.updateCells3d();
     this.plotly.setPlotType(plotType);
+    this.napari.setPlotType(plotType);
   }
   /** @deprecated Use `getSurface3dControls()`. */
   setSurfaceDragMode(mode: string): void {
