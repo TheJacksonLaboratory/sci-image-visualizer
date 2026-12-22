@@ -19,10 +19,10 @@ release.
 
 ## Draw a precise polygon
 
-1. Click ![](../assets/icons/polygon-vertices.svg){ .siv-icon } **Draw a polygon** (Image view).
+1. Click ![](../assets/icons/polygon-vertices.svg){ .siv-icon } **Draw a polygon**.
 2. Click to place each vertex.
-3. Click the first vertex again (within about 8 pixels of it) to close the polygon. At least 3 vertices
-   are needed.
+3. Click the first vertex again (within about 8 pixels of it), or double-click, to close the polygon. At
+   least 3 vertices are needed.
 
 ## Draw an open line
 

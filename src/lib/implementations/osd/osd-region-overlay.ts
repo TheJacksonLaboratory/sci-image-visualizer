@@ -31,7 +31,14 @@ import {
   styleRegionShape,
   vertexMarker,
 } from './osd-region-overlay-draw';
-import { EDIT_TOL_PX, EditZone, ZONE_CURSOR, rectZone, resizeRect } from '../../region-overlay/region-hit-test';
+import {
+  DOUBLE_CLICK_MS,
+  EDIT_TOL_PX,
+  EditZone,
+  ZONE_CURSOR,
+  rectZone,
+  resizeRect,
+} from '../../region-overlay/region-hit-test';
 
 /**
  * The shared region store as the overlay needs it: the cross-backend
@@ -83,6 +90,8 @@ export class OsdRegionOverlay implements IRegionOverlay {
   private freehandDragging = false;
   /** True while placing a click-to-add polygon ('drawpolygon' mode). */
   private drawingPolygon = false;
+  /** The last 'drawpolygon' click (time, screen position), to close on a double-click. */
+  private lastPolygonClick: { t: number; x: number; y: number } | null = null;
   /** Last element-pixel point appended, to thin the freehand path. */
   private lastFreehandPx: { x: number; y: number } | null = null;
   /**
@@ -573,10 +582,21 @@ export class OsdRegionOverlay implements IRegionOverlay {
   /**
    * Click-to-place polygon ('drawpolygon'): the first click starts the
    * polygon, each subsequent click adds a vertex, and clicking near the first
-   * vertex (with at least 3 placed) closes and commits it.
+   * vertex or double-clicking (with at least 3 placed) closes and commits it.
    */
   private onDrawPolygonClick(e: any): void {
     const pt = this.toImage(e.position);
+    // A double-click closes it too: its first click already placed the last vertex.
+    const t = e.originalEvent?.timeStamp ?? Date.now();
+    const last = this.lastPolygonClick;
+    this.lastPolygonClick = { t, x: e.position.x, y: e.position.y };
+    const near = !!last && Math.hypot(e.position.x - last.x, e.position.y - last.y) <= EDIT_TOL_PX;
+    const double = near && t - last!.t <= DOUBLE_CLICK_MS;
+    if (this.drawingPolygon && double && this.polyPoints.length >= 3) {
+      this.lastPolygonClick = null;
+      this.commitPolygon(true);
+      return;
+    }
     if (!this.drawingPolygon) {
       this.polyPoints = [pt];
       this.drawingPolygon = true;

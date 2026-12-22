@@ -77,9 +77,9 @@ The mouse wheel always zooms in 3D. Details in [Stacks, volumes and 3D](stacks-3
 | **Draw a polyline** | ![](../assets/icons/polyline.svg){ .siv-icon } | ++p++ | Drag to draw an open line. |
 | **Draw a freeform region** | <i class="pi pi-pencil"></i> | ++f++ | Drag to draw a closed shape. |
 | **Brush** | ![](../assets/icons/paintbrush.svg){ .siv-icon } | — | Paint a region; ++shift++ erases. Shows a **Size** slider. |
-| **Draw a polygon** | ![](../assets/icons/polygon-vertices.svg){ .siv-icon } | — | Click each vertex; click the first point to close. Image view. |
-| **Add a vertex** | ![](../assets/icons/vertex-add.svg){ .siv-icon } | — | Click an edge of the selected polygon. Image view. |
-| **Delete a vertex** | ![](../assets/icons/vertex-delete.svg){ .siv-icon } | — | Click a vertex of the selected polygon. Image view. |
+| **Draw a polygon** | ![](../assets/icons/polygon-vertices.svg){ .siv-icon } | — | Click each vertex; click the first point (or double-click) to close. |
+| **Add a vertex** | ![](../assets/icons/vertex-add.svg){ .siv-icon } | — | Click an edge of the selected polygon. |
+| **Delete a vertex** | ![](../assets/icons/vertex-delete.svg){ .siv-icon } | — | Click a vertex of the selected polygon. |
 | **Wand** | ![](../assets/icons/wand.svg){ .siv-icon } | ++w++ | Grow a region from similar pixels. Shows a **Sens.** slider. |
 | **Vertex eraser** | <i class="pi pi-eraser"></i> | ++e++ | Remove vertices under a circle cursor. Shows a **Radius** slider. |
 | **Undo** | ![](../assets/icons/undo.svg){ .siv-icon } | ++ctrl+z++ | Undo the last region action (up to 10). |

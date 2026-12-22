@@ -101,6 +101,35 @@ describe('OsdRegionOverlay — vertex tools', () => {
     expect(poly.xpoints).toEqual([0, 10, 5]);
   });
 
+  it('drawpolygon: a double-click closes it on the vertex it placed', () => {
+    overlay.setMode('drawpolygon');
+    const h = handlers();
+    const at = (x: number, y: number, t: number) =>
+      h.clickHandler({ position: { x, y }, originalEvent: { timeStamp: t } });
+    at(0, 0, 0);
+    at(40, 0, 1000);
+    at(40, 40, 2000);
+    at(0, 40, 3000);
+    at(0, 40, 3200); // second click of the double-click
+    const regions = store.getRegions();
+    expect(regions.length).toBe(1);
+    const poly = regions[0].bounds as Polygon;
+    expect(poly.closed).toBe(true);
+    expect(poly.xpoints).toEqual([0, 40, 40, 0]);
+  });
+
+  it('drawpolygon: two slow clicks on one spot are not a double-click', () => {
+    overlay.setMode('drawpolygon');
+    const h = handlers();
+    const at = (x: number, y: number, t: number) =>
+      h.clickHandler({ position: { x, y }, originalEvent: { timeStamp: t } });
+    at(0, 0, 0);
+    at(40, 0, 1000);
+    at(40, 40, 2000);
+    at(40, 40, 3000);
+    expect(store.getRegions().length).toBe(0);
+  });
+
   it('drawline: the first vertex is the press, the second the release, whatever lies between', () => {
     overlay.setMode('drawline');
     const h = handlers();

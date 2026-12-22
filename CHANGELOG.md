@@ -17,6 +17,11 @@ file was added.
   `LineString`). New `RegionToolMode` `'drawline'`; Plotly's `drawline` shapes are read as two-vertex lines.
 - Region Editor table: a line or polyline shows its **length** (px, or µm / mm with a pixel size) instead of
   an area; the column is titled **Length**, or **Surface / Length** on a mixed page (#153).
+- **Draw a polygon**, **Add a vertex** and **Delete a vertex** in every 2D view (#153): Heatmap and Contour
+  (Plotly) get them as canvas tools, and the toolbar and canvas context menu now offer them in Spatial omics
+  2D and the napari-js image too; they were only in the Image view and the slice editor. A double-click now
+  also closes a polygon in the Image view, as it already did in napari-js. New
+  `ICoordinateTransform.dataToClient` (optional) and `VERTEX_CANVAS_TOOL_IDS`.
 
 ### Changed
 

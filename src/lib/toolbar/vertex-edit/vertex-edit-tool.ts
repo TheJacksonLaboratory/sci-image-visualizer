@@ -2,7 +2,7 @@ import type { CanvasToolId } from '../../contracts/display-types';
 import { Polygon, Region } from '../../models/region';
 import { makePolygon } from '../../models/polygon-factory';
 import { hitHandle, nearestEdge, ringOf, ToScreen } from '../../region-overlay/region-geometry';
-import { EDIT_TOL_PX } from '../../region-overlay/region-hit-test';
+import { DOUBLE_CLICK_MS, EDIT_TOL_PX } from '../../region-overlay/region-hit-test';
 import { CanvasToolHost, ICanvasTool } from '../tool-kit/canvas-tool';
 import { ToolOverlayCanvas } from '../tool-kit/tool-overlay';
 
@@ -22,9 +22,6 @@ export interface VertexEditTarget {
 
 /** The modes this tool serves. */
 export type VertexEditMode = Extract<CanvasToolId, 'drawpolygon' | 'addpoint' | 'deletepoint'>;
-
-/** Two presses this close in time (ms) and place are a double-click. */
-const DOUBLE_CLICK_MS = 350;
 
 /**
  * Polygon, Add a vertex and Delete a vertex as an on-canvas tool, for the backends whose
