@@ -9,6 +9,13 @@ file was added.
 
 ## [Unreleased]
 
+### Changed
+
+- **The SAM segmentation dialog is now called Cell Segmentation** (Image view): its toolbar label,
+  tooltip and dialog title, and the user guide's sections about it. Its toolbar button shows
+  Cellpose-SAM's cells icon instead of the sparkles. Nothing else changes: the tool's id, its
+  models and the API keep their names.
+
 ## [0.24.0] — 2026-12-21
 
 ### Added

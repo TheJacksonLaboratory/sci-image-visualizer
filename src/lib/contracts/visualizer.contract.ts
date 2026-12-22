@@ -385,7 +385,7 @@ export interface IToolController {
    * Channels `channels` of the `rect` area (full-resolution pixels) of slice `z`, each as a
    * gray plane of `width × height` bytes: the channel's own 8-bit values, without the
    * display's tints, windows or hidden channels. For tools that work on chosen channels
-   * (the SAM segmentation dialog). Null when the image has no channels to read. Optional.
+   * (the Cell Segmentation dialog). Null when the image has no channels to read. Optional.
    */
   readChannelRegion?(
     rect: ChannelRect,

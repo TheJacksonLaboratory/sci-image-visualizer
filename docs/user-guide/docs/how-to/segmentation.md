@@ -61,9 +61,9 @@ Set the diameter to 0 to segment the pixels as displayed.
     view was too large to read at the cells' best scale: zoom in, or draw rectangles. A run can be undone
     in one step with ++ctrl+z++.
 
-## Segment, follow and classify with SAM segmentation
+## Segment, follow and classify with Cell Segmentation
 
-Click <i class="pi pi-sparkles"></i> **SAM segmentation** at the start of the toolbar (Image view). A dialog
+Click ![](../assets/icons/cells.svg){ .siv-icon } **Cell Segmentation** at the start of the toolbar (Image view). A dialog
 opens; it stays open while you change slices. Choose a model at the top:
 
 - a **micro-sam2** model segments automatically, takes clicks and follows objects through a stack with

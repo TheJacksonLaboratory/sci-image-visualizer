@@ -1,5 +1,5 @@
 // Fetch micro-sam's own sample images (micro_sam/sample_data.py) and lay them out for this
-// server, so the viewer's micro-sam ("SAM segmentation") dialog can be tried on the data
+// server, so the viewer's micro-sam ("Cell Segmentation") dialog can be tried on the data
 // micro-sam's tutorials and GIFs use:
 //
 //   node scripts/fetch-microsam-samples.mjs [--cache samples-cache] [--stacks <dir>] [--cogs <dir>]

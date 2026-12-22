@@ -7,6 +7,7 @@ import type {
 } from '../../contracts/toolbar-tool.contract';
 import { MicroSamPanelComponent } from './micro-sam-panel.component';
 import { MicroSamService } from './micro-sam.service';
+import { CELLPOSE_ICON_SRC } from '../segmentation/cellpose-tool.contribution';
 
 /** The micro-sam tool's id among the toolbar tools. */
 export const MICRO_SAM_TOOL_ID = 'micro-sam';
@@ -26,12 +27,12 @@ export const MICRO_SAM_TOOL_ID = 'micro-sam';
 export class MicroSamToolContribution implements ToolbarDialogToolContribution {
   readonly kind = 'dialog' as const;
   readonly id = MICRO_SAM_TOOL_ID;
-  readonly label = 'SAM segmentation';
-  readonly icon = { pi: 'pi-sparkles' };
+  readonly label = 'Cell Segmentation';
+  readonly icon = { src: CELLPOSE_ICON_SRC };
   readonly tooltip =
-    'SAM segmentation: micro-sam, patho-sam and Cellpose-SAM — automatic segmentation, propagation, tracking and classification';
+    'Cell Segmentation: micro-sam, patho-sam and Cellpose-SAM — automatic segmentation, propagation, tracking and classification';
   readonly order = 50;
-  readonly dialog = { title: 'SAM segmentation', width: '26rem' };
+  readonly dialog = { title: 'Cell Segmentation', width: '26rem' };
 
   constructor(
     private readonly service: MicroSamService,
