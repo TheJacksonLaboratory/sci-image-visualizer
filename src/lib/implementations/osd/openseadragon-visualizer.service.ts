@@ -38,7 +38,7 @@ import { ICoordinateTransform } from '../../contracts/coordinate-transform.contr
 import { OsdCoordinateTransform } from './osd-coordinate-transform';
 import { OsdViewportAdapter } from './osd-viewport';
 import { OsdNavigatorChrome } from './osd-navigator-chrome';
-import { PlotModeViewport } from '../../contracts/plot-type-contribution.contract';
+import { PlotModeRect, PlotModeViewport } from '../../contracts/plot-type-contribution.contract';
 import { elementToImage } from './osd-coords';
 import { buildOsdTileSource, planTiledMount } from './osd-tile-source';
 import { SliceCache } from './slice-cache';
@@ -149,7 +149,15 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
   private readonly chrome = new OsdNavigatorChrome({
     viewer: () => this.viewer,
     plotDiv: () => this.plotDiv,
+    fitInitialView: () => {
+      if (!this.initialView) return false;
+      this.showImageRect(this.initialView);
+      return true;
+    },
   });
+  /** The image area the view opened on (kept from another backend), held so the
+   *  open-time refits fit it rather than the whole image; cleared on reset. */
+  private initialView: PlotModeRect | null = null;
 
   /** Overall deadline for the /tiles/info poll loop. An uncached whole-slide
    *  image (e.g. .ndpi) is cached server-side first (GCS->PVC), which can take
@@ -600,6 +608,7 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
     /* host re-drives plot() via the image-info stream */
   }
   reset(): void {
+    this.initialView = null;
     this.destroyViewer();
     this.simple.reset();
   }
@@ -611,6 +620,16 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
   }
   autoscale(): void {
     this.viewport.goHome();
+  }
+  /** The image area on screen (level-0 px), kept when the view switches to Plotly. */
+  getVisibleImageRect(): PlotModeRect | null {
+    return this.viewport.visibleImageRect();
+  }
+  /** Show an image area at once (no animation), e.g. the one Plotly showed before a switch;
+   *  the refits while the new viewer's layout settles keep it (see OsdNavigatorChrome). */
+  showImageRect(rect: PlotModeRect): void {
+    this.initialView = rect;
+    this.viewport.applyZoomToBox([rect.x, rect.x + rect.width, rect.y + rect.height, rect.y], true);
   }
   zoomIn(): void {
     this.viewport.zoomBy(1);

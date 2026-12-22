@@ -7,6 +7,9 @@ export interface OsdChromeHost {
   viewer(): OpenSeadragon.Viewer | null;
   /** The DOM id OSD is mounted in. */
   plotDiv(): string;
+  /** Fit the view the image should open on instead of the whole image (an area kept
+   *  from another backend); false when there is none. */
+  fitInitialView?(): boolean;
 }
 
 /**
@@ -61,7 +64,7 @@ export class OsdNavigatorChrome {
     // on the first frame after 'open'.
     const refit = () =>
       quiet(() => {
-        this.host.viewer()?.viewport.goHome(true);
+        if (!this.host.fitInitialView?.()) this.host.viewer()?.viewport.goHome(true);
         // The navigator was sized in the Viewer constructor — BEFORE the
         // layout settled — so its element can carry a stale (even
         // wrong-aspect) size that floats the visible minimap above the

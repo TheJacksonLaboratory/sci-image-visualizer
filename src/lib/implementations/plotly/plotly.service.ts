@@ -22,6 +22,7 @@ import { SamPointToolService } from '../../toolbar/segmentation/sam-point-tool.s
 import { CellSegmentToolService } from '../../toolbar/segmentation/cell-segment-tool.service';
 import { ICellSegmenter, CELL_SEGMENTER } from '../../contracts/cell-segmenter.contract';
 import { PlotType, PLOT_TYPE_DESCRIPTORS, PlotTypeDescriptor } from '../../contracts/plot-type';
+import type { PlotModeRect } from '../../contracts/plot-type-contribution.contract';
 import {
   PLOTLY_PLOT_TYPE_IMPLS,
   PlotlyPlotTypeImpl,
@@ -141,6 +142,13 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
    */
   imageInfo!: IImageInfo;
   private plotType!: PlotType;
+  /** The whole image as last plotted, so Fit to view can bring it back over a zoom crop. */
+  private fullImage: { loaded: any; info: IImageInfo } | null = null;
+  /** Whether the plot shows a high-definition zoom crop rather than the whole image. */
+  private zoomCropShown = false;
+  /** The plot type on screen: `plotType` follows the selection at once, before a switch
+   *  away from Plotly has torn the plot down (see getVisibleImageRect). */
+  private plottedType: PlotType | null = null;
 
   private onPlotMouseDown: (() => void) | null = null;
 
@@ -360,6 +368,9 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
     if (!inPlace) this.canvasTools.resetAll();
     this.renderGen++;
     this.zoom.zoomCoordinates = [];
+    this.fullImage = { loaded: imageLoaded, info: imageInfo };
+    this.zoomCropShown = false;
+    this.plottedType = plotType;
     const trueImageSize = [0, imageInfo.trueImageSize[0], 0, imageInfo.trueImageSize[1]]; // [x0, x1, y0, y1]
     // Save the current image's regions and pull in any cached regions for the
     // image we're about to display, before Plotly.newPlot reads the shape projection.
@@ -653,9 +664,51 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
     return null;
   }
 
-  /** Autoscale the plot (see PlotlyZoomController). */
+  /**
+   * Fit the whole image into the view. Over a high-definition zoom crop the plot
+   * holds only the crop, so the whole image is plotted again first: autoscaling
+   * the crop alone kept the view on it.
+   */
   public autoscale() {
+    const full = this.fullImage;
+    if (this.zoomCropShown && full && this.plotDiv) {
+      void this.plot(this.plotDiv, full.loaded, full.info, this.screenHeight, this.plotType, true).then(() =>
+        this.zoom.autoscale(),
+      );
+      return;
+    }
     this.zoom.autoscale();
+  }
+
+  /** Whether `type` (default: the selected one) lays the image out on image-aligned 2D axes. */
+  private isImageAligned(type: PlotType | null = this.plotType): boolean {
+    if (!type) return false;
+    const impl = PLOTLY_PLOT_TYPE_IMPLS[type];
+    return impl ? impl.layoutKind === '2d-image' : type === PlotType.HEATMAP;
+  }
+
+  /** The image area on screen (level-0 px, clamped to the image), from the axis ranges;
+   *  null outside the image-aligned 2D plot types. */
+  public getVisibleImageRect(): PlotModeRect | null {
+    const size = this.trueImgSize;
+    if (!size || !this.liveGd() || !this.isImageAligned(this.plottedType)) return null;
+    const axes = this.liveGd()?._fullLayout;
+    const xr = axes?.xaxis?.range;
+    const yr = axes?.yaxis?.range;
+    const z = xr && yr ? [xr[0], xr[1], yr[0], yr[1]] : this.zoom.zoomCoordinates;
+    if (z.length < 4) return { x: size[0], y: size[2], width: size[1] - size[0], height: size[3] - size[2] };
+    const x0 = Math.max(size[0], Math.min(z[0], z[1]));
+    const x1 = Math.min(size[1], Math.max(z[0], z[1]));
+    const y0 = Math.max(size[2], Math.min(z[2], z[3]));
+    const y1 = Math.min(size[3], Math.max(z[2], z[3]));
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  }
+
+  /** Zoom to an image area (level-0 px), re-fetched at high definition like a box zoom. */
+  public showImageRect(rect: PlotModeRect): void {
+    if (!this.trueImgSize || !this.isImageAligned()) return;
+    this.zoom.applyZoomToBox([rect.x, rect.x + rect.width, rect.y + rect.height, rect.y]);
   }
 
   /** Re-apply the image layout at the current height, over the zoom box if any. */
@@ -838,6 +891,7 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
     fileName?: string,
   ): { rendered: Promise<unknown>; reapplyRange: boolean } {
     const impl = PLOTLY_PLOT_TYPE_IMPLS[this.plotType];
+    this.zoomCropShown = true;
     const target: FramePlot = {
       plotDiv: this.plotDiv,
       urls: this.urls,
