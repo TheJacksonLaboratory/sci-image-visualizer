@@ -26,9 +26,14 @@ release.
 
 ## Draw an open line
 
-Press ++l++ (or click ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline**) and drag. The line
-is not closed. It has no area, is exported as a GeoJSON `LineString`, and is left out of merges and other
-area operations.
+For a straight line, click ![](../assets/icons/line.svg){ .siv-icon } **Draw a line**, press where the line
+starts, drag, and release where it ends. The line has a vertex at each end.
+
+For a traced line, press ++l++ (or click ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline**)
+and drag.
+
+Neither line is closed. A line has no area: it is drawn as an outline even when selected, is exported as
+a GeoJSON `LineString`, and is left out of merges and other area operations.
 
 ## Outline an object automatically with the wand
 

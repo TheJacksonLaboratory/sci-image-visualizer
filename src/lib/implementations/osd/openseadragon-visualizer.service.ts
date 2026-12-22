@@ -78,6 +78,7 @@ const OSD_TILES_INFO_POLL_INTERVAL_MS = 1500;
 const OVERLAY_MODES = new Set<RegionToolMode>([
   'drawrect',
   'drawclosedpath',
+  'drawline',
   'drawopenpath',
   'drawpolygon',
   'addpoint',

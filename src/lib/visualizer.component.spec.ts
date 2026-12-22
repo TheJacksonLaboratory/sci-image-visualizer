@@ -2033,6 +2033,7 @@ describe('VisualizerComponent — context menu (characterization)', () => {
     'Select',
     'Freeform',
     'Brush',
+    'Line',
     'Polyline',
     'Rectangle',
     'Wand',

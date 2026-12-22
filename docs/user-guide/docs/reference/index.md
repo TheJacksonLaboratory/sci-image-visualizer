@@ -18,7 +18,7 @@ see [How-to guides](../how-to/index.md).
 
 | Page | Covers |
 | --- | --- |
-| [Region tools](region-tools.md) | Selection, rectangle, polyline, freeform, polygon, brush, wand, vertex tools, undo |
+| [Region tools](region-tools.md) | Selection, rectangle, line, polyline, freeform, polygon, brush, wand, vertex tools, undo |
 | [Region actions](region-actions.md) | Merge, ungroup, inverse, simplify, Bézier conversion |
 | [Region Editor](region-editor.md) | The region table, class tree, bulk edits, 3D class surfaces |
 | [Annotation classes](annotation-classes.md) | Class colours, presets, Manage dialog, persistence |

@@ -25,7 +25,9 @@ export class PlotlyRegionOverlay implements IRegionOverlay {
           ? 'drawclosedpath'
           : mode === 'drawopenpath'
             ? 'drawopenpath'
-            : false;
+            : mode === 'drawline'
+              ? 'drawline'
+              : false;
     this.plotly.setDragMode(dragMode);
   }
 

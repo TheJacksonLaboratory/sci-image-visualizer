@@ -9,6 +9,18 @@ file was added.
 
 ## [Unreleased]
 
+### Added
+
+- **Draw a line** region tool (#153), before **Draw a polyline**: press where the line starts, drag, and
+  release where it ends, for a straight line with a vertex at each end. In every view that has the
+  polyline tool, and in the canvas context menu. It is an open line like a polyline (a GeoJSON
+  `LineString`). New `RegionToolMode` `'drawline'`; Plotly's `drawline` shapes are read as two-vertex lines.
+
+### Fixed
+
+- **A selected polyline is no longer filled** (#153). The Image view filled the area between a selected
+  polyline's ends, in both region looks; an open line or polyline is now only outlined.
+
 ## [0.25.0] — 2026-12-22
 
 ### Added

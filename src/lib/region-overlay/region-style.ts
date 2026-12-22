@@ -46,12 +46,27 @@ export interface ShapePaint {
   strokeWidth: number;
 }
 
-/** The paint of a region of colour `color`, selected or not, in `style`. */
+/** Whether `region` is an open line or polyline: it encloses no area, so it is never filled. */
+export function isOpenRegion(region: Region): boolean {
+  return region.bounds instanceof Polygon && region.bounds.closed === false;
+}
+
+/**
+ * The paint of a region of colour `color`, selected or not, in `style`. An `open` region (a line or
+ * polyline) gets the same outline but never a fill: filling an open SVG path fills the area between
+ * its two ends.
+ */
 export function shapePaint(
   color: string,
   selected: boolean,
   style: RegionStyle = DEFAULT_REGION_STYLE,
+  open = false,
 ): ShapePaint {
+  const paint = closedShapePaint(color, selected, style);
+  return open ? { ...paint, fill: 'none', fillOpacity: 0 } : paint;
+}
+
+function closedShapePaint(color: string, selected: boolean, style: RegionStyle): ShapePaint {
   if (!isFilled(style)) {
     return selected
       ? { fill: color, fillOpacity: 0.35, stroke: color, strokeWidth: 4 }

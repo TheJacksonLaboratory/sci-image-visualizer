@@ -91,6 +91,7 @@ export function buildContextMenu(state: ContextMenuState, actions: ContextMenuAc
     toggle('Select', 'pi pi-arrow-up-right', 'select'),
     toggle('Freeform', 'pi pi-pencil', 'drawclosedpath'),
     toggle('Brush', 'brush-icon', 'brush'),
+    toggle('Line', 'line-icon', 'drawline'),
     toggle('Polyline', 'polyline-icon', 'drawopenpath'),
     toggle('Rectangle', 'pi pi-stop', 'drawrect'),
     toggle('Wand', 'wand-icon', 'wand'),

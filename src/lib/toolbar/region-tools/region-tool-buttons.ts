@@ -11,7 +11,7 @@ export interface RegionToolButton {
   /** An SVG under `assets/plotting/`, recoloured for its on/off state. */
   img?: string;
   /** `not3d`: absent from the 3D cloud's screen-space lasso (no raster to
-   *  sample / an open polyline is no region); `vertex`: needs a backend with a
+   *  sample / an open line or polyline is no region); `vertex`: needs a backend with a
    *  vertex-editing overlay (OSD + napari-js image). */
   gate?: 'not3d' | 'vertex';
   /** The tool's parameter slider, shown while it is active. */
@@ -31,6 +31,13 @@ export const REGION_TOOL_BUTTONS: readonly RegionToolButton[] = [
     label: 'Draw a rectangle',
     icon: 'pi pi-stop',
     tooltip: 'Draw a rectangular region (<kbd>r</kbd>)',
+  },
+  {
+    mode: 'drawline',
+    label: 'Draw a line',
+    img: 'line.svg',
+    gate: 'not3d',
+    tooltip: 'Draw a line: press at one end, drag, and release at the other',
   },
   {
     mode: 'drawopenpath',

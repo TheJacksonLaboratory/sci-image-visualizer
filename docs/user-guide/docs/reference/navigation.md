@@ -76,7 +76,7 @@ Right-click the image to open a menu with:
    group, Ungroup, Inverse, Simplify, Convert to Bézier / polygon, Delete region. See
    [Region actions](region-actions.md).
 2. **View**: Autoscale, Zoom selection (not in the Image view), Zoom to box, Pan, Zoom in, Zoom out.
-3. **Tools**: Select, Freeform, Brush, Polyline, Rectangle, Wand, Vertex eraser, and in the Image view
+3. **Tools**: Select, Freeform, Brush, Line, Polyline, Rectangle, Wand, Vertex eraser, and in the Image view
    Polygon (click vertices), Add vertex, Delete vertex. The active tool is highlighted.
 
 In 3D views the menu lists the camera modes (Zoom, Pan, Orbital rotation, Turntable rotation) and Reset

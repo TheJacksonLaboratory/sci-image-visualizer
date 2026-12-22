@@ -1,5 +1,12 @@
 import { MultiPolygon, Polygon, Rectangle, Region } from '../models/region';
-import { DEFAULT_HIGHLIGHT, DEFAULT_REGION_STYLE, labelFits, regionLabelSpots, shapePaint } from './region-style';
+import {
+  DEFAULT_HIGHLIGHT,
+  DEFAULT_REGION_STYLE,
+  isOpenRegion,
+  labelFits,
+  regionLabelSpots,
+  shapePaint,
+} from './region-style';
 
 const square = (x: number, y: number, s: number): Polygon =>
   Object.assign(new Polygon(), { xpoints: [x, x + s, x + s, x], ypoints: [y, y, y + s, y + s], npoints: 4 });
@@ -22,6 +29,28 @@ describe('region-style', () => {
     expect(sel.fill).toBe(DEFAULT_HIGHLIGHT);
     expect(sel.fillOpacity).toBe(0.85);
     expect(sel.strokeWidth).toBe(2);
+  });
+
+  it('never fills an open line or polyline, selected or not, in either look', () => {
+    const filled = { ...DEFAULT_REGION_STYLE, fillOpacity: 0.7, stroke: '#333' };
+    for (const style of [DEFAULT_REGION_STYLE, filled]) {
+      for (const selected of [false, true]) {
+        const open = shapePaint('#f00', selected, style, true);
+        const closed = shapePaint('#f00', selected, style);
+        expect(open).toEqual({ ...closed, fill: 'none', fillOpacity: 0 });
+      }
+    }
+  });
+
+  it('knows an open polyline from a closed shape', () => {
+    const open = Object.assign(new Region(), {
+      bounds: Object.assign(new Polygon(), { xpoints: [0, 5], ypoints: [0, 5], npoints: 2, closed: false }),
+    });
+    const closed = Object.assign(new Region(), { bounds: square(0, 0, 4) });
+    const rect = Object.assign(new Region(), {
+      bounds: Object.assign(new Rectangle(), { x: 0, y: 0, width: 1, height: 1 }),
+    });
+    expect([open, closed, rect].map(isOpenRegion)).toEqual([true, false, false]);
   });
 
   it('labels a rectangle at its centre and each part of a multipolygon at its pole', () => {

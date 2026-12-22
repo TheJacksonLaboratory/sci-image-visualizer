@@ -29,6 +29,7 @@ export interface ActiveToolRecord {
 const REGION_MODES: ReadonlySet<string> = new Set([
   'drawrect',
   'drawclosedpath',
+  'drawline',
   'drawopenpath',
   'select',
   'drawpolygon',

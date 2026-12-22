@@ -101,6 +101,45 @@ describe('OsdRegionOverlay — vertex tools', () => {
     expect(poly.xpoints).toEqual([0, 10, 5]);
   });
 
+  it('drawline: the first vertex is the press, the second the release, whatever lies between', () => {
+    overlay.setMode('drawline');
+    const h = handlers();
+    h.pressHandler({ position: { x: 2, y: 3 } });
+    h.dragHandler({ position: { x: 40, y: 5 } });
+    h.dragHandler({ position: { x: 12, y: 30 } });
+    h.releaseHandler({ position: { x: 20, y: 25 } });
+    const regions = store.getRegions();
+    expect(regions.length).toBe(1);
+    const p = regions[0].bounds as Polygon;
+    expect(p.closed).toBe(false);
+    expect(p.xpoints).toEqual([2, 20]);
+    expect(p.ypoints).toEqual([3, 25]);
+  });
+
+  it('drawline: a click without a drag draws nothing', () => {
+    overlay.setMode('drawline');
+    const h = handlers();
+    h.pressHandler({ position: { x: 5, y: 5 } });
+    h.releaseHandler({ position: { x: 6, y: 5 } });
+    expect(store.getRegions().length).toBe(0);
+  });
+
+  it('a selected open polyline is outlined, never filled', () => {
+    overlay.setMode('drawopenpath');
+    const h = handlers();
+    h.pressHandler({ position: { x: 0, y: 0 } });
+    h.dragHandler({ position: { x: 20, y: 0 } });
+    h.dragHandler({ position: { x: 20, y: 20 } });
+    h.releaseHandler({ position: { x: 20, y: 20 } }); // selected once drawn
+    for (const fillOpacity of [0, 0.7]) {
+      store.setRegionStyle({ fillOpacity });
+      overlay.redraw();
+      const line = ((overlay as any).svg as SVGSVGElement).querySelector('polyline')!;
+      expect(line.getAttribute('fill')).toBe('none');
+      expect(line.getAttribute('fill-opacity')).toBe('0');
+    }
+  });
+
   it('select: dragging a vertex moves just that vertex', () => {
     const id = store.addRegion(triRegion()); // addRegion selects it
     overlay.setMode('select');

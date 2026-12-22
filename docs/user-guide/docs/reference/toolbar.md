@@ -73,6 +73,7 @@ The mouse wheel always zooms in 3D. Details in [Stacks, volumes and 3D](stacks-3
 | **Open the Region Editor** | ![](../assets/icons/region-editor.svg){ .siv-icon } | — | Opens the [Region Editor](region-editor.md) as a floating dialog. |
 | **Selection mode** | <i class="pi pi-arrow-up-right"></i> | ++s++ | Neutral mode: select, move and reshape regions. |
 | **Draw a rectangle** | <i class="pi pi-stop"></i> | ++r++ | Drag to draw a rectangle. |
+| **Draw a line** | ![](../assets/icons/line.svg){ .siv-icon } | — | Press at one end, drag, release at the other: a straight two-vertex line. |
 | **Draw a polyline** | ![](../assets/icons/polyline.svg){ .siv-icon } | ++l++ | Drag to draw an open line. |
 | **Draw a freeform region** | <i class="pi pi-pencil"></i> | ++f++ | Drag to draw a closed shape. |
 | **Brush** | ![](../assets/icons/paintbrush.svg){ .siv-icon } | — | Paint a region; ++shift++ erases. Shows a **Size** slider. |

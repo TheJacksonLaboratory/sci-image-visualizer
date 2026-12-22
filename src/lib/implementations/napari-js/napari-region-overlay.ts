@@ -245,7 +245,7 @@ export class NapariRegionOverlay implements IRegionOverlay {
       this.draftRect = { x0: ix, y0: iy, x1: ix, y1: iy };
       this.drawing = true;
       this.svg.setPointerCapture(e.pointerId);
-    } else if (this.mode === 'drawclosedpath' || this.mode === 'drawopenpath') {
+    } else if (this.mode === 'drawclosedpath' || this.mode === 'drawopenpath' || this.mode === 'drawline') {
       this.draftPath = [[ix, iy]];
       this.drawing = true;
       this.svg.setPointerCapture(e.pointerId);
@@ -278,6 +278,9 @@ export class NapariRegionOverlay implements IRegionOverlay {
     if (this.draftRect) {
       this.draftRect.x1 = ix;
       this.draftRect.y1 = iy;
+    } else if (this.draftPath && this.mode === 'drawline') {
+      // A line: its first vertex where the button went down, its second under the pointer.
+      this.draftPath = [this.draftPath[0], [ix, iy]];
     } else if (this.draftPath) {
       const step = FREEHAND_STEP_PX * this.projection.worldPerCanvasPixel();
       const last = this.draftPath[this.draftPath.length - 1];
@@ -328,6 +331,17 @@ export class NapariRegionOverlay implements IRegionOverlay {
       this.draftRect = null;
       const min = MIN_RECT_DRAG_PX * this.projection.worldPerCanvasPixel();
       if (w >= min && h >= min) this.commitRectangle(x, y, w, h);
+    } else if (this.draftPath && this.mode === 'drawline') {
+      // The second vertex is where the button is released; a click (no drag) draws nothing.
+      const [x0, y0] = this.draftPath[0];
+      const [x1, y1] = this.projection.toImage(e.clientX, e.clientY);
+      this.draftPath = null;
+      const min = MIN_RECT_DRAG_PX * this.projection.worldPerCanvasPixel();
+      const ends: Array<[number, number]> = [
+        [x0, y0],
+        [x1, y1],
+      ];
+      if (Math.hypot(x1 - x0, y1 - y0) >= min) this.commitPolygon(ends, false);
     } else if (this.draftPath) {
       const pts = this.draftPath;
       this.draftPath = null;
