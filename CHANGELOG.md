@@ -26,6 +26,11 @@ file was added.
   Cellpose-SAM's cells icon instead of the sparkles. Nothing else changes: the tool's id, its
   models and the API keep their names.
 
+### Fixed
+
+- **Channels & Histogram:** the colormap list no longer gets cut off at the bottom of the
+  dialog. It now opens on top of the dialog, upward when there is no room below.
+
 ## [0.24.0] — 2026-12-21
 
 ### Added
