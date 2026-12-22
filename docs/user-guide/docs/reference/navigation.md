@@ -12,7 +12,7 @@ open quickly.
 
 | Action | How |
 | --- | --- |
-| Pan | Drag the image (no tool active, or **Pan** ++p++). |
+| Pan | Drag the image (no tool active, or **Pan** ++h++). |
 | Zoom with the mouse | Scroll the wheel or trackpad. Zoom follows the pointer. |
 | Click to zoom | Click the image to zoom in toward the clicked point. Disabled while a region tool is active, and in the Spatial omics views. |
 | Zoom one step | **Zoom in** / **Zoom out** buttons, or ++plus++ / ++minus++ (×1.3 about the centre). |
@@ -56,7 +56,7 @@ stays while you switch images.
 | --- | --- |
 | Zoom to an area | **Zoom drag** <i class="pi pi-search"></i> or **Zoom box** ++b++, then drag. |
 | Zoom one step | Buttons, ++plus++ / ++minus++, or the mouse wheel (one step per wheel notch, about the centre). |
-| Pan | **Pan** ++p++, then drag. |
+| Pan | **Pan** ++h++, then drag. |
 | See the whole image | **Fit to view**, or **Autoscale** in the right-click menu. |
 
 After each zoom, in single-image mode, the visible area is re-fetched at screen resolution (high-definition

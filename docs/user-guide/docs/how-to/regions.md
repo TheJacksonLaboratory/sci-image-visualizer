@@ -26,10 +26,10 @@ release.
 
 ## Draw an open line
 
-For a straight line, click ![](../assets/icons/line.svg){ .siv-icon } **Draw a line**, press where the line
-starts, drag, and release where it ends. The line has a vertex at each end.
+For a straight line, press ++l++ (or click ![](../assets/icons/line.svg){ .siv-icon } **Draw a line**), press
+where the line starts, drag, and release where it ends. The line has a vertex at each end.
 
-For a traced line, press ++l++ (or click ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline**)
+For a traced line, press ++p++ (or click ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline**)
 and drag.
 
 Neither line is closed. A line has no area: it is drawn as an outline even when selected, is exported as

@@ -37,14 +37,14 @@ export const REGION_TOOL_BUTTONS: readonly RegionToolButton[] = [
     label: 'Draw a line',
     img: 'line.svg',
     gate: 'not3d',
-    tooltip: 'Draw a line: press at one end, drag, and release at the other',
+    tooltip: 'Draw a line (<kbd>l</kbd>): press at one end, drag, and release at the other',
   },
   {
     mode: 'drawopenpath',
     label: 'Draw a polyline',
     img: 'polyline.svg',
     gate: 'not3d',
-    tooltip: 'Draw a polyline (<kbd>l</kbd>)',
+    tooltip: 'Draw a polyline (<kbd>p</kbd>)',
   },
   {
     mode: 'drawclosedpath',

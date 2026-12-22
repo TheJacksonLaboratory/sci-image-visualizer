@@ -49,8 +49,8 @@ Selected regions are drawn thicker and filled. The selection is shared with the 
 | Tool | Key | How to draw | Result |
 | --- | --- | --- | --- |
 | <i class="pi pi-stop"></i> **Draw a rectangle** | ++r++ | Click and drag. | Rectangle |
-| ![](../assets/icons/line.svg){ .siv-icon } **Draw a line** | — | Press where the line starts, drag, and release where it ends. | Straight open line with two vertices (a GeoJSON `LineString`) |
-| ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline** | ++l++ | Click and drag. | Open line (exported as a GeoJSON `LineString`) |
+| ![](../assets/icons/line.svg){ .siv-icon } **Draw a line** | ++l++ | Press where the line starts, drag, and release where it ends. | Straight open line with two vertices (a GeoJSON `LineString`) |
+| ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline** | ++p++ | Click and drag. | Open line (exported as a GeoJSON `LineString`) |
 | <i class="pi pi-pencil"></i> **Draw a freeform region** | ++f++ | Click and drag; the shape closes when you release. | Polygon |
 | ![](../assets/icons/polygon-vertices.svg){ .siv-icon } **Draw a polygon** | — | Click to place each vertex; click the first point again to close (at least 3 vertices). | Polygon |
 

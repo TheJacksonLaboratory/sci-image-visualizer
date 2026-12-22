@@ -13,10 +13,15 @@ file was added.
 
 - **Draw a line** region tool (#153), before **Draw a polyline**: press where the line starts, drag, and
   release where it ends, for a straight line with a vertex at each end. In every view that has the
-  polyline tool, and in the canvas context menu. It is an open line like a polyline (a GeoJSON
+  polyline tool, and in the canvas context menu; shortcut **L**. It is an open line like a polyline (a GeoJSON
   `LineString`). New `RegionToolMode` `'drawline'`; Plotly's `drawline` shapes are read as two-vertex lines.
 - Region Editor table: a line or polyline shows its **length** (px, or µm / mm with a pixel size) instead of
   an area; the column is titled **Length**, or **Surface / Length** on a mixed page (#153).
+
+### Changed
+
+- Shortcuts: **P** is now **Draw a polyline** (was **L**), **L** **Draw a line**, and **H** **Pan** (was **P**)
+  (#153).
 
 ### Fixed
 

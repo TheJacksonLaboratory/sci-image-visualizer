@@ -2178,14 +2178,15 @@ describe('VisualizerComponent — shortcut map (characterization)', () => {
     target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
 
   it.each([
-    ['p', 'pan'],
+    ['h', 'pan'],
     ['b', 'zoomToBox'],
     ['r', 'drawrect'],
     ['f', 'drawclosedpath'],
     ['w', 'wand'],
     ['e', 'eraseVertex'],
     ['s', 'select'],
-    ['l', 'drawopenpath'],
+    ['l', 'drawline'],
+    ['p', 'drawopenpath'],
   ])('%s toggles %s', (key, mode) => {
     press({ key });
     expect(toggle).toHaveBeenCalledWith(mode);
