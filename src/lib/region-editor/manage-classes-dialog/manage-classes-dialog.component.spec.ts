@@ -1,3 +1,4 @@
+import { ChangeDetectorRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
@@ -80,6 +81,70 @@ describe('ManageClassesDialogComponent', () => {
     input.value = 'Necrosis';
     input.dispatchEvent(new Event('input'));
     expect(emitted.at(-1)!.classes[0].name).toBe('Necrosis');
+  });
+
+  describe('with many classes', () => {
+    const many = (n: number): PresetSet => ({
+      ...draft,
+      classes: Array.from({ length: n }, (_, i) => ({ name: `C${i}`, color: '#123456' })),
+    });
+    const shown = () =>
+      Array.from(document.querySelectorAll('.manage-class-row input[placeholder="Class name"]')).map(
+        (el) => (el as HTMLInputElement).value,
+      );
+    const open = async (set: PresetSet) => {
+      fixture.componentRef.setInput('draft', set);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('builds only one page of rows, and pages through the rest', async () => {
+      await open(many(2500));
+      expect(document.querySelectorAll('.manage-class-row').length).toBe(10);
+      expect(document.querySelector('.manage-classes-paginator .p-paginator-current')?.textContent?.trim()).toBe(
+        '1–10 of 2500',
+      );
+      dialog['onPage']({ first: 20, rows: 20 });
+      fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck(); // as the paginator's click does
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(shown()).toEqual(Array.from({ length: 20 }, (_, i) => `C${20 + i}`));
+    });
+
+    it('edits and removals on a later page touch the right class', () => {
+      fixture.componentRef.setInput('draft', many(25));
+      fixture.detectChanges();
+      dialog['onPage']({ first: 10, rows: 10 });
+      const row = dialog['pageClasses'][2]; // the 13th class
+      expect(row.i).toBe(12);
+      dialog['patchClass'](row.i, { name: 'Renamed' });
+      expect(emitted.at(-1)!.classes[12].name).toBe('Renamed');
+      dialog['removeClass'](row.i);
+      expect(emitted.at(-1)!.classes.map((c) => c.name)).not.toContain('Renamed');
+      expect(emitted.at(-1)!.classes).toHaveLength(24);
+    });
+
+    it('Add class turns to the last page; emptying the last page goes back one', () => {
+      fixture.componentRef.setInput('draft', many(20));
+      fixture.detectChanges();
+      dialog['addClass']();
+      expect(dialog['first']).toBe(20);
+      expect(dialog['pageClasses'].map((r) => r.c.name)).toEqual(['']);
+      dialog['removeClass'](20);
+      expect(dialog['first']).toBe(10);
+    });
+
+    it('opens on the first page again', () => {
+      fixture.componentRef.setInput('draft', many(30));
+      fixture.detectChanges();
+      dialog['onPage']({ first: 20, rows: 10 });
+      fixture.componentRef.setInput('visible', false);
+      fixture.detectChanges();
+      fixture.componentRef.setInput('visible', true);
+      fixture.detectChanges();
+      expect(dialog['first']).toBe(0);
+    });
   });
 
   it('footer buttons emit reset / export / apply', () => {

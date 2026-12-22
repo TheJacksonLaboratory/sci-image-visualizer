@@ -1,10 +1,19 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  EventEmitter,
+  Input,
+  OnChanges,
+  Output,
+  SimpleChanges,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { SharedModule } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { PaginatorModule } from 'primeng/paginator';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TooltipModule } from 'primeng/tooltip';
 
@@ -17,6 +26,9 @@ import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker
  * plus reset / import / export. The editor owns the draft (`[(draft)]`); every
  * edit here emits a new draft object (nothing is changed in place), and Apply
  * asks the editor to persist it.
+ *
+ * The classes are paged: only one page of rows (each with its colour picker) is built, so a set of
+ * thousands of classes (an atlas's, or auto-added ones) opens at once instead of freezing the page.
  */
 @Component({
   selector: 'region-manage-classes-dialog',
@@ -27,6 +39,7 @@ import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker
     CheckboxModule,
     DialogModule,
     InputTextModule,
+    PaginatorModule,
     SelectButtonModule,
     TooltipModule,
     HexColorPickerComponent,
@@ -35,7 +48,7 @@ import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker
   styleUrls: ['./manage-classes-dialog.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ManageClassesDialogComponent {
+export class ManageClassesDialogComponent implements OnChanges {
   /** The dialog is open. */
   @Input() visible = false;
   /** The dialog was closed (`false`); two-way with {@link visible}. */
@@ -55,17 +68,51 @@ export class ManageClassesDialogComponent {
   /** Export clicked. */
   @Output() export = new EventEmitter<void>();
 
+  /** The class rows per page, and the choices. */
+  protected rows = 10;
+  protected readonly rowsPerPageOptions = [10, 20, 50];
+  /** Index of the first class on the page shown. */
+  protected first = 0;
+
+  /** The classes on the page shown, with their index in the whole set. */
+  protected get pageClasses(): { c: ClassPreset; i: number }[] {
+    const classes = this.draft?.classes ?? [];
+    return classes.slice(this.first, this.first + this.rows).map((c, k) => ({ c, i: this.first + k }));
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    // Each opening starts on the first page; an edit (a new draft) keeps the page, in range.
+    if (changes['visible'] && this.visible) this.first = 0;
+    this.clampFirst();
+  }
+
+  protected onPage(event: { first?: number; rows?: number }): void {
+    this.rows = event.rows ?? this.rows;
+    this.first = event.first ?? 0;
+  }
+
+  /** Back onto the last page when it ran out of classes (a removal). */
+  private clampFirst(): void {
+    const n = this.draft?.classes.length ?? 0;
+    const last = n > 0 ? Math.floor((n - 1) / this.rows) * this.rows : 0;
+    if (this.first > last) this.first = last;
+  }
+
   protected readonly matchModeOptions = [
     { label: 'Exact', value: 'exact' },
     { label: 'Normalized', value: 'normalized' },
   ];
 
+  /** A new, empty class at the end; the page turns to it. */
   protected addClass(): void {
     this.update((d) => ({ classes: [...d.classes, { name: '', color: '#888888', source: 'user' }] }));
+    const n = this.draft?.classes.length ?? 0;
+    this.first = Math.floor((n - 1) / this.rows) * this.rows;
   }
 
   protected removeClass(i: number): void {
     this.update((d) => ({ classes: d.classes.filter((_, k) => k !== i) }));
+    this.clampFirst();
   }
 
   protected patchClass(i: number, patch: Partial<ClassPreset>): void {

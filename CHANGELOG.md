@@ -25,6 +25,10 @@ file was added.
 - Region Editor table: a polyline no longer shows an area (the shoelace of its open outline), and areas,
   lengths and volumes are in µm / mm units whenever the viewer's scale bar knows the pixel size, not
   only when the image metadata declares it (#153).
+- Region Editor paginator: stays on one line, and its rows-per-page list opens over the editor instead of
+  being cut off by it (#153).
+- **Manage annotation classes** opens at once with thousands of classes: the class rows are paged (10, 20 or
+  50 per page) instead of all being built when the dialog opens, which froze the page (#153).
 
 ## [0.25.0] — 2026-12-22
 

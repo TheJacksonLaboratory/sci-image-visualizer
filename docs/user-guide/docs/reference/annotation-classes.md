@@ -49,7 +49,8 @@ it automatically.
 | Section | What it does |
 | --- | --- |
 | Class rows | A colour swatch, the **Class name** (type it exactly as it appears in your data) and <i class="pi pi-trash"></i> **Remove class**. |
-| **Add class** | Adds a row (grey). |
+| **Add class** | Adds a row (grey), on the last page. |
+| Paginator | With more than 10 classes, the rows are shown 10, 20 or 50 at a time. |
 | **Fallback palette** | Colours given to classes not in the list. Remove one with ×, add one with +. |
 | **Auto-add detected classes to this list as they appear** | Adds unknown classes found in loaded files to the list (off by default). |
 | **Label matching** | **Exact** (default) or **Normalized**: ignores case and surrounding spaces, so `tumor` matches `Tumor`. |
