@@ -204,11 +204,14 @@
           per-channel pseudo-colour presets above. -->
     @if (!multichannel) {
       <div class="ch-display">
+        <!-- appendTo="body": the dialog's content scrolls (overflow: auto), so a panel left
+             inside it is clipped at the dialog's bottom edge; on the body it overlays the dialog. -->
         <p-treeSelect
           [options]="colormapOptions"
           [(ngModel)]="selectedColormap"
           [selectionMode]="'single'"
           placeholder="Colormap"
+          appendTo="body"
           [scrollHeight]="'300px'"
           pTooltip="Color Lookup Tables"
           tooltipPosition="bottom"
