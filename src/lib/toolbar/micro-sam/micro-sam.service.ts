@@ -66,6 +66,7 @@ import { SimpleSliceAccessService } from '../../implementations/simple-slice-acc
 import { sliceFileReader } from './slice-files';
 import { ChannelReader, FramePixels, StackFrames, openStackFrames, stackBounds } from './stack-frames';
 import { autoSegmentDefaults } from './unisam2-postprocess';
+import { type ImageSizes, inFramePixels } from './object-sizes';
 
 /** A class of the pixel or object classifier. `id` is 1-based and stable. */
 export interface MicroSamClass {
@@ -403,6 +404,7 @@ export class MicroSamService {
     viz: MicroSamTarget,
     dims: '2d' | '3d',
     params: SamAutoSegmentParams,
+    sizes?: ImageSizes,
   ): Promise<number | undefined> {
     const task = dims === '2d' ? 'segmenting the slice' : 'segmenting the stack in 3-D';
     return this.run('Segmenting…', task, async (session, signal) => {
@@ -411,22 +413,32 @@ export class MicroSamService {
           `${this.getModel().label} has no automatic segmentation: choose a micro-sam2 model or Cellpose-SAM.`,
         );
       }
-      return this.segmentAreas(viz, dims, params.minSize, signal, async (frames, i, n, say) => {
-        if (dims === '2d' || frames.depth === 1) {
-          say('Segmenting…');
-          const embedding = await session.embed(await frames.read(frames.current), { signal });
-          return { ...(await session.autoSegment(embedding, params, { signal })), base: frames.current };
-        }
-        say('Reading the stack…');
-        const bounds = await stackBounds(frames, 8, signal);
-        say(`Segmenting ${frames.depth} slices…`);
-        const out = await session.autoSegmentVolume(frames.depth, frames.read, params, {
-          bounds,
-          signal,
-          onProgress: (f) => this.runProgress$.next((i + f) / n),
-        });
-        return { ...out, base: 0 };
-      });
+      // With sizes, the minimum is the dialog's (in the frame's pixels) and the outlines' own.
+      const floor = sizes ? 0 : params.minSize;
+      return this.segmentAreas(
+        viz,
+        dims,
+        floor,
+        signal,
+        async (frames, i, n, say) => {
+          if (dims === '2d' || frames.depth === 1) {
+            say('Segmenting…');
+            const embedding = await session.embed(await frames.read(frames.current), { signal });
+            const at = sizes ? { ...params, minSize: inFramePixels(sizes, frameScale(frames)).minSize } : params;
+            return { ...(await session.autoSegment(embedding, at, { signal })), base: frames.current };
+          }
+          say('Reading the stack…');
+          const bounds = await stackBounds(frames, 8, signal);
+          say(`Segmenting ${frames.depth} slices…`);
+          const out = await session.autoSegmentVolume(frames.depth, frames.read, params, {
+            bounds,
+            signal,
+            onProgress: (f) => this.runProgress$.next((i + f) / n),
+          });
+          return { ...out, base: 0 };
+        },
+        sizes,
+      );
     });
   }
 
@@ -500,6 +512,7 @@ export class MicroSamService {
     viz: MicroSamTarget,
     dims: '2d' | '3d',
     params: SamDecoderSegmentParams,
+    sizes?: ImageSizes,
   ): Promise<number | undefined> {
     const task = dims === '2d' ? 'segmenting the slice' : 'segmenting the stack';
     return this.run('Segmenting…', task, async (session, signal) => {
@@ -507,16 +520,23 @@ export class MicroSamService {
         throw new Error(`${this.getModel().label} has no automatic segmentation.`);
       }
       // Pieces under a few pixels are noise, whatever micro-sam's minimum size (0 by default).
-      const minSize = Math.max(params.minSize, DECODER_MIN_OUTLINE);
-      return this.segmentAreas(viz, dims, minSize, signal, (frames, i, n, say) =>
-        this.labelEachSlice(frames, dims, i, n, say, async (z) => {
-          if (dims === '2d' || frames.depth === 1) say('Segmenting…');
-          const embedding = await session.embed(await frames.read(z), { signal });
-          return session.segmentInstances(embedding, params, {
-            signal,
-            onProgress: (f) => this.status.progress$.next(f < 1 ? f : -1),
-          });
-        }),
+      const minSize = sizes ? DECODER_MIN_OUTLINE : Math.max(params.minSize, DECODER_MIN_OUTLINE);
+      return this.segmentAreas(
+        viz,
+        dims,
+        minSize,
+        signal,
+        (frames, i, n, say) =>
+          this.labelEachSlice(frames, dims, i, n, say, async (z) => {
+            if (dims === '2d' || frames.depth === 1) say('Segmenting…');
+            const embedding = await session.embed(await frames.read(z), { signal });
+            const at = sizes ? { ...params, minSize: inFramePixels(sizes, frameScale(frames)).minSize } : params;
+            return session.segmentInstances(embedding, at, {
+              signal,
+              onProgress: (f) => this.status.progress$.next(f < 1 ? f : -1),
+            });
+          }),
+        sizes,
       );
     });
   }
@@ -558,7 +578,12 @@ export class MicroSamService {
    * overlap ({@link stitchSlices}), so an object keeps its id through the stack. Rectangles
    * drawn on the slice are segmented and replaced as with the SAM models.
    */
-  segmentCellpose(viz: MicroSamTarget, dims: '2d' | '3d', params: CellposeParams): Promise<number | undefined> {
+  segmentCellpose(
+    viz: MicroSamTarget,
+    dims: '2d' | '3d',
+    params: CellposeParams,
+    sizes?: ImageSizes,
+  ): Promise<number | undefined> {
     const cellpose = this.cellpose;
     const task =
       dims === '2d' ? 'segmenting the slice with Cellpose-SAM' : 'segmenting the stack with Cellpose-SAM';
@@ -566,23 +591,30 @@ export class MicroSamService {
       if (!cellpose) throw new Error('Cellpose-SAM is not available here.');
       // µm with the image's pixel size, else pixels; in image pixels either way.
       const diameterPx = cellposeDiameterPx(params, currentMicronsPerPixel(viz));
-      return this.segmentAreas(viz, dims, CELLPOSE_MIN_SIZE, signal, async (frames, i, n, say) => {
-        // The frames are read at their own scale.
-        const diameter = diameterPx > 0 ? (diameterPx * frames.width) / frames.rect.width : undefined;
-        const segment = async (z: number) => {
-          const out = await cellpose.segmentCells(
-            await frames.read(z),
-            {
-              onProgress: (f) => this.status.progress$.next(f < 1 ? f : -1),
-              onStatus: (t) => say(t),
-            },
-            { diameter, cellprobThreshold: params.cellprobThreshold, signal },
-          );
-          signal.throwIfAborted();
-          return out;
-        };
-        return this.labelEachSlice(frames, dims, i, n, say, segment);
-      });
+      return this.segmentAreas(
+        viz,
+        dims,
+        CELLPOSE_MIN_SIZE,
+        signal,
+        async (frames, i, n, say) => {
+          // The frames are read at their own scale.
+          const diameter = diameterPx > 0 ? (diameterPx * frames.width) / frames.rect.width : undefined;
+          const segment = async (z: number) => {
+            const out = await cellpose.segmentCells(
+              await frames.read(z),
+              {
+                onProgress: (f) => this.status.progress$.next(f < 1 ? f : -1),
+                onStatus: (t) => say(t),
+              },
+              { diameter, cellprobThreshold: params.cellprobThreshold, signal },
+            );
+            signal.throwIfAborted();
+            return out;
+          };
+          return this.labelEachSlice(frames, dims, i, n, say, segment);
+        },
+        sizes,
+      );
     });
   }
 
@@ -601,12 +633,13 @@ export class MicroSamService {
     minSize: number,
     signal: AbortSignal,
     labelsOf: AreaLabeller,
+    sizes?: ImageSizes,
   ): Promise<number> {
     const boxes = promptBoxes(viz);
     const areas: (Region | null)[] = boxes.length ? boxes : [null];
     const added = new Map<number, Region[]>();
     const done: SegmentedArea[] = [];
-    const run = { viz, dims, minSize, signal, labelsOf, view: viz.getDisplayedSourceRect?.() ?? null };
+    const run = { viz, dims, minSize, sizes, signal, labelsOf, view: viz.getDisplayedSourceRect?.() ?? null };
     let nextId = nextObjectId(viz);
     for (const [i, box] of areas.entries()) {
       signal.throwIfAborted();
@@ -637,6 +670,8 @@ export class MicroSamService {
       viz: MicroSamTarget;
       dims: '2d' | '3d';
       minSize: number;
+      /** The dialog's object sizes and outline simplification, in image pixels. */
+      sizes?: ImageSizes;
       signal: AbortSignal;
       labelsOf: AreaLabeller;
       view: ImageRect | null;
@@ -665,13 +700,17 @@ export class MicroSamService {
     const out = await run.labelsOf(frames, i, n, say);
     signal.throwIfAborted();
     say('Outlining…');
+    // The sizes in the pixels of the label image (the frame read, at the view's scale).
+    const sized = run.sizes ? inFramePixels(run.sizes, frames.rect.width / out.width) : null;
     const { outlines, maxLabel } = await this.compute.run(
       {
         op: 'labelOutlines',
         labels: out.labels,
         depth: out.depth,
         frame: { rect: frames.rect, width: out.width, height: out.height },
-        minSize: run.minSize,
+        minSize: Math.max(run.minSize, sized?.minSize ?? 0),
+        maxSize: sized?.maxSize,
+        epsilon: sized?.epsilon,
       },
       { signal, transfer: ownBuffer(out.labels) },
     );
@@ -2120,4 +2159,9 @@ function checksum(data: Uint8ClampedArray): string {
   let h = 2166136261;
   for (let i = 0; i < data.length; i += 97) h = Math.imul(h ^ data[i], 16777619);
   return (h >>> 0).toString(36);
+}
+
+/** How many image pixels one pixel of the frames read is across (2 for a view read at half size). */
+function frameScale(frames: StackFrames): number {
+  return frames.width > 0 ? frames.rect.width / frames.width : 1;
 }

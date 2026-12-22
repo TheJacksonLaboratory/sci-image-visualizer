@@ -64,10 +64,49 @@ const PX_HELP =
   'zoom. Too large a value merges small cells or misses them; too small a value splits cells. ' +
   '0 segments the pixels as displayed.';
 
-/** Both fields, for the parameter defaults and reset; the dialog shows one (see paramsFor). */
+const SIZE_HELP =
+  'Cells with a smaller area are dropped (debris, fragments). 0: no minimum beyond the default for the cell diameter.';
+const MAX_SIZE_HELP = 'Cells with a larger area are dropped (merged clumps, background). 0: no maximum.';
+
+/** The cell sizes (areas), in µm² with the image's pixel size, else in image pixels. */
+const SIZE_PARAMS_UM: ToolParamSpec[] = [
+  {
+    id: 'minCellAreaUm',
+    label: 'Minimum cell size (µm²)',
+    type: 'number',
+    min: 0,
+    step: 10,
+    fractionDigits: 1,
+    tooltip: SIZE_HELP,
+  },
+  {
+    id: 'maxCellAreaUm',
+    label: 'Maximum cell size (µm²)',
+    type: 'number',
+    min: 0,
+    step: 10,
+    fractionDigits: 1,
+    tooltip: MAX_SIZE_HELP,
+  },
+];
+const SIZE_PARAMS_PX: ToolParamSpec[] = [
+  { id: 'minCellAreaPx', label: 'Minimum cell size (px)', type: 'number', min: 0, step: 10, tooltip: SIZE_HELP },
+  {
+    id: 'maxCellAreaPx',
+    label: 'Maximum cell size (px)',
+    type: 'number',
+    min: 0,
+    step: 10,
+    tooltip: MAX_SIZE_HELP,
+  },
+];
+
+/** Every field, for the parameter defaults and reset; the dialog shows one unit's (see paramsFor). */
 const PARAMS: ToolParamSpec[] = [
   { ...UM_PARAM, tooltip: umHelp(null) },
   { ...PX_PARAM, tooltip: PX_HELP },
+  ...SIZE_PARAMS_UM,
+  ...SIZE_PARAMS_PX,
 ];
 
 function formatMpp(mpp: number): string {
@@ -110,10 +149,13 @@ export class CellposeToolContribution implements ToolbarToolContribution {
     return [CPSAM_MODEL];
   }
 
-  /** One field: µm when the image reports its pixel size (the run uses it then), else px. */
+  /** The diameter and the cell sizes: µm when the image reports its pixel size (the run uses it
+   *  then), else px. */
   paramsFor(viz: IVisualizer): ToolParamSpec[] {
     const mpp = currentMicronsPerPixel(viz);
-    return mpp ? [{ ...UM_PARAM, tooltip: umHelp(mpp) }] : [{ ...PX_PARAM, tooltip: PX_HELP }];
+    return mpp
+      ? [{ ...UM_PARAM, tooltip: umHelp(mpp) }, ...SIZE_PARAMS_UM]
+      : [{ ...PX_PARAM, tooltip: PX_HELP }, ...SIZE_PARAMS_PX];
   }
 
   defaultModelId(): string {
@@ -122,15 +164,23 @@ export class CellposeToolContribution implements ToolbarToolContribution {
 
   defaultParams(): Record<string, unknown> {
     // 10 µm: a typical nucleus. 30 px: cellpose-SAM's own scale, i.e. full resolution.
-    return { cellDiameterUm: 10, cellDiameterPx: 30 };
+    return {
+      cellDiameterUm: 10,
+      cellDiameterPx: 30,
+      minCellAreaUm: 0,
+      maxCellAreaUm: 0,
+      minCellAreaPx: 0,
+      maxCellAreaPx: 0,
+    };
   }
 
   run(viz: IVisualizer, params: Record<string, unknown>): Promise<number> {
-    const diameterPx = cellDiameterPx(params, currentMicronsPerPixel(viz));
+    const mpp = currentMicronsPerPixel(viz);
+    const opts = { diameterPx: cellDiameterPx(params, mpp), ...cellAreasPx(params, mpp) };
     const hasBoxes = (viz.getRegions() ?? []).some((r) => r.bounds instanceof Rectangle);
     // Both go through the visualizer, which picks the backend regions are edited on — the
     // slice pane while the volume view is split — with its own pixels, slice and tiles.
-    return hasBoxes ? viz.segmentRectanglesCellpose({ diameterPx }) : viz.segmentViewCellpose({ diameterPx });
+    return hasBoxes ? viz.segmentRectanglesCellpose(opts) : viz.segmentViewCellpose(opts);
   }
 }
 
@@ -143,4 +193,22 @@ export function cellDiameterPx(params: Record<string, unknown>, mpp: number | nu
   const px = Number(params['cellDiameterPx'] ?? 0);
   const d = mpp && mpp > 0 ? um / mpp : px;
   return Number.isFinite(d) && d > 0 ? d : null;
+}
+
+/**
+ * The minimum and maximum cell sizes (areas) in full-resolution image pixels: from µm² when the
+ * image has a pixel size (`mpp`, µm per pixel), else the pixel settings. 0: none.
+ */
+export function cellAreasPx(
+  params: Record<string, unknown>,
+  mpp: number | null,
+): { minAreaPx: number; maxAreaPx: number } {
+  const value = (id: string) => {
+    const v = Number(params[id] ?? 0);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  if (mpp && mpp > 0) {
+    return { minAreaPx: value('minCellAreaUm') / (mpp * mpp), maxAreaPx: value('maxCellAreaUm') / (mpp * mpp) };
+  }
+  return { minAreaPx: value('minCellAreaPx'), maxAreaPx: value('maxCellAreaPx') };
 }

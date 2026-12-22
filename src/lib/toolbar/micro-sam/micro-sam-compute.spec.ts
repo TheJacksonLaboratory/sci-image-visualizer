@@ -63,6 +63,29 @@ describe('micro-sam compute ops', () => {
     expect(Math.min(...r.outlines[1].ys)).toBeGreaterThanOrEqual(51);
   });
 
+  it('drops the objects larger than the maximum, and simplifies the outlines more with an epsilon', async () => {
+    const labels = new Uint32Array(50);
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) labels[y * 10 + x] = 1; // 15 px
+    for (let y = 1; y < 4; y++) for (let x = 5; x < 8; x++) labels[y * 10 + x] = 2; // 9 px
+    const run = (maxSize?: number, epsilon?: number) =>
+      runMicroSamCompute({
+        op: 'labelOutlines',
+        labels,
+        depth: 1,
+        frame: FRAME,
+        minSize: 1,
+        maxSize,
+        epsilon,
+      }) as Promise<{
+        outlines: { label: number; xs: number[] }[];
+      }>;
+    expect((await run()).outlines.map((o) => o.label)).toEqual([1, 2]);
+    expect((await run(10)).outlines.map((o) => o.label)).toEqual([2]);
+    expect((await run(0)).outlines).toHaveLength(2);
+    const fine = (await run()).outlines[0].xs.length;
+    expect((await run(undefined, 2)).outlines[0].xs.length).toBeLessThan(fine);
+  });
+
   it('outlines a mask, or gives null for an empty one', async () => {
     const mask = new Uint8Array(50);
     expect(await runMicroSamCompute({ op: 'maskOutline', mask, frame: FRAME })).toBeNull();

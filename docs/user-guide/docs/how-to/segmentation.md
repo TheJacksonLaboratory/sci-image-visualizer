@@ -53,7 +53,9 @@ the model sees.
 
     ![The cell diameter dialog in µm, with its help showing the image's pixel size](../assets/screenshots/seg-cellpose-diameter-dialog.png){ width="480" }
 
-Set the diameter to 0 to segment the pixels as displayed.
+Set the diameter to 0 to segment the pixels as displayed. The same dialog has a **Minimum** and a
+**Maximum cell size**, areas in µm² (or px without a pixel size): cells outside the range are dropped. 0
+means no limit.
 
 !!! tip
     A large view is segmented in tiles ("Tile 3/8: …" in the progress message), so it takes longer, but
@@ -76,6 +78,11 @@ opens; it stays open while you change slices. Choose a model at the top:
   where they overlap), with two parameters: the cell diameter and the cell threshold. The diameter is in
   µm when the image has a pixel size (the dialog shows what it is in pixels), else in pixels.
 
+Every model's automatic segmentation also has a **Minimum** and a **Maximum object size** and an **Outline
+simplification**, in µm² and µm when the image has a pixel size (the dialog shows each in image pixels),
+else in image pixels. They count in image pixels, not the screen's, so the same values keep the same
+objects at any zoom.
+
 The model's features are what the classifiers learn from, so a classifier belongs to the model it was
 trained with (with Cellpose-SAM chosen, the classifiers use micro-sam2 Hiera-T's).
 
@@ -96,7 +103,8 @@ defaults** puts back the model's own values.
 With patho-sam, automatic segmentation is micro-sam's: the instance decoder predicts each pixel's
 foreground and its distances to the object's centre and boundary, and a watershed from the centres
 separates touching nuclei. Its **Parameters** are the foreground threshold, the centre- and
-boundary-distance thresholds (lower: fewer, surer seeds) and a minimum size in pixels. Rectangles work as
+boundary-distance thresholds (lower: fewer, surer seeds) and how much the foreground and the distances
+are smoothed first. Rectangles work as
 with micro-sam2. A stack is segmented slice by slice and the slices' objects joined where they overlap, as
 with Cellpose-SAM.
 

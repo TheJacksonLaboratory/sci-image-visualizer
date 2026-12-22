@@ -1,6 +1,12 @@
 import { Injectable, Inject, Optional } from '@angular/core';
 import { cropCachedRegion } from '../../toolbar/crop/slide-crop';
-import type { ChannelRect, CropBox, ImageCrop, ReadableChannel } from '../../contracts/visualizer.contract';
+import type {
+  CellposeRunOptions,
+  ChannelRect,
+  CropBox,
+  ImageCrop,
+  ReadableChannel,
+} from '../../contracts/visualizer.contract';
 import { cropChannelPlanes, readTiledChannelRegion } from '../tile-server/channel-region';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, EMPTY, Observable, of } from 'rxjs';
@@ -836,7 +842,7 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
       channels,
     );
   }
-  segmentRectanglesCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
+  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);
     this.viewportPixels = null; // crop against the current viewport readback
     return this.cellSegmentTool.segmentBoxes(this.toolHost, this.cellSegmenter, {
@@ -849,7 +855,7 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
   getMicronsPerPixel(): number | null {
     return this.scaleBar?.micronsPerPixel ?? null;
   }
-  segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
+  segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
     if (!this.cellSegmenter) return Promise.resolve(0);
     return this.cellSegmentTool.segmentView(this, this.cellSegmenter, {
       ...opts,

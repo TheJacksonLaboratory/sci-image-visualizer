@@ -6,6 +6,7 @@ import {
   CellSegmentToolService,
   minCellPixels,
   planViewTiles,
+  withinSizes,
 } from './cell-segment-tool.service';
 import { CachedImageData, CanvasToolHost } from '../tool-kit/canvas-tool';
 import { ICellSegmenter, CellSegmentation } from '../../contracts/cell-segmenter.contract';
@@ -455,3 +456,112 @@ describe('CellSegmentToolService.segmentView — tiles (A+B+C)', () => {
     expect(poly.xpoints.some((x) => !Number.isInteger(x))).toBe(true);
   });
 });
+
+describe('withinSizes', () => {
+  // A 10 × 10 square: area 100 image pixels, in either winding.
+  const xs = [0, 10, 10, 0];
+  const ys = [0, 0, 10, 10];
+  // A 6 × 6 hole in it: the cell's area is 64.
+  const hole = [
+    [2, 2],
+    [8, 2],
+    [8, 8],
+    [2, 8],
+  ];
+
+  it('keeps every cell when neither limit is set', () => {
+    expect(withinSizes(xs, ys, undefined, {})).toBe(true);
+    expect(withinSizes(xs, ys, undefined, { minAreaPx: 0, maxAreaPx: 0 })).toBe(true);
+  });
+
+  it('drops a cell smaller than the minimum or larger than the maximum', () => {
+    expect(withinSizes(xs, ys, undefined, { minAreaPx: 100 })).toBe(true);
+    expect(withinSizes(xs, ys, undefined, { minAreaPx: 101 })).toBe(false);
+    expect(withinSizes(xs, ys, undefined, { maxAreaPx: 100 })).toBe(true);
+    expect(withinSizes(xs, ys, undefined, { maxAreaPx: 99 })).toBe(false);
+    expect(withinSizes([...xs].reverse(), [...ys].reverse(), undefined, { minAreaPx: 50, maxAreaPx: 150 })).toBe(
+      true,
+    );
+  });
+
+  it("subtracts a hole's area from the cell's", () => {
+    expect(withinSizes(xs, ys, [hole], { maxAreaPx: 80 })).toBe(true);
+    expect(withinSizes(xs, ys, [hole], { maxAreaPx: 63 })).toBe(false);
+    expect(withinSizes(xs, ys, [[...hole].reverse()], { minAreaPx: 65 })).toBe(false);
+  });
+});
+
+/** Fake cellpose: one hollow cell per image, a 24 × 24 square (576 px) with a 12 × 12 hole (144 px). */
+function hollowSegmenter(): ICellSegmenter {
+  return {
+    segmentCells: async (img): Promise<CellSegmentation> => {
+      const labels = new Uint32Array(img.width * img.height);
+      for (let y = 4; y < 28; y++) {
+        for (let x = 4; x < 28; x++) {
+          const inHole = x >= 10 && x < 22 && y >= 10 && y < 22;
+          if (!inHole) labels[y * img.width + x] = 1;
+        }
+      }
+      return { labels, width: img.width, height: img.height, count: 1 };
+    },
+  };
+}
+
+describe('CellSegmentToolService — cell sizes', () => {
+  let tool: CellSegmentToolService;
+  beforeEach(() => {
+    tool = new CellSegmentToolService();
+  });
+
+  it('keeps a rectangle whose cells are all outside the sizes', async () => {
+    const { host, get } = makeHost([rectRegion(8, 8, 24, 24)]);
+    expect(await tool.segmentBoxes(host, fakeSegmenter(), { maxAreaPx: 1 })).toBe(0);
+    expect(get()).toHaveLength(1);
+    expect(get()[0].bounds).toBeInstanceOf(Rectangle); // untouched
+  });
+
+  it('replaces only the rectangles that yielded kept cells', async () => {
+    // fakeSegmenter labels two blobs per crop; the big box's are larger than the small one's.
+    const big = rectRegion(0, 0, 40, 20);
+    const small = rectRegion(0, 24, 12, 12);
+    const { host, get } = makeHost([big, small]);
+    const added = await tool.segmentBoxes(host, fakeSegmenter(), { minAreaPx: 100 });
+    expect(added).toBe(2);
+    const regs = get();
+    expect(regs).toContain(small); // its cells were too small: the prompt stays
+    expect(regs).not.toContain(big);
+    expect(regs.filter((r) => r.bounds instanceof Polygon)).toHaveLength(2);
+  });
+
+  it('measures a hollow cell without its hole, in boxes and in the view', async () => {
+    // Its traced area is about 430 px (576 − 144, less the smoothing); the outer ring alone, about 570.
+    const boxes = makeHost([rectRegion(0, 0, 32, 32)]);
+    expect(await tool.segmentBoxes(boxes.host, hollowSegmenter(), { maxAreaPx: 500 })).toBe(1);
+    const cell = boxes.get().find((r) => r.bounds instanceof Polygon);
+    expect(cell).toBeDefined();
+    expect(
+      await tool.segmentBoxes(makeHost([rectRegion(0, 0, 32, 32)]).host, hollowSegmenter(), { minAreaPx: 500 }),
+    ).toBe(0);
+
+    const view = viewViz();
+    expect(await tool.segmentView(view.viz, hollowSegmenter(), { maxAreaPx: 500 })).toBe(1);
+    expect(await tool.segmentView(viewViz().viz, hollowSegmenter(), { minAreaPx: 500 })).toBe(0);
+  });
+});
+
+/** A viewer showing image px 0..40 × 0..40 as 40×40 screen pixels (one image pixel each). */
+function viewViz() {
+  let regs: Region[] = [];
+  const data = new Uint8ClampedArray(40 * 40 * 4).fill(120);
+  const viz = {
+    getDisplayedPixelData: () => ({ width: 40, height: 40, channels: 4, data }),
+    getDisplayedSourceRect: () => ({ x: 0, y: 0, width: 40, height: 40 }),
+    getTrueImageSize: () => ({ width: 40, height: 40 }),
+    getImageMeta: () => new BehaviorSubject([{ z: 1 }]),
+    getRegions: () => regs,
+    setRegions: (r: Region[]) => {
+      regs = r;
+    },
+  };
+  return { viz: viz as any, get: () => regs };
+}

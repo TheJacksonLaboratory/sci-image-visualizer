@@ -37,6 +37,16 @@ import { MODEL_INFO } from '../model-info';
 import { currentMicronsPerPixel, currentSliceCount } from '../segmentation/view-at-scale';
 import { ClickPrompts } from './click-prompts';
 import {
+  type ImageSizes,
+  type ObjectSizes,
+  type SizeUnit,
+  convertSizes,
+  pixelsHint,
+  sizeUnitFor,
+  sizesFromPixels,
+  sizesInPixels,
+} from './object-sizes';
+import {
   CELLPOSE_DEFAULTS,
   CLASS_FILL_OPACITY,
   MAX_CHANNELS,
@@ -72,13 +82,6 @@ export const AUTO_FIELDS: {
     step: 0.05,
     digits: 2,
     help: 'How strongly the flows must converge to seed an object. Higher merges, lower splits.',
-  },
-  {
-    key: 'minSize',
-    label: 'Minimum size (px)',
-    step: 1,
-    digits: 0,
-    help: 'Objects smaller than this (in pixels of the view) are dropped.',
   },
   {
     key: 'sigma',
@@ -131,11 +134,43 @@ export const DECODER_FIELDS: {
     help: "How far from an object's boundary a pixel must be to seed it. Higher finds more seeds (splits), lower fewer (merges).",
   },
   {
+    key: 'foregroundSmoothing',
+    label: 'Foreground smoothing',
+    step: 0.1,
+    digits: 1,
+    help: 'Gaussian smoothing of the foreground probability, in pixels, before the objects are found.',
+  },
+  {
+    key: 'distanceSmoothing',
+    label: 'Distance smoothing',
+    step: 0.1,
+    digits: 1,
+    help: 'Gaussian smoothing of the centre and boundary distances, in pixels, before the seeds are found.',
+  },
+];
+
+/**
+ * The object sizes and the outline simplification, shared by every automatic segmentation: in µm
+ * (µm² for the sizes, areas) when the image reports its pixel size, else in image pixels.
+ */
+export const SIZE_FIELDS: { key: keyof ObjectSizes; label: string; area: boolean; help: string }[] = [
+  {
     key: 'minSize',
-    label: 'Minimum size (px)',
-    step: 1,
-    digits: 0,
-    help: 'Objects smaller than this (in pixels of the view) are dropped.',
+    label: 'Minimum object size',
+    area: true,
+    help: 'Objects with a smaller area (on each slice) are dropped.',
+  },
+  {
+    key: 'maxSize',
+    label: 'Maximum object size',
+    area: true,
+    help: 'Objects with a larger area (on each slice) are dropped, e.g. merged clumps or background. 0: no maximum.',
+  },
+  {
+    key: 'simplify',
+    label: 'Outline simplification',
+    area: false,
+    help: 'Simplifies the outlines: no point moves more than this, so there are fewer points to draw and export. 0: the default, a light 0.2 pixels of the view.',
   },
 ];
 
@@ -229,6 +264,7 @@ export class MicroSamPanelComponent implements OnInit {
   readonly fields = AUTO_FIELDS;
   readonly cellposeFields = CELLPOSE_FIELDS;
   readonly decoderFields = DECODER_FIELDS;
+  readonly sizeFields = SIZE_FIELDS;
   readonly dimsOptions = [
     { label: '2-D', value: '2d' as Dims },
     { label: '3-D', value: '3d' as Dims },
@@ -287,6 +323,10 @@ export class MicroSamPanelComponent implements OnInit {
   cellposeParams: CellposeParams = { ...CELLPOSE_DEFAULTS };
   /** The instance decoder's parameters (one set for a slice and a stack). */
   decoderParams: SamDecoderSegmentParams = { ...SAM_DECODER_SEGMENT_DEFAULTS };
+  /** The object sizes and outline simplification, in {@link sizeUnit} (see {@link SIZE_FIELDS}). */
+  sizes: ObjectSizes = { minSize: 0, maxSize: 0, simplify: 0 };
+  /** The unit of {@link sizes}: µm when the image reports its pixel size, else px. */
+  sizeUnit: SizeUnit = 'px';
   dims: Dims = '2d';
 
   private readonly destroyRef = inject(DestroyRef);
@@ -302,6 +342,7 @@ export class MicroSamPanelComponent implements OnInit {
     this.kind.set(s.modelKind());
     this.decoder.set(s.hasInstanceDecoder());
     this.params = { '2d': s.autoDefaults('2d'), '3d': s.autoDefaults('3d') };
+    this.sizes = this.defaultSizes();
     this.refreshClasses();
     s.status.busy$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((b) => this.busy.set(b));
     s.status.status$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((t) => this.status.set(t));
@@ -408,6 +449,7 @@ export class MicroSamPanelComponent implements OnInit {
     // Cellpose-SAM takes no prompts.
     if (this.kind() === 'cellpose' && this.clicks?.armed) this.toggleClicks();
     this.params = { '2d': s.autoDefaults('2d'), '3d': s.autoDefaults('3d') };
+    this.sizes = this.defaultSizes();
   }
 
   /** Choose the channels the runs read (see `MicroSamService.setChannels`). */
@@ -448,7 +490,19 @@ export class MicroSamPanelComponent implements OnInit {
     if (!stack) this.dims = '2d';
     const s = this.service();
     const mpp = currentMicronsPerPixel(this.viz);
-    this.micronsPerPixel.set(mpp && mpp > 0 ? mpp : null);
+    const perPixel = mpp && mpp > 0 ? mpp : null;
+    // The sizes follow the unit: µm become pixels with the old pixel size, pixels µm with the new.
+    const unit = sizeUnitFor(perPixel);
+    if (unit !== this.sizeUnit) {
+      this.sizes = convertSizes(
+        this.sizes,
+        this.sizeUnit,
+        unit,
+        unit === 'µm' ? perPixel : this.micronsPerPixel(),
+      );
+      this.sizeUnit = unit;
+    }
+    this.micronsPerPixel.set(perPixel);
     const next = s.readableChannels(this.viz);
     const prev = this.readableChannels();
     if (next.length !== prev.length || next.some((c, i) => c.name !== prev[i].name || c.index !== prev[i].index)) {
@@ -487,6 +541,51 @@ export class MicroSamPanelComponent implements OnInit {
     if (this.kind() === 'cellpose') this.cellposeParams = { ...CELLPOSE_DEFAULTS };
     else if (this.decoder()) this.decoderParams = { ...SAM_DECODER_SEGMENT_DEFAULTS };
     else this.params[this.dims] = this.service().autoDefaults(this.dims);
+    this.sizes = this.defaultSizes();
+  }
+
+  // ── object sizes ──────────────────────────────────────────────────────────
+
+  /** A size field's unit: µm² or µm with a pixel size, else px. */
+  sizeUnitOf(f: { area: boolean }): string {
+    return this.sizeUnit === 'µm' ? (f.area ? 'µm²' : 'µm') : 'px';
+  }
+
+  setSize(key: keyof ObjectSizes, value: number | null): void {
+    if (value === null || !Number.isFinite(value) || value < 0) return;
+    this.sizes = { ...this.sizes, [key]: value };
+  }
+
+  /** What a size field is in image pixels, when entered in µm: `= 400 px at 0.50 µm/px`. */
+  sizeInPixels(key: keyof ObjectSizes): string {
+    const px = this.imageSizes();
+    const value = key === 'minSize' ? px.minArea : key === 'maxSize' ? px.maxArea : px.tolerance;
+    return pixelsHint(value, this.sizeUnit, this.micronsPerPixel());
+  }
+
+  /** The warning under the sizes when the maximum is below the minimum, else empty. */
+  sizesProblem(): string {
+    const { minSize, maxSize } = this.sizes;
+    return maxSize > 0 && maxSize < minSize
+      ? 'The maximum object size is below the minimum: every object is dropped.'
+      : '';
+  }
+
+  /** The sizes in image pixels, as the runs take them. */
+  private imageSizes(): ImageSizes {
+    return sizesInPixels(this.sizes, this.sizeUnit, this.micronsPerPixel());
+  }
+
+  /** The model's minimum size (as micro-sam tunes it, in pixels), no maximum, outlines as traced. */
+  private defaultSizes(): ObjectSizes {
+    const kind = this.service().modelKind();
+    const minArea =
+      kind === 'sam2'
+        ? this.service().autoDefaults('2d').minSize
+        : kind === 'sam1'
+          ? SAM_DECODER_SEGMENT_DEFAULTS.minSize
+          : 0;
+    return sizesFromPixels({ minArea, maxArea: 0, tolerance: 0 }, this.sizeUnit, this.micronsPerPixel());
   }
 
   /** The SAM model the classifiers' features come from, when it is not the one chosen. */
@@ -510,12 +609,12 @@ export class MicroSamPanelComponent implements OnInit {
     return this.act(
       () =>
         kind === 'cellpose'
-          ? s.segmentCellpose(this.viz, dims, { ...this.cellposeParams })
+          ? s.segmentCellpose(this.viz, dims, { ...this.cellposeParams }, this.imageSizes())
           : kind === 'sam1'
             ? this.decoder()
-              ? s.segmentWithDecoder(this.viz, dims, { ...this.decoderParams })
+              ? s.segmentWithDecoder(this.viz, dims, { ...this.decoderParams }, this.imageSizes())
               : s.segmentRectangles(this.viz, dims)
-            : s.segmentAutomatically(this.viz, dims, { ...this.params[dims] }),
+            : s.segmentAutomatically(this.viz, dims, { ...this.params[dims] }, this.imageSizes()),
       (n) =>
         dims === '2d'
           ? `${n} ${n === 1 ? 'object' : 'objects'} segmented.`
@@ -834,9 +933,9 @@ export class MicroSamPanelComponent implements OnInit {
       if (!s.autoClassify[task] || !s.hasClassifier(task)) continue;
       const segment =
         this.kind() === 'cellpose'
-          ? () => s.segmentCellpose(this.viz, '2d', this.cellposeParams)
+          ? () => s.segmentCellpose(this.viz, '2d', this.cellposeParams, this.imageSizes())
           : this.kind() === 'sam2'
-            ? () => s.segmentAutomatically(this.viz, '2d', this.params['2d'])
+            ? () => s.segmentAutomatically(this.viz, '2d', this.params['2d'], this.imageSizes())
             : undefined;
       await this.act(
         () => s.classifyNewView(this.viz, task, segment),

@@ -1,5 +1,5 @@
 import { Inject, Injectable, NgZone, Optional, inject } from '@angular/core';
-import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
+import type { CellposeRunOptions, CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import { Observable, BehaviorSubject, Subject, of } from 'rxjs';
 import { Image } from 'image-js';
 import { saveAs } from 'file-saver';
@@ -765,10 +765,10 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     return this.tools.cropImageRegion(box, z);
   }
-  segmentRectanglesCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
+  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
     return this.tools.segmentRectanglesCellpose({ ...opts, context: () => this.segmentContext() });
   }
-  async segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
+  async segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
     const segmenter = this.cellSegmenter;
     if (!this.viewer || !segmenter) return 0;
     // A fresh readback, so the pixels and their rect match the camera now.

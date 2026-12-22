@@ -65,14 +65,18 @@ export function maskOutline(mask: Uint8Array, f: FrameMap): OutlineRing | null {
 
 /**
  * Every instance of a label image (`depth` slices of `f.width × f.height`) as smoothed
- * pixel outlines, slice by slice. `maxLabel`: the largest label in the image (outlined
- * or not), so ids can continue after it.
+ * pixel outlines, slice by slice. Pieces under `minSize` pixels are dropped, and with a
+ * `maxSize` an object larger than it on a slice (its pixels there); `epsilon` (frame pixels)
+ * simplifies the outlines more than the default. `maxLabel`: the largest label in the image
+ * (outlined or not), so ids can continue after it.
  */
 export function labelOutlines(
   labels: Uint32Array,
   depth: number,
   f: FrameMap,
   minSize = 10,
+  maxSize = 0,
+  epsilon?: number,
 ): { outlines: LabelOutline[]; maxLabel: number } {
   const frame = matrixFrameOf(f);
   const plane = f.width * f.height;
@@ -81,11 +85,20 @@ export function labelOutlines(
   for (const l of labels) if (l > maxLabel) maxLabel = l;
   for (let z = 0; z < depth; z++) {
     const slice = depth === 1 ? labels : labels.subarray(z * plane, (z + 1) * plane);
+    const area = maxSize > 0 ? labelAreas(slice) : null;
     for (const { label, polygon } of labelsToLabelledPolygons(slice, f.width, f.height, 0, 0, minSize)) {
-      outlines.push({ z, label, ...smoothOutline(polygon, frame) });
+      if (area && (area.get(label) ?? 0) > maxSize) continue;
+      outlines.push({ z, label, ...smoothOutline(polygon, frame, epsilon) });
     }
   }
   return { outlines, maxLabel };
+}
+
+/** Each label's pixel count in a label image (0, the background, left out). */
+function labelAreas(labels: Uint32Array): Map<number, number> {
+  const area = new Map<number, number>();
+  for (const l of labels) if (l) area.set(l, (area.get(l) ?? 0) + 1);
+  return area;
 }
 
 /** How closely a class outline follows its traced pixels, in frame pixels. */

@@ -274,6 +274,40 @@
               ></p-button>
             </div>
           }
+          @if (showParams() && !rectanglesOnly()) {
+            <div class="ms-params">
+              @for (f of sizeFields; track f.key) {
+                <div class="sc-row">
+                  <span class="sc-lbl" [pTooltip]="f.help" tooltipPosition="left"
+                    >{{ f.label }} ({{ sizeUnitOf(f) }})</span
+                  >
+                  <p-inputNumber
+                    [ngModel]="sizes[f.key]"
+                    (ngModelChange)="setSize(f.key, $event)"
+                    [min]="0"
+                    [step]="f.area ? (sizeUnit === 'µm' ? 10 : 50) : sizeUnit === 'µm' ? 0.1 : 0.5"
+                    [minFractionDigits]="0"
+                    [maxFractionDigits]="sizeUnit === 'µm' ? 2 : 1"
+                    [showButtons]="true"
+                    buttonLayout="horizontal"
+                    incrementButtonIcon="pi pi-plus"
+                    decrementButtonIcon="pi pi-minus"
+                    [ariaLabel]="f.label"
+                    [pTooltip]="f.help"
+                    tooltipPosition="left"
+                    size="small"
+                    class="ms-number"
+                  ></p-inputNumber>
+                </div>
+                @if (sizeInPixels(f.key); as hint) {
+                  <small class="sc-hint">{{ hint }}</small>
+                }
+              }
+              @if (sizesProblem(); as problem) {
+                <small class="sc-hint sc-error" role="status">{{ problem }}</small>
+              }
+            </div>
+          }
         }
       </div>
     }

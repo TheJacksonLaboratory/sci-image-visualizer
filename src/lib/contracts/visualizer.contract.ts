@@ -360,11 +360,11 @@ export interface IToolController {
    *  (cellpose-SAM via the host's CELL_SEGMENTER). Returns regions added.
    *  `diameterPx`: typical cell diameter in full-resolution image pixels, so each crop
    *  is rescaled to the size the segmenter works best at; omitted, crops go as they are. */
-  segmentRectanglesCellpose(opts?: { diameterPx?: number | null }): Promise<number>;
+  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number>;
   /** Cellpose over the whole view (sci-image-visualizer#97): every cell in the view of the
    *  backend regions are edited on (the slice pane while the volume view is split), read
    *  at the scale `diameterPx` asks for rather than the zoom's (#98). Returns regions added. */
-  segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number>;
+  segmentViewCellpose(opts?: CellposeRunOptions): Promise<number>;
   /**
    * The browser slide-crop (`cropImageRegion`, the crop Cellpose-SAM's rectangles use) as a
    * service: the box (image data coordinates) cut from the pixels the backend regions are
@@ -709,6 +709,16 @@ export interface IVolumeResolution {
   /** Set the factor (rounded, at least 1). Takes effect on the next (re)load —
    *  the host re-plots after calling it, since it changes the fetched data. */
   set(scale: number): void;
+}
+
+/** A Cellpose-SAM run's options (see {@link IVisualizer.segmentViewCellpose}). */
+export interface CellposeRunOptions {
+  /** Typical cell diameter in full-resolution image pixels; omitted or 0: the pixels as displayed. */
+  diameterPx?: number | null;
+  /** Cells with a smaller area, in full-resolution image pixels, are dropped. */
+  minAreaPx?: number | null;
+  /** Cells with a larger area, in full-resolution image pixels, are dropped; omitted or 0: none. */
+  maxAreaPx?: number | null;
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   isNapariVolume,
 } from './contracts/plot-type';
 import {
+  CellposeRunOptions,
   IViewerBackend,
   IVisualizer,
   LoadedImage,
@@ -1646,12 +1647,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   segmentRectangles(): Promise<number> {
     return this.regionBackend().segmentRectangles();
   }
-  segmentRectanglesCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
+  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
     return this.regionBackend().segmentRectanglesCellpose(opts);
   }
   /** Through the region backend, like the rectangles: with the slice pane open the view to
    *  segment is the slice the regions belong to, not the volume on screen. */
-  segmentViewCellpose(opts?: { diameterPx?: number | null }): Promise<number> {
+  segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
     return this.regionBackend().segmentViewCellpose(opts);
   }
   /** The region backend's browser slide-crop, like Cellpose's rectangles: the pixels the
