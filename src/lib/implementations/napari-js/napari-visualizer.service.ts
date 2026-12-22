@@ -168,6 +168,7 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
     navigatorVisible: true,
     imageSmoothing: false,
     axesVisible: true,
+    surfaceDragMode: 'rotate',
     surfaceWireframe: false,
     volumeZScale: 1,
     spatialZScale: 1,
@@ -365,6 +366,8 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
           }),
       );
       this.viewer = viewer;
+      // A re-plot (another resolution) builds a new camera: it takes the tool still selected.
+      viewer.setCameraDragMode(this.settings.surfaceDragMode);
       await viewer.ready;
       if (scene.aborted) return false;
 
@@ -666,15 +669,16 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
     void this.exportComposite();
   }
 
-  /** No-op: the mounted scene is fixed per {@link plot}; a new plot type takes a re-plot. */
+  /** The mounted scene is fixed per {@link plot}, so a new plot type takes a re-plot; only the 3D
+   *  drag mode goes back to its default here, as the toolbar's does. */
   setPlotType(_plotType: PlotType): void {
-    /* the scene is chosen by plot() */
+    this.settings.surfaceDragMode = 'rotate';
   }
 
   /** Map a Plotly-style 3D drag mode onto napari-js's camera drag mode. */
   setSurfaceDragMode(mode: string): void {
-    if (!this.viewer) return;
-    this.viewer.setCameraDragMode(cameraDragMode(mode));
+    this.settings.surfaceDragMode = cameraDragMode(mode);
+    this.viewer?.setCameraDragMode(this.settings.surfaceDragMode);
   }
 
   /** Re-frame the 3D camera on the scene: napari-js frames the union of every 3D layer's bounds

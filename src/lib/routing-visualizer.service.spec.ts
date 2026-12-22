@@ -1097,9 +1097,10 @@ describe('RoutingVisualizerService (characterization)', () => {
     expect(spy).toHaveBeenCalledWith([], 'a.tif');
   });
 
-  it('setPlotType records the type and delegates to Plotly', () => {
+  it('setPlotType records the type and delegates to Plotly and napari', () => {
     router.setPlotType(PlotType.HEATMAP);
     expect(plotly.setPlotType).toHaveBeenCalledWith(PlotType.HEATMAP);
+    expect(napari.setPlotType).toHaveBeenCalledWith(PlotType.HEATMAP);
   });
 
   // ── capability-gated extras (IVisualizer split (e)) ─────────────────────

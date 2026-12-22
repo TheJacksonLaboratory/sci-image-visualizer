@@ -1,5 +1,5 @@
 import type { RegionMesh3D } from './napari-volume-region-meshes';
-import type { Viewer } from 'napari-js';
+import type { CameraDragMode, Viewer } from 'napari-js';
 import type { VolumeFrame } from './napari-volume-region-meshes';
 import type { PlaneAxis, SlicePlanes } from './napari-volume-slice-planes';
 
@@ -82,6 +82,8 @@ export interface NapariSettings {
   imageSmoothing: boolean;
   /** The 3D axes gizmo's on/off choice. */
   axesVisible: boolean;
+  /** What a drag does in 3D; back to the turntable when the plot type is set, as the toolbar is. */
+  surfaceDragMode: CameraDragMode;
   /** The surface's wireframe choice. */
   surfaceWireframe: boolean;
   /** The volume's user Z-height factor (1 = the volume's natural proportions). */

@@ -1001,6 +1001,33 @@ describe('NapariVisualizerService', () => {
     document.body.removeChild(div);
   });
 
+  it('gives each 3D rotation tool its own drag mode, kept by a re-plot and reset with the plot type', async () => {
+    const div = document.createElement('div');
+    div.id = 'drag-mode-host';
+    document.body.appendChild(div);
+    const loaded = await service.load(imageInfo(), 0);
+    const plot = () => service.plot('drag-mode-host', loaded, imageInfo(), 600, PlotType.NAPARI_VOLUME);
+    const mode = () => (service as unknown as { viewer: Viewer }).viewer.camera3d.dragMode;
+    await plot();
+    expect(mode()).toBe('rotate');
+    for (const [tool, expected] of [
+      ['pan', 'pan'],
+      ['zoom', 'zoom'],
+      ['turntable', 'rotate'],
+      ['orbit', 'orbit'],
+    ]) {
+      service.getSurface3dControls()?.setSurfaceDragMode(tool);
+      expect(mode()).toBe(expected);
+    }
+    await plot(); // another resolution: a new viewer, the same tool selected
+    expect(mode()).toBe('orbit');
+    service.setPlotType(PlotType.NAPARI_VOLUME); // the toolbar goes back to the turntable
+    await plot();
+    expect(mode()).toBe('rotate');
+    service.unsubscribe();
+    document.body.removeChild(div);
+  });
+
   it('re-frames the 3D camera on every 3D layer through napari-js', async () => {
     const fit = jest.spyOn(Viewer.prototype, 'fitToLayers');
     const div = document.createElement('div');

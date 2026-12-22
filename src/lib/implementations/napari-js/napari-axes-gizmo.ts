@@ -1,4 +1,4 @@
-import type { AxesLayer, SurfaceLayer, Viewer } from 'napari-js';
+import type { AxesLayer, CameraDragMode, SurfaceLayer, Viewer } from 'napari-js';
 import { AxesLabelsOverlay } from 'napari-js/overlays';
 import type { AxisLabelSpec } from 'napari-js/overlays';
 
@@ -52,9 +52,9 @@ export class Axes3dGizmo {
   }
 }
 
-/** A Plotly-style 3D drag mode, as napari-js's camera drag mode (orbit/turntable → rotate). */
-export function cameraDragMode(mode: string): 'pan' | 'zoom' | 'rotate' {
-  return mode === 'pan' ? 'pan' : mode === 'zoom' ? 'zoom' : 'rotate';
+/** A Plotly-style 3D drag mode, as napari-js's camera drag mode (its turntable is `rotate`). */
+export function cameraDragMode(mode: string): CameraDragMode {
+  return mode === 'pan' || mode === 'zoom' || mode === 'orbit' ? mode : 'rotate';
 }
 
 /** Every surface the viewer draws (a volume's region classes, spatial 3D's cells and classes). */
@@ -75,7 +75,10 @@ export function surface3dControls(
 ): ISurface3dControls {
   const { viewer, settings } = ctx;
   return {
-    setSurfaceDragMode: (mode: string): void => viewer.setCameraDragMode(cameraDragMode(mode)),
+    setSurfaceDragMode: (mode: string): void => {
+      settings.surfaceDragMode = cameraDragMode(mode);
+      viewer.setCameraDragMode(settings.surfaceDragMode);
+    },
     // napari-js frames the union of every 3D layer's bounds, with its adders' framing.
     resetSurfaceCamera: (): void => {
       viewer.fitToLayers();

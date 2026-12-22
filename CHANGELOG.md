@@ -30,6 +30,12 @@ file was added.
 
 - **Channels & Histogram:** the colormap list no longer gets cut off at the bottom of the
   dialog. It now opens on top of the dialog, upward when there is no room below.
+- **Orbital and Turntable rotation differ in the WebGPU 3D views, and neither has a vertical limit** (#150).
+  Both were the same turntable, which stopped at straight above and straight below. **Turntable** now
+  tilts all the way over; **Orbital** turns freely around the screen's axes, and choosing Turntable
+  again sets the scene upright. Needs napari-js 0.21.
+- Changing **Res** in a 3D view keeps the selected camera tool: dragging went back to the turntable
+  while the toolbar still showed the other tool.
 
 ## [0.24.0] — 2026-12-21
 

@@ -72,7 +72,9 @@ proportions do not change.
 | Hide the axes and scale | ![](../assets/icons/3d-coordinates.svg){ .siv-icon } **Toggle 3D axes / scale** |
 | See surfaces as wireframes | <i class="pi pi-share-alt"></i> **Toggle wireframe** |
 
-In the Volume, Isosurface and Surface views, **Orbital rotation** and **Turntable rotation** behave the same.
+**Turntable rotation** spins the scene around its vertical axis and tilts it, all the way over if you keep
+dragging. **Orbital rotation** <i class="pi pi-globe"></i> turns it freely around the screen's axes, so it can
+also lean sideways; choosing **Turntable rotation** again sets it upright.
 
 ## Draw regions on a volume with the slice editor
 

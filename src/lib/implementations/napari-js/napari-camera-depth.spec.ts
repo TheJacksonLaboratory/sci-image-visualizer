@@ -33,6 +33,20 @@ describe('keepSceneInDepth', () => {
     expect(depth(camera.viewProjection(400, 300), far)).toBeGreaterThan(1);
   });
 
+  it("keeps napari-js's view: a rolled camera, upside down, projects to the same pixels", () => {
+    const camera = new HeadlessViewer({ canvasRect: { width: 400, height: 300 } }).camera3d;
+    camera.distance = 100;
+    camera.elevation = 2.5;
+    camera.roll = 0.8;
+    const own = camera.viewProjection(400, 300);
+    keepSceneInDepth(camera, () => 5000);
+    const kept = camera.viewProjection(400, 300);
+    for (let i = 0; i < 16; i++) if (i % 4 !== 2) expect(kept[i]).toBe(own[i]);
+    // The near plane too: 5% of the distance in front of the eye.
+    const [x, y, z] = camera.eye();
+    expect(depth(kept, [x * 0.95, y * 0.95, z * 0.95])).toBeCloseTo(0, 4);
+  });
+
   it("never brings the far plane nearer than napari-js's", () => {
     const v = new HeadlessViewer({ canvasRect: { width: 400, height: 300 } });
     const camera = v.camera3d;
