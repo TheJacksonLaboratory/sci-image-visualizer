@@ -65,15 +65,19 @@ export function convertSizes(
 
 /**
  * Image-pixel sizes in the pixels of a frame read `scale` image pixels per frame pixel (a view
- * read at half resolution: 2): `minSize` / `maxSize` pixel counts (whole, at least 1 when set),
- * `epsilon` a distance. `undefined` for what is off.
+ * read at half resolution: 2): `minSize` / `maxSize` areas in frame pixels, `epsilon` a
+ * distance. The areas are not rounded: objects are whole pixel counts compared with `>=` and
+ * `<=`, so a fraction keeps exactly the objects whose image area is in range (rounding would
+ * let a 401 px² minimum and a 399 px² maximum both admit a 100-pixel object at scale 2). A
+ * positive maximum under one frame pixel therefore drops every object, while 0 means none.
+ * `undefined` for an `epsilon` that is off.
  */
 export function inFramePixels(
   px: ImageSizes,
   scale: number,
 ): { minSize: number; maxSize: number; epsilon: number | undefined } {
   const s = scale > 0 && Number.isFinite(scale) ? scale : 1;
-  const area = (a: number) => (a > 0 ? Math.max(1, Math.round(a / (s * s))) : 0);
+  const area = (a: number) => (a > 0 ? a / (s * s) : 0);
   return {
     minSize: area(px.minArea),
     maxSize: area(px.maxArea),

@@ -39,21 +39,33 @@ export function minCellPixels(diameter: number | null | undefined): number {
   return Math.max(10, Math.round(Math.PI * ((d * CELLPOSE_MIN_CELL_FRACTION) / 2) ** 2));
 }
 
+/** Twice the signed area of a ring (shoelace), from its point at `at(i)`. */
+function twiceArea(n: number, at: (i: number) => [number, number]): number {
+  let twice = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const [xj, yj] = at(j);
+    const [xi, yi] = at(i);
+    twice += xj * yi - xi * yj;
+  }
+  return twice;
+}
+
 /**
- * Whether a cell's outline (in full-resolution image coordinates) has an area within the run's
- * `minAreaPx` and `maxAreaPx`, in image pixels.
+ * Whether a cell (in full-resolution image coordinates: its outline and its holes, `[[x, y], …]`
+ * rings) has an area within the run's `minAreaPx` and `maxAreaPx`, in image pixels. The holes'
+ * area is not the cell's, so it is subtracted.
  */
 export function withinSizes(
   xs: ArrayLike<number>,
   ys: ArrayLike<number>,
+  holes: number[][][] | undefined,
   opts: Pick<CellSegmentRunOptions, 'minAreaPx' | 'maxAreaPx'>,
 ): boolean {
   const min = opts.minAreaPx ?? 0;
   const max = opts.maxAreaPx ?? 0;
   if (min <= 0 && max <= 0) return true;
-  let twice = 0;
-  for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) twice += xs[j] * ys[i] - xs[i] * ys[j];
-  const area = Math.abs(twice) / 2;
+  let area = Math.abs(twiceArea(xs.length, (i) => [xs[i], ys[i]])) / 2;
+  for (const hole of holes ?? []) area -= Math.abs(twiceArea(hole.length, (i) => [hole[i][0], hole[i][1]])) / 2;
   return area >= min && (max <= 0 || area <= max);
 }
 
@@ -194,15 +206,17 @@ export class CellSegmentToolService {
           // The diameter in label pixels (the masks may come back at another size than the crop).
           const minSize = minCellPixels(diameter && (diameter * seg.width) / crop.width);
           const polys = labelsToPolygons(seg.labels, seg.width, seg.height, crop.matrixX0, crop.matrixY0, minSize);
-          if (polys.length === 0) continue;
+          // The rectangle is a prompt: it is replaced only by cells of its own that were kept.
+          const before = cells.length;
           for (const poly of polys) {
             const smooth = smoothPolygon(poly);
             const ring = frame.ringToData(smooth.xs, smooth.ys);
-            if (!withinSizes(ring.xs, ring.ys, opts)) continue;
+            const holes = frame.holesToData(smooth.holes);
+            if (!withinSizes(ring.xs, ring.ys, holes, opts)) continue;
             const color = rects[i].color || host.getShapeColor();
-            cells.push(makeCellRegion(ring.xs, ring.ys, frame.holesToData(smooth.holes), color));
+            cells.push(makeCellRegion(ring.xs, ring.ys, holes, color));
           }
-          consumed.push(rects[i]);
+          if (cells.length > before) consumed.push(rects[i]);
         }
         if (opts.context && opts.context() !== startContext) {
           this.status$.next(STALE_STATUS);
@@ -296,8 +310,9 @@ export class CellSegmentToolService {
           for (const poly of labelsToPolygons(seg.labels, seg.width, seg.height, 0, 0, minSize)) {
             const smooth = smoothPolygon(poly);
             const ring = frame.ringToData(smooth.xs, smooth.ys);
-            if (!withinSizes(ring.xs, ring.ys, opts)) continue;
-            const cell = makeCellRegion(ring.xs, ring.ys, frame.holesToData(smooth.holes));
+            const holes = frame.holesToData(smooth.holes);
+            if (!withinSizes(ring.xs, ring.ys, holes, opts)) continue;
+            const cell = makeCellRegion(ring.xs, ring.ys, holes);
             if (centreIn(cell, tile.core, tile.lastX, tile.lastY)) cells.push(cell);
           }
         }

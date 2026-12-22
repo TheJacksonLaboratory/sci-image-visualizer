@@ -49,12 +49,27 @@ describe('object sizes', () => {
       maxSize: 1000,
       epsilon: 1,
     });
-    // A positive size never rounds to 0 (off); 0 stays off.
+    // Not rounded: a positive size never becomes 0 (off), and 0 stays off.
     expect(inFramePixels({ minArea: 1, maxArea: 0, tolerance: 0 }, 4)).toEqual({
-      minSize: 1,
+      minSize: 1 / 16,
       maxSize: 0,
       epsilon: undefined,
     });
+  });
+
+  it('keep exactly the objects whose image area is in range (no rounding past the limits)', () => {
+    // At scale 2 a 100-pixel object covers 400 image pixels.
+    const object = 100;
+    const keeps = (minArea: number, maxArea: number) => {
+      const { minSize, maxSize } = inFramePixels({ minArea, maxArea, tolerance: 0 }, 2);
+      return object >= minSize && (maxSize <= 0 || object <= maxSize);
+    };
+    expect(keeps(400, 400)).toBe(true);
+    expect(keeps(401, 0)).toBe(false);
+    expect(keeps(0, 399)).toBe(false);
+    // A positive maximum under one frame pixel drops everything; 0 is no maximum.
+    expect(inFramePixels({ minArea: 0, maxArea: 1, tolerance: 0 }, 2).maxSize).toBe(0.25);
+    expect(keeps(0, 0)).toBe(true);
   });
 
   it('show their pixels when entered in µm', () => {
