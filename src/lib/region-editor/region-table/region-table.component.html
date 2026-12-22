@@ -134,6 +134,8 @@
     [totalRecords]="total"
     [first]="first"
     [rowsPerPageOptions]="rowsPerPageOptions"
+    dropdownAppendTo="body"
+    [pageLinkSize]="3"
     [showCurrentPageReport]="true"
     currentPageReportTemplate="{first} to {last} of {totalRecords}"
     (onPageChange)="onPage($event)"
