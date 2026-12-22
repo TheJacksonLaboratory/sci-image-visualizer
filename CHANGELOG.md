@@ -15,11 +15,16 @@ file was added.
   release where it ends, for a straight line with a vertex at each end. In every view that has the
   polyline tool, and in the canvas context menu. It is an open line like a polyline (a GeoJSON
   `LineString`). New `RegionToolMode` `'drawline'`; Plotly's `drawline` shapes are read as two-vertex lines.
+- Region Editor table: a line or polyline shows its **length** (px, or µm / mm with a pixel size) instead of
+  an area; the column is titled **Length**, or **Surface / Length** on a mixed page (#153).
 
 ### Fixed
 
 - **A selected polyline is no longer filled** (#153). The Image view filled the area between a selected
   polyline's ends, in both region looks; an open line or polyline is now only outlined.
+- Region Editor table: a polyline no longer shows an area (the shoelace of its open outline), and areas,
+  lengths and volumes are in µm / mm units whenever the viewer's scale bar knows the pixel size, not
+  only when the image metadata declares it (#153).
 
 ## [0.25.0] — 2026-12-22
 

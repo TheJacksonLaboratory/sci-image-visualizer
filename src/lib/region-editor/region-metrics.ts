@@ -1,4 +1,5 @@
 import { MultiPolygon, Polygon, Rectangle, Region } from '../models/region';
+import { regionPolylines } from '../models/polygon-factory';
 import { IImageMetadata } from '../contracts/image.contract';
 import type { SliceScale } from '../contracts/region-editor-api.contract';
 
@@ -42,9 +43,20 @@ export function withSliceScale(mpp: PixelSize, scale: SliceScale | null | undefi
 }
 
 /**
+ * The pixel size the image declares ({@link pickMpp}), or else the one its viewer shows
+ * (`shownMppX`: the scale bar's, from the tile server's `/tiles/info`, which some images report
+ * while their metadata does not — sci-image-visualizer#128). Pixels are square then.
+ */
+export function withShownMpp(mpp: PixelSize, shownMppX: number | null | undefined): PixelSize {
+  if ((mpp.mppX ?? 0) > 0 || !(shownMppX && shownMppX > 0)) return mpp;
+  return { ...mpp, mppX: shownMppX, mppY: shownMppX };
+}
+
+/**
  * A region's area in px²: width·height for a rectangle, shoelace for a polygon
  * with each interior ring (hole) subtracted (a donut reports the annulus), and
- * the sum of the parts for a multi-polygon (jit-ui#85). 0 for anything else.
+ * the sum of the parts for a multi-polygon (jit-ui#85). 0 for anything else,
+ * and for an open line or polyline, which encloses nothing.
  */
 export function regionAreaPx(region: Pick<Region, 'bounds'>): number {
   const b = region.bounds;
@@ -85,9 +97,44 @@ export function formatVolume(pxSlices: number, mpp: PixelSize = {}): string {
   return `${fmt(pxSlices)} voxels`;
 }
 
-/** Exterior shoelace minus each hole, never negative. */
+/**
+ * A line or polyline region's length in px (its open parts, a bézier one along its curve); 0 for a
+ * region with no open part. With a pixel size, each axis is scaled first, so an anisotropic pixel
+ * measures true: see {@link formatLength}.
+ */
+export function regionLengthPx(region: Pick<Region, 'bounds'>, sx = 1, sy = 1): number {
+  let len = 0;
+  for (const line of regionPolylines(region as Region)) {
+    for (let i = 2; i + 1 < line.length; i += 2) {
+      len += Math.hypot((line[i] - line[i - 2]) * sx, (line[i + 1] - line[i - 1]) * sy);
+    }
+  }
+  return len;
+}
+
+/** Whether the table measures `region` by its length: an open line or polyline, with no area. */
+export function isLineRegion(region: Pick<Region, 'bounds'>): boolean {
+  return regionPolylines(region as Region).length > 0 && !(regionAreaPx(region) > 0);
+}
+
+/**
+ * A line's length for display: µm (mm from 1000 µm) when the pixel size is known, otherwise px.
+ * Empty for a zero length.
+ */
+export function formatLength(region: Pick<Region, 'bounds'>, mpp: PixelSize = {}): string {
+  const { mppX, mppY } = mpp;
+  if (mppX && mppY && mppX > 0 && mppY > 0) {
+    const um = regionLengthPx(region, mppX, mppY);
+    if (!(um > 0)) return '';
+    return um >= 1000 ? `${fmt(um / 1000)} mm` : `${fmt(um)} µm`;
+  }
+  const px = regionLengthPx(region);
+  return px > 0 ? `${fmt(px)} px` : '';
+}
+
+/** Exterior shoelace minus each hole, never negative; 0 for an open polyline. */
 function polygonArea(p: Polygon): number {
-  if ((p.xpoints?.length ?? 0) < 3) return 0;
+  if (p.closed === false || (p.xpoints?.length ?? 0) < 3) return 0;
   let a = ringArea(p.xpoints, p.ypoints);
   if (p.holes) {
     for (const ring of p.holes)

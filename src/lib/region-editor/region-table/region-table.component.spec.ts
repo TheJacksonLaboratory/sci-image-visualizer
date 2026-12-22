@@ -3,6 +3,7 @@ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
 import { VisualizationModule } from '../../visualization.module';
 import { Rectangle, Region } from '../../models/region';
+import { makePolygon } from '../../models/polygon-factory';
 import { RegionTableComponent } from './region-table.component';
 
 describe('RegionTableComponent', () => {
@@ -57,6 +58,28 @@ describe('RegionTableComponent', () => {
       '25 µm²',
       '50 µm²',
     ]);
+  });
+
+  it("shows a line's or polyline's length, not an area, and names the column after the page", () => {
+    const header = () => el().querySelector('th.surface-col-header')?.textContent?.trim();
+    const cells = () => Array.from(el().querySelectorAll('td.surface-cell')).map((td) => td.textContent?.trim());
+    const line = Object.assign(new Region(), { id: 3, bounds: makePolygon([0, 30], [0, 40], { closed: false }) });
+    const polyline = Object.assign(new Region(), {
+      id: 4,
+      bounds: makePolygon([0, 30, 30], [0, 40, 100], { closed: false }),
+    });
+    expect(header()).toBe('Surface');
+    fixture.componentRef.setInput('page', [line, polyline]);
+    fixture.detectChanges();
+    expect(header()).toBe('Length');
+    expect(cells()).toEqual(['50 px', '110 px']);
+    fixture.componentRef.setInput('mpp', { mppX: 0.5, mppY: 0.5 });
+    fixture.detectChanges();
+    expect(cells()).toEqual(['25 µm', '55 µm']);
+    fixture.componentRef.setInput('page', [rows[0], polyline]);
+    fixture.detectChanges();
+    expect(header()).toBe('Surface / Length');
+    expect(cells()).toEqual(['25 µm²', '55 µm']);
   });
 
   it("shows a region source row's area from the source's index (it has no geometry)", () => {

@@ -82,6 +82,11 @@ export interface IRegionEditorApi {
   // ── image metadata (for region areas in µm²) ──────────────────────────
   getImageMeta(): Observable<IImageMetadata[]>;
   /**
+   * µm per pixel as the viewer's scale bar shows it (`IVisualizer.getMicronsPerPixel`): the
+   * fallback for an image whose metadata declares no pixel size. Optional.
+   */
+  getMicronsPerPixel?(): number | null;
+  /**
    * The scale of the slices {@link getClassVolumes} counts when they are planes the image does not
    * have itself (a spatial dataset's 3D segmentation slicing its image of one plane), so a volume
    * is µm³ though the image declares no slice spacing; null otherwise.

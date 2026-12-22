@@ -76,19 +76,21 @@ Selecting anything else (a region on the image, a table row) replaces the pick.
 | Column | What it shows |
 | --- | --- |
 | **Class** | The region's class. Pick one from the dropdown (the colour follows), or click <i class="pi pi-pencil"></i> **Rename / free-form label** to type a name (++enter++ applies, ++esc++ cancels). |
-| **Surface** | The region's area on this slice. |
+| **Surface** | The region's area on this slice. A line or polyline shows its length instead; the column is called **Length** when the page has only lines, **Surface / Length** when it has both. |
 | **Volume** | Volume views: the volume of the region's class over the whole stack (its area on every slice, one slice thick). |
 | <i class="pi pi-trash"></i> | Deletes that region. |
 
 The table shows 10 rows per page by default (10, 25 or 50).
 
-### Area units
+### Units
 
-| Image | Unit |
-| --- | --- |
-| No physical pixel size | px² |
-| With a pixel size | µm², switching to mm² from 1,000,000 µm² |
-| Volumes | voxels, µm³ or mm³ |
+| Image | Area | Length | Volume |
+| --- | --- | --- | --- |
+| No physical pixel size | px² | px | voxels |
+| With a pixel size | µm², switching to mm² from 1,000,000 µm² | µm, switching to mm from 1,000 µm | µm³, switching to mm³ from 0.001 mm³ |
+
+The pixel size is the image's own, or else the one the scale bar shows (some images report it only to the
+tile server).
 
 Holes are subtracted and the parts of a multi-part region are added. Values of 1,000 or more are rounded to
 whole numbers; smaller values show two decimals.

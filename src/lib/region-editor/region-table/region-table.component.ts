@@ -14,7 +14,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { Region } from '../../models/region';
 import { PresetSet, defaultPresetSet } from '../../models/class-preset';
 import { colorForLabel } from '../../store/class-color.util';
-import { PixelSize, formatArea, formatVolume, regionAreaPx } from '../region-metrics';
+import { PixelSize, formatArea, formatLength, formatVolume, isLineRegion, regionAreaPx } from '../region-metrics';
 
 /** A page change from the paginator. */
 export interface RegionPage {
@@ -100,15 +100,19 @@ export class RegionTableComponent implements OnChanges {
   /** Per row of {@link page}: its class swatch colour and formatted area (or class volume),
    *  derived when an input changes instead of per check (the area walks the region's geometry). */
   protected rowView = new Map<Region, { color: string; measure: string }>();
+  /** The area column's title: Surface, Length when every row on the page is a line, both when mixed. */
+  protected measureTitle = 'Surface';
 
   ngOnChanges(): void {
     this.rowView = new Map(
       this.page.map((r) => [r, { color: this.classColor(r.label), measure: this.measure(r) }]),
     );
+    const lines = this.page.filter((r) => r.bounds && isLineRegion(r)).length;
+    this.measureTitle = !lines ? 'Surface' : lines === this.page.length ? 'Length' : 'Surface / Length';
   }
 
   private measure(region: Region): string {
-    if (!this.volumes) return this.area(region);
+    if (!this.volumes) return region.bounds && isLineRegion(region) ? this.length(region) : this.area(region);
     if (!region.label || !this.volumes.has(region.label)) return '';
     const v = this.volumes.get(region.label);
     return v == null ? '…' : formatVolume(v, this.mpp);
@@ -116,6 +120,11 @@ export class RegionTableComponent implements OnChanges {
 
   private classColor(name?: string): string {
     return name ? colorForLabel(name, this.presetSet) : this.defaultColor;
+  }
+
+  /** A line's or polyline's length (it has no area). */
+  private length(region: Region): string {
+    return formatLength(region, this.mpp);
   }
 
   private area(region: Region): string {
