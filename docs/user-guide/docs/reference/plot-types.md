@@ -51,6 +51,8 @@ only the plot types the data can support, so the list changes with what is loade
 ## What happens when you switch
 
 - Switching plot type turns off the active region tool.
+- Switching between Image and Heatmap (or Contour) on one image keeps the part of the image on screen. Regions
+  belong to the image, not the plot type: a region drawn in one view is in every other, at the same place.
 - Picking a 3D type sets the camera to **Turntable rotation**.
 - If the selected type is not available for the next image (for example Contour, then an RGB image), the
   view falls back to **Image**.

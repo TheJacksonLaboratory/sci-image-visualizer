@@ -39,6 +39,12 @@ file was added.
   being cut off by it (#153).
 - **Manage annotation classes** opens at once with thousands of classes: the class rows are paged (10, 20 or
   50 per page) instead of all being built when the dialog opens, which froze the page (#153).
+- **Fit to view** in Heatmap shows the whole image again after a high-definition zoom; it used to stay on the
+  zoomed area (#155).
+- A region drawn in Heatmap (or another Plotly 2D view) starts with the class **Region**, as in the Image view;
+  it used to get the class "legend", which showed as an empty class in the Region Editor (#155).
+- Switching plot type between Image and Heatmap on the same image keeps the part of the image on screen, so
+  regions drawn in one view are where you left them in the other. Each view used to open on its own view (#155).
 
 ## [0.25.0] — 2026-12-22
 
