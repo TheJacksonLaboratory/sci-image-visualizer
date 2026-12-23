@@ -31,13 +31,26 @@ export class DialogFrontOnClickDirective {
 /**
  * Puts the dialog above every other layered element (dialogs, overlays), as PrimeNG does when
  * a dialog opens. Its previous z-index is released first, so the shared z-index stack keeps one
- * entry per dialog however often it is raised. Does nothing when it is already on top, or when
- * the dialog manages no z-index of its own (`autoZIndex` off).
+ * entry per dialog however often it is raised.
+ *
+ * Does nothing when no other dialog is in front of it, even if a tooltip or a dropdown panel
+ * is: those come and go above the dialog, and raising past them would both hide them behind
+ * the dialog and make its z-index climb by PrimeNG's base (about 1,100) on every press. Also
+ * does nothing when the dialog manages no z-index of its own (`autoZIndex` off).
  */
 export function bringDialogToFront(dialog: Dialog): void {
   const el = dialog.container();
   if (!el || !dialog.autoZIndex) return;
-  if (ZIndexUtils.get(el) === ZIndexUtils.getCurrent()) return;
+  if (!isBehindAnotherDialog(el)) return;
   ZIndexUtils.clear(el);
   dialog.moveOnTop();
+}
+
+/** Whether another dialog on the page (this library's or the host's) is in front of `el`. */
+function isBehindAnotherDialog(el: HTMLElement): boolean {
+  const own = ZIndexUtils.get(el);
+  for (const other of Array.from(el.ownerDocument.querySelectorAll<HTMLElement>('.p-dialog'))) {
+    if (other !== el && ZIndexUtils.get(other) > own) return true;
+  }
+  return false;
 }

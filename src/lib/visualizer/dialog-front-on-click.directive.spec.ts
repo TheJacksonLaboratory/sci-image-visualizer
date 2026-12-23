@@ -20,6 +20,7 @@ class FakeDialogComponent {
   /** Shows the dialog the way PrimeNG does: a container, raised on top. */
   show(): HTMLElement {
     const el = document.createElement('div');
+    el.className = 'p-dialog';
     document.body.appendChild(el);
     this.container.set(el);
     this.moveOnTop();
@@ -94,6 +95,36 @@ describe('DialogFrontOnClickDirective', () => {
     b.hide();
     // Both entries released: the stack is back to where it started.
     expect(ZIndexUtils.getCurrent()).toBe(0);
+  });
+
+  it('keeps its z-index when pressed again after a dropdown or tooltip opened above it', () => {
+    a.show();
+    const elB = b.show();
+    TestBed.tick();
+    const before = z(elB);
+    const layer = document.createElement('div');
+    document.body.appendChild(layer);
+    for (const key of ['overlay', 'tooltip', 'overlay']) {
+      ZIndexUtils.set(key, layer, key === 'overlay' ? 1000 : 1100);
+      elB.dispatchEvent(new Event('pointerdown'));
+      // The panel stays in front of the dialog it belongs to.
+      expect(z(layer)).toBeGreaterThan(z(elB));
+      ZIndexUtils.clear(layer);
+    }
+    layer.remove();
+    expect(z(elB)).toBe(before);
+  });
+
+  it('still comes in front of another dialog when a tooltip is on top', () => {
+    const elA = a.show();
+    const elB = b.show();
+    TestBed.tick();
+    const tip = document.createElement('div');
+    ZIndexUtils.set('tooltip', tip, 1100);
+
+    elA.dispatchEvent(new Event('pointerdown'));
+    expect(z(elA)).toBeGreaterThan(z(elB));
+    ZIndexUtils.clear(tip);
   });
 
   it('stops listening once the dialog is hidden', () => {

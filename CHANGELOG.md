@@ -79,6 +79,9 @@ file was added.
   regions drawn in one view are where you left them in the other. Each view used to open on its own view (#155).
 - Clicking an open dialog brings it in front of the others. Overlapping dialogs used to stay in the order they
   were opened, so one opened earlier could not be brought back to the front (#155).
+- A dialog already in front of the others is no longer raised again when you click in it after a dropdown list
+  or a tooltip has shown above it. Each such click pushed its z-index up by about 1,100, and the raise put the
+  dialog over a tooltip still showing for the control you clicked (#155).
 - Regions drawn or painted past the image's edge stop at it, in the Image, Heatmap and Contour views: a
   rectangle, line, polyline, freeform or polygon is cut at the edge (one region per part on the image), a
   brush or wand stroke is cleared off the image, and a shape wholly off the image draws nothing (#148). New
