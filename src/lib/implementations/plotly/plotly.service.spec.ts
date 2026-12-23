@@ -907,6 +907,40 @@ describe('PlotlyService async supersession (review OSD-PLOTLY-8)', () => {
     expect(s.zoom.cropPending).toBe(false);
   });
 
+  /** A crop decoded and rendering, its render held open until `finish()`. */
+  const renderingCrop = async () => {
+    const c = liveCrop();
+    let finish!: () => void;
+    c.render.mockImplementation(() => ({ rendered: new Promise<void>((r) => (finish = r)), reapplyRange: false }));
+    c.s.zoom.triggerZoom([100, 200, 300, 400]);
+    zoom$.next(new ArrayBuffer(4));
+    c.decode();
+    await c.flush();
+    expect(c.render).toHaveBeenCalledTimes(1);
+    return { ...c, finish: () => finish() };
+  };
+
+  it('Fit to view while the crop renders clears loading, and the old render leaves it alone', async () => {
+    const { loading, flush, finish } = await renderingCrop();
+    expect(loading).toHaveBeenLastCalledWith(true);
+    service.autoscale();
+    expect(loading).toHaveBeenLastCalledWith(false);
+    loading.mockClear();
+    finish();
+    await flush();
+    expect(loading).not.toHaveBeenCalled();
+  });
+
+  it('the old render settling does not clear the loading of a newer crop', async () => {
+    const { s, loading, flush, finish } = await renderingCrop();
+    s.zoom.triggerZoom([150, 250, 300, 400]); // a newer crop, still requested
+    expect(loading).toHaveBeenLastCalledWith(true);
+    finish(); // the superseded render settles
+    await flush();
+    expect(loading).toHaveBeenLastCalledWith(true);
+    expect(s.zoom.cropPending).toBe(true);
+  });
+
   it('a crop that is not cancelled is still drawn', async () => {
     const { s, render, flush, decode } = liveCrop();
     s.zoom.triggerZoom([100, 200, 300, 400]);

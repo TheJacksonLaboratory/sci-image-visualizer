@@ -56,6 +56,38 @@ describe('clipRingToRect', () => {
     expect(area(p)).toBeCloseTo(100 * 100);
   });
 
+  describe.each([
+    ['as drawn', (pts: Array<[number, number]>) => pts],
+    ['reversed', (pts: Array<[number, number]>) => [...pts].reverse()],
+  ])('a ring that only touches the rectangle at a point (%s)', (_, wind) => {
+    const T: ClipRect = { x0: 0, y0: 0, x1: 10, y1: 10 };
+
+    it('gives the rectangle when the ring also encloses it', () => {
+      const diamond = ring(
+        wind([
+          [-10, 10],
+          [10, -10],
+          [30, 10],
+          [10, 30],
+        ]),
+      ); // touches the top-left corner (0, 0)
+      const pieces = clipRingToRect(diamond.xs, diamond.ys, T);
+      expect(pieces).toHaveLength(1);
+      expect(area(pieces[0])).toBeCloseTo(10 * 10);
+    });
+
+    it('gives nothing when the ring touches a corner from outside', () => {
+      const tri = ring(
+        wind([
+          [0, 0],
+          [-10, -5],
+          [-5, -10],
+        ]),
+      ); // only its vertex is on the corner (0, 0)
+      expect(clipRingToRect(tri.xs, tri.ys, T)).toEqual([]);
+    });
+  });
+
   it('clips a ring over a corner, the corner included', () => {
     const sq = ring([
       [90, 90],

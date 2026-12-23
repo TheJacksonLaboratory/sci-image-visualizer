@@ -178,7 +178,7 @@ export function clipRingToRect(xs: number[], ys: number[], r: ClipRect): XYs[] {
 
   // The ring's runs inside the rectangle: each starts where it enters and ends where it leaves.
   type Run = { xs: number[]; ys: number[]; enter: number; exit: number };
-  const runs: Run[] = [];
+  const found: Run[] = [];
   // Start the walk at a vertex outside, so no run wraps around the start.
   const start = X.findIndex((x, i) => !inside(r, x, Y[i]));
   let cur: Run | null = null;
@@ -199,10 +199,15 @@ export function clipRingToRect(xs: number[], ys: number[], r: ClipRect): XYs[] {
     push(cur, ex, ey);
     if (t1 < 1 || !inside(r, X[j], Y[j])) {
       cur.exit = perimeterPos(r, ex, ey);
-      runs.push(cur);
+      found.push(cur);
       cur = null;
     }
   }
+
+  // A run that is a single point (the ring only touches the rectangle there, e.g. at a corner)
+  // encloses nothing: drop it, so a ring that touches the rectangle and also encloses it, or
+  // touches it from outside, falls to the containment test below.
+  const runs = found.filter((run) => run.xs.some((x, i) => x !== run.xs[0] || run.ys[i] !== run.ys[0]));
 
   if (!runs.length) {
     // No part of the ring inside: either the rectangle is wholly inside the ring, or they miss.
