@@ -304,6 +304,10 @@ describe('sam2-tracker', () => {
     const { blocks, ptrs } = tags(t.assembleBank(1, 0, true));
     expect(blocks).toEqual([1]);
     expect(ptrs).toEqual([1, 5, 6, 7]);
+    // Frames 5 and 6 are in spatial reach of frame 4, so their absence there means released, not out of reach.
+    const near = tags(t.assembleBank(1, 4, true));
+    expect(near.blocks).toEqual([1]);
+    expect(near.ptrs).toEqual([5, 6, 7]);
   });
 
   it('drops spatial memory of frames too far behind, keeps their pointers', async () => {
