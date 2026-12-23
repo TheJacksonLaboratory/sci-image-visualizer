@@ -55,6 +55,17 @@ export interface TileCoords {
   z: number;
   tileSize: number;
   channel?: number | null;
+  /** Convert every slice of a stack above 8 bits with one range ({@link canShareStackWindow}),
+   *  rather than each with its own min and max. A server that does not know it ignores it. */
+  stackWindow?: boolean;
+}
+
+/**
+ * Whether a source's slices can share one conversion to 8 bits: a single-channel stack above 8 bits.
+ * (8-bit tiles are the pixels themselves, so their slices share a scale already.)
+ */
+export function canShareStackWindow(d: TileDescriptor | null | undefined): boolean {
+  return !!d && d.z > 1 && (d.channels ?? 1) === 1 && (d.channelInfo?.[0]?.bitDepth ?? 8) > 8;
 }
 
 /** The `/tiles/info` descriptor URL for one source. */
@@ -62,11 +73,16 @@ export function tilesInfoUrl(api: string, infoB64: string): string {
   return `${api}tiles/info?info=${infoB64}`;
 }
 
+/** The `stackWindow` parameter, absent when off so those URLs stay as they were (and cached). */
+function stackParam(r: { stackWindow?: boolean }): string {
+  return r.stackWindow ? '&stackWindow=true' : '';
+}
+
 /** Build the `/tile` request URL — the one place its query shape lives (the
  *  server caches on the exact parameter order). */
 export function buildTileUrl(api: string, infoB64: string, c: TileCoords): string {
   const ch = c.channel == null ? '' : `&channel=${c.channel}`;
-  return `${api}tile?info=${infoB64}&res=${c.res}&col=${c.col}&row=${c.row}&z=${c.z}&tileSize=${c.tileSize}${ch}`;
+  return `${api}tile?info=${infoB64}&res=${c.res}&col=${c.col}&row=${c.row}&z=${c.z}&tileSize=${c.tileSize}${ch}${stackParam(c)}`;
 }
 
 /**
@@ -82,6 +98,8 @@ export interface NativeHistogramRequest {
   z: number;
   channel: number;
   bins: number;
+  /** Also ask for the range the stack's tiles are converted with (see {@link TileCoords.stackWindow}). */
+  stackWindow?: boolean;
 }
 
 /** The `/histogram` URL, with the cache-buster (see {@link HISTOGRAM_CACHE_BUSTER}). */
@@ -91,7 +109,7 @@ export function nativeHistogramUrl(
   r: NativeHistogramRequest,
   cacheBuster: number = HISTOGRAM_CACHE_BUSTER,
 ): string {
-  return `${api}histogram?info=${infoB64}&channel=${r.channel}&z=${r.z}&bins=${r.bins}&_=${cacheBuster}`;
+  return `${api}histogram?info=${infoB64}&channel=${r.channel}&z=${r.z}&bins=${r.bins}${stackParam(r)}&_=${cacheBuster}`;
 }
 
 /**

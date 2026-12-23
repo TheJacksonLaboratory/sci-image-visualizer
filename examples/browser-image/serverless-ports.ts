@@ -290,7 +290,7 @@ export class ExampleImageStateAdapter implements ImageStatePort, OnDestroy {
     const previewUrls =
       slices > 1 ? Array.from({ length: slices }, (_, z) => `${preview}&z=${z}`) : [preview];
     this.imageInfo$.next({
-      isGrayscale: false,
+      isGrayscale: channels === 1, // the volume types are offered for a grayscale stack
       trueImageSize: [width, height],
       // ONE URL PER SLICE, even though OSD renders a tiled image from the tile
       // grid and ignores `urls`: the component takes the stack depth from

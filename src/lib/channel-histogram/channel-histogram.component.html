@@ -108,6 +108,25 @@
       </label>
     </div>
     <div [id]="histogramDiv" class="ch-hist-plot"></div>
+    @if (stackWindow !== null) {
+      <label
+        class="siv-check ch-stack-window"
+        pTooltip="On: a value has the same brightness in every slice. Off: each slice is stretched from its own darkest to its own brightest value."
+        tooltipPosition="bottom"
+      >
+        <p-checkbox
+          [binary]="true"
+          [ngModel]="stackWindow"
+          (onChange)="onStackWindow($event.checked)"
+        ></p-checkbox>
+        Same scale for all slices
+      </label>
+      @if (stackWindow && hist?.windowUnavailable) {
+        <div class="ch-stack-window-note" role="status">
+          Not available for this image: each slice keeps its own scale.
+        </div>
+      }
+    }
 
     <!-- Display window / gamma -->
     @if (selected) {

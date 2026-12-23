@@ -879,6 +879,9 @@ export interface IViewerBackend extends IToolController {
   getDisplayedSourceRect(): { x: number; y: number; width: number; height: number } | null;
   getHistogram(channelIndex: number, bins: number): IHistogram | null;
   getHistogram$(channelIndex: number, bins: number): Observable<IHistogram | null>;
+  /** Whether the slices of the stack on screen share one scale, or null where they cannot
+   *  (see `IChannelHistogramApi.getStackWindow$`). Optional: absent is null. */
+  getStackWindow?(): boolean | null;
   downloadImage(): void;
   exportComposite(): void;
   exportData(): void;

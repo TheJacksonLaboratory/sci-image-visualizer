@@ -30,7 +30,7 @@ so it stays lightweight and stateless.
 | `GET /tile?info=<b64>&res=&col=&row=&z=&tileSize=`               | one `image/png` tile                                                                                 |
 | `POST /zoom/region` `{ info, roi, screen, zIndex }`              | region re-render `image/png` (heatmap box-zoom)                                                      |
 | `GET /images`                                                    | list available image ids                                                                             |
-| `GET /stacks`                                                    | the stacks of plain image files in `$STACK_DIR`: `{ stacks: [{ id, name, slices, width, height }] }` |
+| `GET /stacks`                                                    | the stacks (image folders and `.nii` volumes) in `$STACK_DIR`: `{ stacks: [{ id, name, slices, width, height }] }` |
 | `POST /crop` `{ info, regions, zIndex?, scale?, carryGeoJson? }` | the slide-crop: `{ outputDir, results, origins, carried }`                                           |
 | `GET /crop/:outputDir/:file`                                     | a cut-out (`image/png`) or a carried / placed GeoJSON                                                |
 | `POST /crop/:outputDir/place` `{ cutout, name?, geojson }`       | a cut-out's result placed in the whole image: `{ file: "<stem>.full-image.geojson", geojson }`       |
@@ -47,6 +47,24 @@ per-slice region read jit-service gives every stack. The first request builds a 
 under `$COG_DIR`. With a tile server configured, the browser example lists these stacks in its
 gallery, so tools that read other slices than the one on screen (micro-sam's propagation, tracking
 and 3-D segmentation) get them from the server instead of seeing the slice on screen only.
+
+#### 16-bit NIfTI volumes, and the mouse atlas
+
+A `$STACK_DIR/<name>.nii` (uncompressed, 3D, little-endian) is served as image `stack-<name>`, read from
+the file slice by slice with nothing to build. Data above 8 bits is converted per request as jit-service
+does it: each slice with its own min and max, or with `stackWindow=true` on `/tile` every slice with one
+range for the stack, which `/histogram?stackWindow=true` reports as `windowMin` / `windowMax`. In the
+viewer that is the **Same scale for all slices** switch of Channels & Histogram. `/crop` does not take
+these volumes.
+
+```bash
+npm run fetch-mouse-atlas                      # TS23, about 400 MB, into $STACK_DIR (default ./stacks)
+npm run fetch-mouse-atlas -- --only ts23,ts25
+```
+
+They are the eMouseAtlas 3D mouse embryo models of Graham et al. (2017), University of Edinburgh, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): EMA82, Theiler stage 23
+(https://doi.org/10.7488/ds/2173) and EMA117, Theiler stage 25 (https://doi.org/10.7488/ds/2166).
 
 #### micro-sam's sample images
 
@@ -105,8 +123,8 @@ The names and shapes (`results`, `origins`, `carried`, `carryGeoJson`) follow ji
 `SegmentationStatus` and `SegmentationRequest` from jit-parent PR #177. The one difference:
 `carryGeoJson` here takes the GeoJSON inline (`{ name, geojson }`) where JIT takes bucket keys.
 
-> Histogram / export endpoints are only needed for >8-bit images. These demo
-> slides are 8-bit RGB brightfield, so they are intentionally omitted.
+> `GET /histogram` answers only for the NIfTI stacks above; every other image here is 8-bit, and
+> the client bins its tiles itself. The export endpoint is omitted.
 
 ### Spatial-omics endpoints
 

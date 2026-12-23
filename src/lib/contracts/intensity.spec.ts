@@ -64,4 +64,18 @@ describe('autoWindowFromHistogram (router and channel histogram)', () => {
     expect(autoWindowFromHistogram(h, 2, [0, 255])).toEqual(autoWindowFromHistogram(h, 0.5, [0, 255]));
     expect(h.counts).toEqual([9, 1, 1, 1, 9]);
   });
+
+  it("puts a volume's Min above its background, noise included, and only a volume's", () => {
+    // Background at bin 4, its noise 2 bins either way, then faint tissue.
+    const counts = [0, 0, 30, 60, 800, 60, 30, 5, 5, 5, 5, 0, 0, 0, 0, 0];
+    expect(autoWindowFromHistogram(hist(counts), 0.001, [0, 255])).toEqual([2, 10]);
+    expect(autoWindowFromHistogram({ ...hist(counts), volume: true }, 0.001, [0, 255])).toEqual([7, 10]);
+  });
+
+  it('leaves a volume without a background above black as any image', () => {
+    const black = hist([900, 5, 5, 5, 5, 5, 0, 0]);
+    expect(autoWindowFromHistogram({ ...black, volume: true }, 0, [0, 255])).toEqual(
+      autoWindowFromHistogram(black, 0, [0, 255]),
+    );
+  });
 });

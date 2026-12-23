@@ -38,6 +38,9 @@ visible area at full resolution.
 The volume is a maximum-intensity projection. A multichannel stack draws one tinted layer per channel, in the
 colours set in Channels & Histogram.
 
+If a 16-bit volume shows bright slabs across it, check that **Same scale for all slices** is ticked in
+[Channels & Histogram](../reference/channels-histogram.md#same-scale-for-all-slices).
+
 ## Show surfaces at an intensity
 
 1. With a z-stack open, pick **Isosurface**.

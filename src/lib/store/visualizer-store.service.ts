@@ -61,6 +61,8 @@ export class VisualizerStore {
   // global display flags, like the colormap.
   private readonly grayscale$ = new BehaviorSubject<boolean>(false);
   private readonly invert$ = new BehaviorSubject<boolean>(false);
+  /** Whether a stack's slices share one scale, for the volume views and for the 2D ones. */
+  private readonly stackWindow = { volume: true, image: false };
 
   // ── Annotation class presets (jit-ui#70) ─────────────────────────────
   // The per-user, server-persisted source of truth for region colours, seeded
@@ -368,6 +370,15 @@ export class VisualizerStore {
   }
   setInvert(on: boolean): void {
     this.invert$.next(on);
+  }
+
+  /** Whether a stack's slices share one scale (see `IChannelHistogramApi.getStackWindow$`): on by
+   *  default for a volume, whose slices are seen together; off in 2D, where it dims faint ones. */
+  currentStackWindow(view: 'volume' | 'image'): boolean {
+    return this.stackWindow[view];
+  }
+  setStackWindow(view: 'volume' | 'image', on: boolean): void {
+    this.stackWindow[view] = on;
   }
 
   /** Name→colour view of the current preset set (compat for backend renderers

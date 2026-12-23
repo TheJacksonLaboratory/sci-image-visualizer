@@ -44,13 +44,14 @@ export async function decodeTiffStack(buffer: ArrayBuffer): Promise<DecodedTiff>
 
   if (channels > 1 && slicesN >= 1) {
     // Channels vary fastest (XYCZT): slice z's channels are pages z*C .. z*C+C-1.
+    const ranges = Array.from({ length: channels }, (_, c) => valueRange(ifds.filter((_ifd, p) => p % channels === c)));
     const channelUrls: string[][] = [];
     const slices: string[] = [];
     for (let z = 0; z < slicesN; z++) {
       const planes: string[] = [];
       for (let c = 0; c < channels; c++) {
         const page = z * channels + c;
-        if (page < ifds.length) planes.push(await ifdToPngUrl(ifds[page]));
+        if (page < ifds.length) planes.push(await ifdToPngUrl(ifds[page], ranges[c]));
       }
       if (!planes.length) break;
       channelUrls.push(planes);
@@ -61,7 +62,8 @@ export async function decodeTiffStack(buffer: ArrayBuffer): Promise<DecodedTiff>
 
   // Flat / z-stack: one PNG per page.
   const slices: string[] = [];
-  for (const ifd of ifds) slices.push(await ifdToPngUrl(ifd));
+  const range = valueRange(ifds);
+  for (const ifd of ifds) slices.push(await ifdToPngUrl(ifd, range));
   return { width, height, isGrayscale: (ifds[0].samplesPerPixel || 1) === 1, slices, channelCount: 1 };
 }
 
@@ -77,21 +79,33 @@ function intField(desc: string, key: string): number | undefined {
   return m ? parseInt(m[1], 10) : undefined;
 }
 
-async function ifdToPngUrl(ifd: any): Promise<string> {
+/** Bits per sample of a page (its first sample's). */
+function bitsOf(ifd: any): number {
+  return Array.isArray(ifd.bitsPerSample) ? ifd.bitsPerSample[0] : ifd.bitsPerSample;
+}
+
+/** What 0..255 stands for over ALL of these pages (8-bit: the values themselves). One range for a
+ *  stack, or a value would get another grey in every slice and a volume would show white slabs. */
+function valueRange(ifds: any[]): [number, number] {
+  let lo = Infinity, hi = -Infinity;
+  for (const ifd of ifds) {
+    if (bitsOf(ifd) === 8) return [0, 255];
+    const data: ArrayLike<number> = ifd.data;
+    for (let i = 0; i < data.length; i++) { const v = data[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  }
+  return [lo, hi];
+}
+
+async function ifdToPngUrl(ifd: any, [lo, hi]: [number, number]): Promise<string> {
   const w: number = ifd.width;
   const h: number = ifd.height;
   const spp: number = ifd.samplesPerPixel || 1;
   const data: ArrayLike<number> = ifd.data;
   const count = w * h;
 
-  // 8-bit → identity; wider → min/max normalize the whole page to 0..255.
-  const bps = Array.isArray(ifd.bitsPerSample) ? ifd.bitsPerSample[0] : ifd.bitsPerSample;
-  let lo = 0, span = 255;
-  if (bps !== 8) {
-    let mn = Infinity, mx = -Infinity;
-    for (let i = 0; i < data.length; i++) { const v = data[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
-    lo = mn; span = Math.max(1, mx - mn);
-  }
+  // 8-bit → identity; wider → the stack's range to 0..255.
+  const bps = bitsOf(ifd);
+  const span = Math.max(1, hi - lo);
   const norm = (v: number): number => (bps === 8 ? v : ((v - lo) / span) * 255);
 
   const rgba = new Uint8ClampedArray(count * 4);
