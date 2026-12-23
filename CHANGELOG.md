@@ -30,6 +30,9 @@ file was added.
 
 ### Fixed
 
+- **micro-sam2 propagation** through z and t follows micro-sam's memory handling: the prompted slice's mask enters
+  memory unbinarised, and the pass towards slice 0 forgets only the tracked slices within 7 of the prompt instead
+  of all of them. Masks away from the prompted slice can change slightly.
 - **A selected polyline is no longer filled** (#153). The Image view filled the area between a selected
   polyline's ends, in both region looks; an open line or polyline is now only outlined.
 - Region Editor table: a polyline no longer shows an area (the shoelace of its open outline), and areas,
