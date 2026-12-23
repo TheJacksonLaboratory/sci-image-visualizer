@@ -10,10 +10,10 @@ function cached(w = 60, h = 60): CachedImageData {
 }
 
 /** Test host: identity client→data transform and a mutable region list. */
-function makeHost(opts: { regions?: Region[]; cached?: CachedImageData | null } = {}) {
+function makeHost(opts: { regions?: Region[]; cached?: CachedImageData | null; selected?: number[] } = {}) {
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const state = { regions: opts.regions ?? ([] as Region[]) };
+  const state = { regions: opts.regions ?? ([] as Region[]), selected: opts.selected ?? ([] as number[]) };
   const img: CachedImageData | null = opts.cached !== undefined ? opts.cached : cached();
   // Mirror RegionStore.setRegions: mint an id for any region that lacks one, so
   // the brush can read minted ids back and keep split pieces stable across ticks.
@@ -35,6 +35,7 @@ function makeHost(opts: { regions?: Region[]; cached?: CachedImageData | null } 
     setRegions: setRegions as any,
     getFileName: () => 'test.tif',
     getShapeColor: () => '#ffffff',
+    getSelectedRegionIds: () => state.selected,
   };
   return { host, container, state, setRegions };
 }
@@ -197,9 +198,9 @@ describe('BrushTool', () => {
     expect(setRegions).not.toHaveBeenCalled();
   });
 
-  it('a click inside an existing closed polygon adopts and replaces it (same id)', () => {
+  it('a click inside a selected closed polygon adopts and replaces it (same id)', () => {
     const existing = boxRegion(10, 10, 50, 50, 42);
-    const { host, container, state, setRegions } = makeHost({ regions: [existing] });
+    const { host, container, state, setRegions } = makeHost({ regions: [existing], selected: [42] });
     tool.activate(host, { size: 10 });
 
     cv(container).dispatchEvent(mouse('pointerdown', 30, 30)); // inside the box
@@ -303,9 +304,9 @@ describe('BrushTool', () => {
       expect(state.regions.find((r) => r.id === 7)?.bounds).toBe(other.bounds);
     });
 
-    it('adopts and extends a region of the same class', () => {
+    it('adopts and extends a selected region of the same class', () => {
       const same = labelled(boxRegion(20, 20, 40, 40, 7), 'pos');
-      const { host, container, state } = makeHost({ regions: [same] });
+      const { host, container, state } = makeHost({ regions: [same], selected: [7] });
       tool.activate(host, { size: 6, label: 'pos' });
 
       cv(container).dispatchEvent(mouse('pointerdown', 30, 30));
@@ -365,9 +366,9 @@ describe('BrushTool', () => {
       expect(Math.max(...b.xpoints) - Math.min(...b.xpoints)).toBeGreaterThan(12);
     });
 
-    it('the plain brush still adopts a labelled region', () => {
+    it('the plain brush still adopts a selected labelled region', () => {
       const same = labelled(boxRegion(20, 20, 40, 40, 7), 'pos');
-      const { host, container, state } = makeHost({ regions: [same] });
+      const { host, container, state } = makeHost({ regions: [same], selected: [7] });
       tool.activate(host, { size: 6 });
 
       cv(container).dispatchEvent(mouse('pointerdown', 30, 30));
@@ -436,18 +437,63 @@ describe('BrushTool — merging, clipping and the size circle (#148)', () => {
     expect(state.regions.find((r) => r.id === 8)?.bounds).toBe(b.bounds);
   });
 
-  it('a stroke started inside a region extends it and still folds in the regions it reaches', () => {
+  it('a stroke started inside a selected region extends it and folds in the regions it reaches', () => {
     const a = boxRegion(15, 5, 22, 55, 7);
     const b = boxRegion(38, 5, 45, 55, 8);
-    const { host, container, state } = makeHost({ regions: [a, b] });
+    const { host, container, state } = makeHost({ regions: [a, b], selected: [7] });
     tool.activate(host, { size: 6 });
     const canvas = cv(container);
 
-    canvas.dispatchEvent(mouse('pointerdown', 18, 30)); // inside A: A is the active region
+    canvas.dispatchEvent(mouse('pointerdown', 18, 30)); // inside the selected A
     canvas.dispatchEvent(mouse('pointermove', 55, 30));
 
     expect(state.regions).toHaveLength(1);
     expect(state.regions[0].id).toBe(7);
+  });
+
+  it('extending a selected region keeps a region that only overlapped it, but merges what it paints over', () => {
+    const a = boxRegion(15, 5, 22, 55, 7);
+    const c = boxRegion(10, 40, 30, 50, 9); // overlaps A's lower end; the stroke stays clear of it
+    const b2 = boxRegion(38, 5, 45, 55, 8);
+    const { host, container, state } = makeHost({ regions: [a, c, b2], selected: [7] });
+    tool.activate(host, { size: 6 });
+    const canvas = cv(container);
+
+    canvas.dispatchEvent(mouse('pointerdown', 18, 15)); // inside the selected A, far from C
+    canvas.dispatchEvent(mouse('pointermove', 55, 15)); // across B
+
+    expect(state.regions.map((r) => r.id).sort()).toEqual([7, 9]);
+    expect(state.regions.find((r) => r.id === 9)?.bounds).toBe(c.bounds);
+
+    canvas.dispatchEvent(mouse('pointermove', 20, 45)); // now paint over C: it merges
+    expect(state.regions.map((r) => r.id)).toEqual([7]);
+  });
+
+  it('a stroke started inside an unselected region is a new region overlapping it, merging nothing', () => {
+    const a = boxRegion(15, 5, 22, 55, 7);
+    const b = boxRegion(38, 5, 45, 55, 8);
+    const { host, container, state } = makeHost({ regions: [a, b], selected: [8] });
+    tool.activate(host, { size: 6 });
+    const canvas = cv(container);
+
+    canvas.dispatchEvent(mouse('pointerdown', 18, 30)); // inside A, which is not selected
+    canvas.dispatchEvent(mouse('pointermove', 55, 30)); // across the selected B too
+
+    expect(state.regions).toHaveLength(3);
+    expect(state.regions.find((r) => r.id === 7)?.bounds).toBe(a.bounds);
+    expect(state.regions.find((r) => r.id === 8)?.bounds).toBe(b.bounds);
+  });
+
+  it('Shift-erasing still works on an unselected region under the pointer', () => {
+    const a = boxRegion(10, 10, 50, 50, 7);
+    const { host, container, state } = makeHost({ regions: [a] });
+    tool.activate(host, { size: 10 });
+
+    cv(container).dispatchEvent(mouse('pointerdown', 30, 30, { shiftKey: true }));
+
+    expect(state.regions).toHaveLength(1);
+    expect(state.regions[0].id).toBe(7);
+    expect(state.regions[0].bounds).not.toBe(a.bounds); // a hole or notch was erased
   });
 
   it('a stroke painted past the image edge stops at it', () => {
@@ -530,8 +576,9 @@ describe('BrushTool — a stale stroke never resurrects a region (RT-2)', () => 
     canvas.dispatchEvent(mouse('pointerup', 40, 20));
     const painted = bbox(state.regions[0]);
 
-    // Something outside the tool cut the region back to its left end.
+    // Something outside the tool cut the region back to its left end, and it is selected.
     state.regions = [boxRegion(painted.x0, painted.y0, painted.x0 + 10, painted.y1, state.regions[0].id)];
+    state.selected = [state.regions[0].id!];
 
     canvas.dispatchEvent(mouse('pointerdown', 22, 20));
     canvas.dispatchEvent(mouse('pointerup', 22, 20));

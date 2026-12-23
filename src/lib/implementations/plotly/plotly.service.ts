@@ -278,6 +278,7 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
       setRegions: (regions) => this.setRegions(regions),
       getCachedImageData: () => this.getCachedImageData(),
       getDrawExtent: () => this.regionStore.getDrawExtent(),
+      getSelectedRegionIds: () => this.regionStore.getSelectedRegionIds(),
       getActiveFrameIndex: () => this.activeFrameIndex(),
       getOverlayContainer: () => this.getOverlayContainer(),
       getCoordinateTransform: () => this.getCoordinateTransform(),

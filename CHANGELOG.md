@@ -29,9 +29,12 @@ file was added.
 
 - Shortcuts: **P** is now **Draw a polyline** (was **L**), **L** **Draw a line**, and **H** **Pan** (was **P**)
   (#153).
-- The **brush** no longer merges regions when no region is active: a stroke that starts away from any region
-  is a new region of its own, and the regions it crosses are left as they are. A stroke that starts inside a
-  region still extends it and merges what it grows into (#148).
+- The **brush** extends and merges regions only from a selected region: a stroke that starts inside a
+  selected region extends it and merges the regions it paints over (a region that only overlapped the
+  selected one is kept). Any other stroke, including one started on a
+  region that isn't selected, is a new region of its own that may overlap others, and the regions it crosses
+  are left as they are. The region being painted stays active until another tool is picked, so the next
+  stroke started inside it continues it. Shift-erasing works on any region under the pointer (#148).
 
 ### Fixed
 

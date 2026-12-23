@@ -219,12 +219,17 @@ export class MaskStrokeEditor {
    * remove it from `regions` (merge-on-touch). Repeats until nothing changes so
    * chained merges resolve. With no region yet, the first merged region's
    * identity and metadata are adopted.
+   *
+   * With `probe`, a region merges only if it overlaps the probe (the pixels just
+   * painted) rather than the whole stroke: the brush passes it so a region that
+   * merely overlapped the one it extends is kept (#148).
    */
   mergeTouching(
     regions: Region[],
     frame: MatrixFrame,
     image: StrokeImage,
     accept: (r: Region) => boolean = () => true,
+    probe?: BBoxMask,
   ): void {
     let merged = true;
     while (merged && this.stroke) {
@@ -238,9 +243,10 @@ export class MaskStrokeEditor {
         // Quick bbox reject before rasterizing.
         const b = ringBounds(m.xs, m.ys);
         const s = this.stroke;
-        if (b.maxX < s.bx || b.minX > s.bx + s.bw || b.maxY < s.by || b.minY > s.by + s.bh) continue;
+        const t = probe ?? s;
+        if (b.maxX < t.bx || b.minX > t.bx + t.bw || b.maxY < t.by || b.minY > t.by + t.bh) continue;
         const raster = rasterizePolygon(m.xs, m.ys, image.width, image.height, m.holes);
-        if (!raster || !masksOverlap(s, raster)) continue;
+        if (!raster || !masksOverlap(t, raster)) continue;
 
         this.stroke = unionMasks(s, raster);
         if (this.regionId == null) {

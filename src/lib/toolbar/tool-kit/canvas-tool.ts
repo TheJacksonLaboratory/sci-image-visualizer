@@ -57,6 +57,8 @@ export interface CanvasToolHost extends IViewportHost, IRegionDataHost {
   getShapeColor(): string;
   /** The image's extent (data coords) painted regions are clipped to; null: not clipped (#148). */
   getDrawExtent?(): ClipRect | null;
+  /** Ids of the selected regions: the brush extends a region only when it is selected (#148). */
+  getSelectedRegionIds?(): readonly number[];
   /**
    * Zoom-to-box: an overlay-pixel point (relative to the overlay container's
    * top-left) in the backend's data coordinates.

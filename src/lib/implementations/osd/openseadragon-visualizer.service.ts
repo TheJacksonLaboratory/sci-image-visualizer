@@ -244,6 +244,7 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
       setRegions: (regions) => this.regionStore.setRegions(regions),
       getCachedImageData: () => this.readbackViewport(),
       getDrawExtent: () => this.regionStore.getDrawExtent(),
+      getSelectedRegionIds: () => this.regionStore.getSelectedRegionIds(),
       getActiveFrameIndex: () => this.currentZ,
       getOverlayContainer: () => this.getOverlayContainer(),
       getCoordinateTransform: () => this.coordTransform as ICoordinateTransform,

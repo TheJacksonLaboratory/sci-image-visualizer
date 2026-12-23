@@ -62,10 +62,14 @@ Variations:
 2. Set **Size** (5 to 300, default 40).
 3. Drag to paint. The painted area is the region.
 
-- Start painting on an existing region to extend it. A stroke that extends a region merges any region it
-  grows into.
-- A stroke that starts away from any region is a new region: painting across other regions leaves them
-  unchanged.
+- To extend an existing region, select it first, then start painting inside it. A stroke that extends a
+  region merges any region it grows into.
+- Any other stroke is a new region, even one started on a region that isn't selected, so you can paint a
+  region that overlaps another. Painting across other regions leaves them unchanged.
+- The region you're painting stays active until you pick another tool: start the next stroke inside it to
+  continue it.
+- Extending a region merges only the regions the stroke paints over: a region that already overlapped it
+  stays separate.
 - Hold ++shift++ while painting to erase.
 - A drag that starts away from the current stroke starts a new region.
 - Painting past the image's edge stops at the edge.

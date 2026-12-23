@@ -5,6 +5,7 @@ import { drawRadiusCursor } from '../tool-kit/radius-cursor';
 import { MatrixFrame } from '../tool-kit/matrix-frame';
 import { CachedImageData, CanvasToolHost, ICanvasTool } from '../tool-kit/canvas-tool';
 import { Region } from '../../models/region';
+import type { BBoxMask } from '../../geometry/raster';
 
 /** Brush parameters. `size` is the brush *diameter* in matrix (image) pixels. */
 export interface BrushOptions {
@@ -23,6 +24,35 @@ export interface BrushOptions {
 /** Default brush diameter (matrix pixels) if none is supplied. */
 const DEFAULT_BRUSH_SIZE = 40;
 
+/** The pixels covered by discs of `radius` at `centers` (matrix px), with the pixel-centre rule
+ *  {@link BrushTool} paints with. */
+function discsMask(centers: ReadonlyArray<readonly [number, number]>, radius: number): BBoxMask {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const [cx, cy] of centers) {
+    x0 = Math.min(x0, Math.floor(cx - radius));
+    y0 = Math.min(y0, Math.floor(cy - radius));
+    x1 = Math.max(x1, Math.ceil(cx + radius) + 1);
+    y1 = Math.max(y1, Math.ceil(cy + radius) + 1);
+  }
+  const bw = Math.max(0, x1 - x0),
+    bh = Math.max(0, y1 - y0);
+  const mask = new Uint8Array(bw * bh);
+  const r2 = radius * radius;
+  for (const [cx, cy] of centers) {
+    for (let iy = Math.floor(cy - radius); iy < Math.ceil(cy + radius) + 1; iy++) {
+      const dy = iy + 0.5 - cy;
+      for (let ix = Math.floor(cx - radius); ix < Math.ceil(cx + radius) + 1; ix++) {
+        const dx = ix + 0.5 - cx;
+        if (dx * dx + dy * dy <= r2) mask[(iy - y0) * bw + (ix - x0)] = 1;
+      }
+    }
+  }
+  return { bx: x0, by: y0, bw, bh, mask };
+}
+
 /** @deprecated One host serves every canvas tool: use {@link CanvasToolHost}. The
  *  brush reads only the readback's coordinate frame, not its pixel values. */
 export type BrushToolHost = CanvasToolHost;
@@ -34,10 +64,12 @@ export type BrushToolHost = CanvasToolHost;
  * accumulated as a bbox-relative mask (exactly like {@link WandToolService}),
  * then the union boundary is traced back into a polygon Region.
  *
- * A stroke that starts inside a region extends it (adopt), and folds in the
- * regions it grows into (merge-on-touch). A stroke that starts with no region
- * under it is a new region of its own: it crosses other regions without merging
- * them (sci-image-visualizer#148).
+ * A stroke that starts inside a *selected* region extends it (adopt), and folds
+ * in the regions it grows into (merge-on-touch). Any other stroke is a new region
+ * of its own, even one started on an unselected region: it may overlap others
+ * and crosses them without merging (sci-image-visualizer#148). The region being
+ * painted stays active until the tool is switched, so the next stroke started
+ * inside it continues it. Shift-erase works on any region under the pointer.
  *
  * No pixel sampling. The overlay draws the brush's diameter around the pointer
  * (a red circle), and captures the pointer.
@@ -68,8 +100,8 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
   private lastMatrix: { x: number; y: number } | null = null;
   private dragging = false;
   private size = DEFAULT_BRUSH_SIZE;
-  /** Whether the stroke extends a region it started in (so it merges what it touches), rather
-   *  than being a new region of its own. */
+  /** Whether the stroke extends a selected region it started in (so it merges what it touches),
+   *  rather than being a new region of its own. */
   private extendsRegion = false;
   /** The pointer on the overlay (local CSS px), for the size circle; null when it is off it. */
   private cursor: { x: number; y: number } | null = null;
@@ -223,10 +255,15 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
       editor.reset();
     }
 
-    // If there's no active region, adopt an existing shape under the cursor so
-    // the stroke extends (or erases from) it instead of creating a new region.
+    // With no active region, a paint stroke extends the region under the cursor only when
+    // that region is selected; on any other region it starts a new one that may overlap it
+    // (#148). Erasing (Shift) works on whichever region is under the cursor.
     const accept = (r: Region) => this.paintsInto(r);
-    if (!editor.stroke) this.extendsRegion = editor.adoptAt(regions, matrixX, matrixY, frame, cached, accept);
+    if (!editor.stroke) {
+      const selected = new Set(this.host.getSelectedRegionIds?.() ?? []);
+      const adopt = erase ? accept : (r: Region) => accept(r) && r.id != null && selected.has(r.id);
+      this.extendsRegion = editor.adoptAt(regions, matrixX, matrixY, frame, cached, adopt);
+    }
 
     // Erasing requires an existing region — shift on empty space is a no-op.
     if (erase && !editor.stroke) {
@@ -235,8 +272,9 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
     }
 
     // Stamp the disc, sweeping from the previous point for a continuous stroke.
+    const centers: Array<[number, number]> = [];
     if (isStart || !this.lastMatrix) {
-      this.stampDisc(matrixX, matrixY, radius, erase, cached);
+      centers.push([matrixX, matrixY]);
     } else {
       const dx = matrixX - this.lastMatrix.x;
       const dy = matrixY - this.lastMatrix.y;
@@ -245,16 +283,20 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
       const n = Math.max(1, Math.ceil(dist / step));
       for (let i = 1; i <= n; i++) {
         const t = i / n;
-        this.stampDisc(this.lastMatrix.x + dx * t, this.lastMatrix.y + dy * t, radius, erase, cached);
+        centers.push([this.lastMatrix.x + dx * t, this.lastMatrix.y + dy * t]);
       }
     }
+    for (const [cx, cy] of centers) this.stampDisc(cx, cy, radius, erase, cached);
     this.lastMatrix = { x: matrixX, y: matrixY };
 
     if (!editor.stroke) return;
 
     // Extending a region: growing into another shape folds it in (merge-on-touch). A new
     // region (no region was active) is its own: it crosses others untouched (#148).
-    if (!erase && this.extendsRegion) editor.mergeTouching(regions, frame, cached, accept);
+    // Only what this tick painted is tested, so a region that already overlapped the extended
+    // one, but that the stroke doesn't paint over, is kept as it is.
+    if (!erase && this.extendsRegion)
+      editor.mergeTouching(regions, frame, cached, accept, discsMask(centers, radius));
 
     // Every connected piece is committed: an erase that cuts through the region
     // splits it in two and both survive (the larger keeps the region identity),

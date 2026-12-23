@@ -501,6 +501,11 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
     return this.selection.indices;
   }
 
+  /** The selected regions' ids (what the canvas tools read: the brush extends only a selected region). */
+  getSelectedRegionIds(): number[] {
+    return [...this.selection.ids];
+  }
+
   /** Delete the currently selected regions and clear the selection. */
   deleteActiveShape(): void {
     if (this.selection.ids.length === 0) return;

@@ -372,6 +372,16 @@ describe('RegionStore', () => {
       expect(seen).toEqual([[1], [0], [1, 0]]);
     });
 
+    it('getSelectedRegionIds gives the selected regions by id, for the brush (#148)', () => {
+      store.addRegion(rectRegion(0, 0, 1, 1));
+      const b = store.addRegion(rectRegion(2, 2, 1, 1));
+      const c = store.addRegion(rectRegion(4, 4, 1, 1));
+      store.setSelectedShapeIndices([2, 1]);
+      expect(store.getSelectedRegionIds()).toEqual([c, b]);
+      store.setSelectedShapeIndices([]);
+      expect(store.getSelectedRegionIds()).toEqual([]);
+    });
+
     it('selectRegion ignores a region the store does not hold', () => {
       store.addRegion(rectRegion(0, 0, 1, 1));
       const stranger = rectRegion(9, 9, 1, 1);

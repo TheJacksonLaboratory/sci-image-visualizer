@@ -76,9 +76,12 @@ stroke is the region.
 | **Size** (brush diameter) | 5–300, step 5 | 40 |
 
 - A red circle around the pointer shows the brush's diameter at the current zoom.
-- Start a stroke on an existing region to extend it; the stroke then merges any region it grows into.
-- A stroke that starts away from any region is a new region of its own: painting across other regions
-  leaves them as they are, and the stroke overlaps them.
+- Start a stroke inside a **selected** region to extend it; the stroke then merges any region it paints
+  over. A region that only overlapped the selected one stays separate.
+- Any other stroke is a new region of its own, even one started on a region that isn't selected: painting
+  across other regions leaves them as they are, and the stroke overlaps them.
+- The region being painted stays active until you pick another tool, so a stroke started inside it
+  continues it. ++shift++-erasing works on any region under the pointer, selected or not.
 - Hold ++shift++ while painting to **erase** from a region.
 - A stroke that encloses an unpainted area, or erasing a pocket inside a region, leaves a **hole**: the
   region becomes a donut.
