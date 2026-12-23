@@ -56,6 +56,11 @@ file was added.
 - **Channels & Histogram follows the slice** (#158). The histogram, the slider range and **Auto** kept working
   with the slice the dialog was opened on until it was closed and opened again.
 - Browser example: the slices of a 16-bit TIFF stack share one scale too (#158).
+- Example tile server: `GET /stacks` reports a grey stack's one channel, also when its slices are saved as RGB, so
+  the browser example offers Volume, Isosurface and Contour for the micro-sam stacks.
+- **Contour** no longer freezes the page on a noisy image, such as a micro-CT slice, when the contrast or the
+  slice changes. The contours are of the lightly smoothed image, so noise no longer gets thousands of lines of
+  its own, and dragging Min or Max redraws them at most once per frame.
 - **A selected polyline is no longer filled** (#153). The Image view filled the area between a selected
   polyline's ends, in both region looks; an open line or polyline is now only outlined.
 - Region Editor table: a polyline no longer shows an area (the shoelace of its open outline), and areas,

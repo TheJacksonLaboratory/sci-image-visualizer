@@ -32,7 +32,35 @@ export async function stackSlices(stackDir, name) {
     .map((f) => path.join(dir, f));
 }
 
-/** Every stack: `{ id, name, slices, width, height }` (size of the first slice). */
+/** How far apart R, G and B may be in a grey pixel: a JPEG's are not always equal. */
+const GREY_TOLERANCE = 4;
+
+/** Whether an image file holds only grey pixels, whether stored as grey or as RGB. */
+async function isGrey(file) {
+  const { data, info } = await sharp(file, { limitInputPixels: false })
+    .resize(512, 512, { fit: 'inside', withoutEnlargement: true, kernel: 'nearest' })
+    .flatten({ background: '#000000' })
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  if (info.channels < 3) return true;
+  for (let i = 0; i < data.length; i += info.channels) {
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+    if (Math.max(r, g, b) - Math.min(r, g, b) > GREY_TOLERANCE) return false;
+  }
+  return true;
+}
+
+/** 1 for a stack whose first, middle and last slices are grey, else 3. The browser example offers
+ *  the volume views for a grey stack only, and grey slices are often saved as RGB. */
+async function stackChannels(files) {
+  for (const i of new Set([0, files.length >> 1, files.length - 1])) {
+    if (!(await isGrey(files[i]))) return 3;
+  }
+  return 1;
+}
+
+/** Every stack: `{ id, name, slices, width, height, channels }` (size of the first slice). */
 export async function listStacks(stackDir) {
   let entries;
   try {
@@ -48,7 +76,8 @@ export async function listStacks(stackDir) {
       if (files.length < 2) continue; // one file is an image, not a stack
       const meta = await sharp(files[0]).metadata();
       const { width, height } = meta;
-      out.push({ id: STACK_PREFIX + e.name, name: e.name, slices: files.length, width, height });
+      const channels = await stackChannels(files);
+      out.push({ id: STACK_PREFIX + e.name, name: e.name, slices: files.length, width, height, channels });
     } catch {
       // A directory whose name or files we cannot serve is left out.
     }

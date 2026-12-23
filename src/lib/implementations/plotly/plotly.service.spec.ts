@@ -759,6 +759,21 @@ describe('PlotlyService service-lifetime subscriptions (review CORE-1)', () => {
     expect(emitProfiles).toHaveBeenCalled();
   });
 
+  it('redraws the contours of a window drag once per frame, with the latest window', async () => {
+    const store = TestBed.inject(VisualizerStore);
+    const loaded = await service.load(imageInfo, 0);
+    await service.plot('plot', loaded, imageInfo, 811, PlotType.CONTOUR);
+    const frames: FrameRequestCallback[] = [];
+    jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((f) => frames.push(f));
+    const restyle = jest.spyOn(Plotly, 'restyle').mockResolvedValue(document.createElement('div') as never);
+    for (const max of [200, 150, 100]) store.setChannelStates([channel(10, max)]);
+    expect(restyle).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(1);
+    frames[0](0);
+    expect(restyle).toHaveBeenCalledTimes(1);
+    expect(restyle.mock.calls[0][1]).toMatchObject({ zmin: 10, zmax: 100 });
+  });
+
   it('does not double-subscribe when plot runs without a prior unsubscribe()', async () => {
     const store = TestBed.inject(VisualizerStore);
     const loaded = await service.load(imageInfo, 0);

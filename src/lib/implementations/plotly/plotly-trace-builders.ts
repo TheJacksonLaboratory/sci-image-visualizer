@@ -89,21 +89,43 @@ function strideFor(length: number, maxSamples: number): number {
  *  interpolate, so a coarser grid looks the same while rendering near-instantly. */
 const CONTOUR_MAX_SAMPLES = 400;
 
-/** Every `sx`-th column / `sy`-th row of a scalar matrix. */
-function downsampleMatrix(matrix: number[][], sx: number, sy: number): number[][] {
-  if (sx <= 1 && sy <= 1) return matrix;
-  const out: number[][] = [];
-  for (let r = 0; r < matrix.length; r += sy) {
-    const row = matrix[r];
-    if (sx <= 1) {
-      out.push(row);
-      continue;
+/** The weights of a cell's neighbours at distance 0, 1 and 2 (per axis) in {@link contourGrid}. */
+const CONTOUR_SMOOTHING = [3, 2, 1];
+/** Grids with fewer cells per axis are contoured as they are: too few cells for noise to be slow. */
+const CONTOUR_SMOOTHING_MIN_CELLS = 64;
+
+/**
+ * Every `sx`-th column / `sy`-th row of a scalar matrix, each the weighted mean of the 5 × 5 cells
+ * around it. Without the smoothing every noisy cell gets iso-lines of its own, and Plotly's tracing
+ * of thousands of tiny loops blocks the page: 3 s per redraw of a 551 × 551 micro-CT slice, and a
+ * redraw per step of a Min / Max drag. Only the sampled cells are computed.
+ */
+function contourGrid(matrix: number[][], sx: number, sy: number): number[][] {
+  const height = matrix.length;
+  const width = matrix[0]?.length ?? 0;
+  const reach = Math.min(width, height) < CONTOUR_SMOOTHING_MIN_CELLS ? 0 : CONTOUR_SMOOTHING.length - 1;
+  /** The weighted mean of `at(i)` for the i around `centre` that lie in [0, end). */
+  const mean = (centre: number, end: number, at: (i: number) => number): number => {
+    let sum = 0;
+    let weights = 0;
+    for (let i = Math.max(0, centre - reach); i <= Math.min(end - 1, centre + reach); i++) {
+      const w = CONTOUR_SMOOTHING[Math.abs(i - centre)];
+      sum += w * at(i);
+      weights += w;
     }
-    const sampled: number[] = [];
-    for (let c = 0; c < row.length; c += sx) sampled.push(row[c]);
-    out.push(sampled);
+    return sum / weights;
+  };
+  // Rows first, at the sampled columns; then down the columns, at the sampled rows.
+  const rows = matrix.map((row) => {
+    const out: number[] = [];
+    for (let c = 0; c < width; c += sx) out.push(reach ? mean(c, width, (i) => row[i]) : row[c]);
+    return out;
+  });
+  const grid: number[][] = [];
+  for (let r = 0; r < height; r += sy) {
+    grid.push(reach ? rows[r].map((_v, c) => mean(r, height, (i) => rows[i][c])) : rows[r]);
   }
-  return out;
+  return grid;
 }
 
 /** CONTOUR — per-frame iso-contours over a downsampled scalar matrix. Mirrors
@@ -124,7 +146,7 @@ function buildContourTraces(input: TraceBuildInput): any[] {
       dx: input.ratios[0] * sx,
       y0,
       dy: input.ratios[0] * sy,
-      z: downsampleMatrix(scalar, sx, sy),
+      z: contourGrid(scalar, sx, sy),
       type: 'contour',
       hoverinfo: 'none',
       colorscale: input.colorscale,

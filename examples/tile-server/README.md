@@ -30,7 +30,7 @@ so it stays lightweight and stateless.
 | `GET /tile?info=<b64>&res=&col=&row=&z=&tileSize=`               | one `image/png` tile                                                                                 |
 | `POST /zoom/region` `{ info, roi, screen, zIndex }`              | region re-render `image/png` (heatmap box-zoom)                                                      |
 | `GET /images`                                                    | list available image ids                                                                             |
-| `GET /stacks`                                                    | the stacks (image folders and `.nii` volumes) in `$STACK_DIR`: `{ stacks: [{ id, name, slices, width, height }] }` |
+| `GET /stacks`                                                    | the stacks (image folders and `.nii` volumes) in `$STACK_DIR`: `{ stacks: [{ id, name, slices, width, height, channels }] }` (`channels` 1 for a grey stack, even saved as RGB) |
 | `POST /crop` `{ info, regions, zIndex?, scale?, carryGeoJson? }` | the slide-crop: `{ outputDir, results, origins, carried }`                                           |
 | `GET /crop/:outputDir/:file`                                     | a cut-out (`image/png`) or a carried / placed GeoJSON                                                |
 | `POST /crop/:outputDir/place` `{ cutout, name?, geojson }`       | a cut-out's result placed in the whole image: `{ file: "<stem>.full-image.geojson", geojson }`       |

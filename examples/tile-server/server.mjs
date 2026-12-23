@@ -16,7 +16,7 @@
 // …STACKS OF PLAIN IMAGE FILES ($STACK_DIR/<dir>/, one image per slice), served as image
 // `stack-<dir>` through every tile route above, slice by slice (lib/stacks.mjs):
 //
-//   GET  /stacks                              -> { stacks: [{ id, name, slices, width, height }] }
+//   GET  /stacks                              -> { stacks: [{ id, name, slices, width, height, channels }] }
 //
 // …plus the SPATIAL-OMICS data plane the library's SpatialDataHttpService
 // speaks (see src/lib/implementations/spatial-data-http/spatial-wire.ts):
