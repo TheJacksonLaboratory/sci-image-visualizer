@@ -45,11 +45,13 @@ export function withSliceScale(mpp: PixelSize, scale: SliceScale | null | undefi
 /**
  * The pixel size the image declares ({@link pickMpp}), or else the one its viewer shows
  * (`shownMppX`: the scale bar's, from the tile server's `/tiles/info`, which some images report
- * while their metadata does not — sci-image-visualizer#128). Pixels are square then.
+ * while their metadata does not — sci-image-visualizer#128). The viewer's scale stands in for x,
+ * and for y only when the image declares no y of its own (pixels are square then): a declared
+ * y is kept.
  */
 export function withShownMpp(mpp: PixelSize, shownMppX: number | null | undefined): PixelSize {
   if ((mpp.mppX ?? 0) > 0 || !(shownMppX && shownMppX > 0)) return mpp;
-  return { ...mpp, mppX: shownMppX, mppY: shownMppX };
+  return { ...mpp, mppX: shownMppX, mppY: (mpp.mppY ?? 0) > 0 ? mpp.mppY : shownMppX };
 }
 
 /**
@@ -103,8 +105,13 @@ export function formatVolume(pxSlices: number, mpp: PixelSize = {}): string {
  * measures true: see {@link formatLength}.
  */
 export function regionLengthPx(region: Pick<Region, 'bounds'>, sx = 1, sy = 1): number {
+  return polylinesLength(regionPolylines(region as Region), sx, sy);
+}
+
+/** The summed length of open lines, each a flat `[x0, y0, x1, y1, …]`, scaled per axis. */
+function polylinesLength(lines: readonly ArrayLike<number>[], sx = 1, sy = 1): number {
   let len = 0;
-  for (const line of regionPolylines(region as Region)) {
+  for (const line of lines) {
     for (let i = 2; i + 1 < line.length; i += 2) {
       len += Math.hypot((line[i] - line[i - 2]) * sx, (line[i + 1] - line[i - 1]) * sy);
     }
@@ -122,14 +129,34 @@ export function isLineRegion(region: Pick<Region, 'bounds'>): boolean {
  * Empty for a zero length.
  */
 export function formatLength(region: Pick<Region, 'bounds'>, mpp: PixelSize = {}): string {
+  return formatLinesLength(regionPolylines(region as Region), mpp);
+}
+
+function formatLinesLength(lines: readonly ArrayLike<number>[], mpp: PixelSize): string {
   const { mppX, mppY } = mpp;
   if (mppX && mppY && mppX > 0 && mppY > 0) {
-    const um = regionLengthPx(region, mppX, mppY);
+    const um = polylinesLength(lines, mppX, mppY);
     if (!(um > 0)) return '';
     return um >= 1000 ? `${fmt(um / 1000)} mm` : `${fmt(um)} µm`;
   }
-  const px = regionLengthPx(region);
+  const px = polylinesLength(lines);
   return px > 0 ? `${fmt(px)} px` : '';
+}
+
+/**
+ * A region's measure for the table, its geometry walked once: the length of an open line or
+ * polyline ({@link isLineRegion}, `line` true), else its area ({@link formatArea}).
+ */
+export function measureRegion(
+  region: Pick<Region, 'bounds'>,
+  mpp: PixelSize = {},
+): { line: boolean; text: string } {
+  const area = regionAreaPx(region);
+  if (!(area > 0)) {
+    const lines = regionPolylines(region as Region);
+    if (lines.length) return { line: true, text: formatLinesLength(lines, mpp) };
+  }
+  return { line: false, text: formatArea(area, mpp) };
 }
 
 /** Exterior shoelace minus each hole, never negative; 0 for an open polyline. */
