@@ -690,6 +690,24 @@ describe('RoutingVisualizerService (characterization)', () => {
   });
 
   // ── the view kept across a backend switch ─────────────────────────────
+  describe('the extent drawn regions are clipped to (#148)', () => {
+    const SIZED: any = { ...IMAGE_INFO, trueImageSize: [1000, 500] };
+    const IMAGE_EXTENT = { x0: 0, y0: 0, x1: 1000, y1: 500 };
+
+    it.each([PlotType.IMAGE, PlotType.HEATMAP])('is the image in %s', async (type) => {
+      await router.plot('div', {}, SIZED, 600, type);
+      expect(regionStore.getDrawExtent()).toEqual(IMAGE_EXTENT);
+    });
+
+    it('is none where coordinates are not the image pixels (spatial omics), or without a size', async () => {
+      await router.plot('div', {}, SIZED, 600, PlotType.IMAGE);
+      await router.plot('div', {}, SIZED, 600, PlotType.SPATIAL_OMICS);
+      expect(regionStore.getDrawExtent()).toBeNull();
+      await router.plot('div', {}, { ...SIZED, trueImageSize: undefined }, 600, PlotType.IMAGE);
+      expect(regionStore.getDrawExtent()).toBeNull();
+    });
+  });
+
   describe('keeping the image area across a switch', () => {
     const SIZED: any = { ...IMAGE_INFO, trueImageSize: [1000, 500] };
     const AREA = { x: 100, y: 50, width: 200, height: 100 };
@@ -922,6 +940,64 @@ describe('RoutingVisualizerService (characterization)', () => {
     const after = store.currentChannelStates()[0];
     expect(after.min).toBe(0);
     expect(after.max).toBe(255);
+  });
+
+  // ── One scale for every slice of a stack ──────────────────────────────
+  describe('stack scale', () => {
+    const H: IHistogram = { bins: [0, 1, 2, 3, 4, 5, 6, 7], counts: [0, 10, 20, 40, 20, 10, 0, 0], max: 40 };
+    const INFO: any = { ...IMAGE_INFO, fileName: 'atlas.nii', isStack: true };
+    const window = () => store.currentChannelStates().map((c) => [c.min, c.max])[0];
+    let states: (boolean | null)[];
+
+    beforeEach(async () => {
+      napari.getHistogram.mockReturnValue(H);
+      // As the backend: a volume has its own choice, apart from 2D.
+      napari.getStackWindow = jest.fn(() => {
+        const type = napari.plot.mock.calls.at(-1)?.[4];
+        return store.currentStackWindow(type === PlotType.NAPARI_VOLUME ? 'volume' : 'image');
+      });
+      states = [];
+      router.getStackWindow$().subscribe((s) => states.push(s));
+      router.setImageMeta([{ channelCount: 1 } as IImageMetadata], 'atlas.nii');
+      await router.plot('div', {}, INFO, 600, PlotType.NAPARI_IMAGE);
+    });
+
+    it('is off in 2D and on in a volume, each view type keeping its own', async () => {
+      await router.plot('div', {}, INFO, 600, PlotType.NAPARI_VOLUME);
+      expect(states).toEqual([null, false, true]);
+    });
+
+    it('keeps a window per scale, and runs Auto the first time under a new one', async () => {
+      store.setChannelState(0, { min: 20, max: 90 });
+      await router.plot('div', {}, INFO, 600, PlotType.NAPARI_VOLUME);
+      expect(window()).toEqual([1, 5]); // Auto: 20..90 meant other values
+      store.setChannelState(0, { min: 40, max: 200 });
+      await router.plot('div', {}, INFO, 600, PlotType.NAPARI_IMAGE);
+      expect(window()).toEqual([20, 90]);
+      await router.plot('div', {}, INFO, 600, PlotType.NAPARI_VOLUME);
+      expect(window()).toEqual([40, 200]);
+    });
+
+    it('redraws in place when switched, and does nothing when that changes nothing', async () => {
+      const plots = napari.plot.mock.calls.length;
+      router.setStackWindow(false);
+      await new Promise((r) => setTimeout(r));
+      expect(napari.plot).toHaveBeenCalledTimes(plots);
+      router.setStackWindow(true);
+      await new Promise((r) => setTimeout(r));
+      expect(napari.plot).toHaveBeenCalledTimes(plots + 1);
+      expect(napari.plot.mock.calls.at(-1)[5]).toBe(true);
+      expect(states.at(-1)).toBe(true);
+    });
+
+    it('says when the histogram is of something else: another slice or plot', async () => {
+      const changed = jest.fn();
+      router.getHistogramChanges$().subscribe(changed);
+      router.setZIndex(3);
+      expect(changed).toHaveBeenCalledTimes(1);
+      await router.plot('div', {}, INFO, 600, PlotType.NAPARI_VOLUME);
+      expect(changed).toHaveBeenCalledTimes(2);
+    });
   });
 
   // ── Auto on each channel of a newly opened image ──────────────────────

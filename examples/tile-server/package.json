@@ -15,6 +15,7 @@
     "make-spatial-demo": "node scripts/make-spatial-demo.mjs",
     "smoke-spatial": "node smoke-spatial.mjs",
     "make-pyramid": "node scripts/make-pyramid.mjs",
+    "fetch-mouse-atlas": "node scripts/fetch-mouse-atlas.mjs",
     "fetch-abc": "node scripts/fetch-abc.mjs",
     "h5ad-to-spatial": "node scripts/h5ad-to-spatial.mjs",
     "compute-embeddings": "node scripts/compute-embeddings.mjs",

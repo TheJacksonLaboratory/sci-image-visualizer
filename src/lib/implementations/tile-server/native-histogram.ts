@@ -11,6 +11,9 @@ export interface NativeHistogramWire {
   observedMax: number;
   binWidth: number;
   counts: number[];
+  /** The range the whole stack's tiles are converted with, when asked for and there is one. */
+  windowMin?: number | null;
+  windowMax?: number | null;
 }
 
 /** Map the server's HistogramInfo to an {@link IHistogram} with native bin left-edges
@@ -25,6 +28,7 @@ export function toNativeHistogram(hi: NativeHistogramWire): IHistogram {
     rangeMax: hi.rangeMax,
     observedMin: hi.observedMin,
     observedMax: hi.observedMax,
+    ...(hi.windowMin != null && hi.windowMax != null ? { windowMin: hi.windowMin, windowMax: hi.windowMax } : {}),
   };
 }
 
@@ -45,5 +49,6 @@ export async function nativeHistogram(
 ): Promise<IHistogram | null> {
   const resp = await fetchJson<NativeHistogramWire>(nativeHistogramUrl(api, infoB64, req), signal);
   if (resp.status !== 200 || !resp.body?.counts) return null;
-  return toNativeHistogram(resp.body);
+  const h = toNativeHistogram(resp.body);
+  return req.stackWindow && h.windowMin == null ? { ...h, windowUnavailable: true } : h;
 }

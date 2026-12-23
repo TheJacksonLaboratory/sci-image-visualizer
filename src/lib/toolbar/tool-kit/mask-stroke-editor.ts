@@ -1,4 +1,5 @@
 import { BBoxMask, MAX_RASTER_PIXELS, masksOverlap, rasterizePolygon, unionMasks } from '../../geometry/raster';
+import type { ClipRect } from '../../geometry/clip-to-rect';
 import { pointInPolygonWithHoles, ringBounds } from '../../geometry/ring';
 import { maskToPolygons } from '../../geometry/contour';
 import { IRegionDataHost } from '../../contracts/coordinate-transform.contract';
@@ -36,6 +37,9 @@ export interface StrokeCommitOptions {
   editPatch?: Partial<Region>;
   /** Class label given to an edited region that has none, so tool output is never unlabeled. */
   defaultLabel: string;
+  /** The image's extent (data coords): the stroke is cleared outside it first, so a region
+   *  painted past the image's edge stops there (#148). Null / absent: not clipped. */
+  extent?: ClipRect | null;
 }
 
 /**
@@ -120,6 +124,28 @@ export class MaskStrokeEditor {
     this.frameSig = frame.sig;
   }
 
+  /** Clear the stroke's pixels whose centre lies outside `extent` (data coords). */
+  clearOutside(extent: ClipRect, frame: MatrixFrame): void {
+    const s = this.stroke;
+    if (!s) return;
+    const [ax, bx] = [frame.toMatrixX(extent.x0), frame.toMatrixX(extent.x1)];
+    const [ay, by] = [frame.toMatrixY(extent.y0), frame.toMatrixY(extent.y1)];
+    const mx0 = Math.min(ax, bx);
+    const mx1 = Math.max(ax, bx);
+    const my0 = Math.min(ay, by);
+    const my1 = Math.max(ay, by);
+    // Nothing to clear when the stroke's box is inside the extent.
+    if (s.bx >= mx0 && s.bx + s.bw <= mx1 && s.by >= my0 && s.by + s.bh <= my1) return;
+    for (let y = 0; y < s.bh; y++) {
+      const cy = s.by + y + 0.5;
+      const rowOut = cy < my0 || cy > my1;
+      for (let x = 0; x < s.bw; x++) {
+        const cx = s.bx + x + 0.5;
+        if (rowOut || cx < mx0 || cx > mx1) s.mask[y * s.bw + x] = 0;
+      }
+    }
+  }
+
   /** True if matrix point (mx, my) is painted in the stroke. */
   contains(mx: number, my: number): boolean {
     const s = this.stroke;
@@ -193,12 +219,17 @@ export class MaskStrokeEditor {
    * remove it from `regions` (merge-on-touch). Repeats until nothing changes so
    * chained merges resolve. With no region yet, the first merged region's
    * identity and metadata are adopted.
+   *
+   * With `probe`, a region merges only if it overlaps the probe (the pixels just
+   * painted) rather than the whole stroke: the brush passes it so a region that
+   * merely overlapped the one it extends is kept (#148).
    */
   mergeTouching(
     regions: Region[],
     frame: MatrixFrame,
     image: StrokeImage,
     accept: (r: Region) => boolean = () => true,
+    probe?: BBoxMask,
   ): void {
     let merged = true;
     while (merged && this.stroke) {
@@ -212,9 +243,10 @@ export class MaskStrokeEditor {
         // Quick bbox reject before rasterizing.
         const b = ringBounds(m.xs, m.ys);
         const s = this.stroke;
-        if (b.maxX < s.bx || b.minX > s.bx + s.bw || b.maxY < s.by || b.minY > s.by + s.bh) continue;
+        const t = probe ?? s;
+        if (b.maxX < t.bx || b.minX > t.bx + t.bw || b.maxY < t.by || b.minY > t.by + t.bh) continue;
         const raster = rasterizePolygon(m.xs, m.ys, image.width, image.height, m.holes);
-        if (!raster || !masksOverlap(s, raster)) continue;
+        if (!raster || !masksOverlap(t, raster)) continue;
 
         this.stroke = unionMasks(s, raster);
         if (this.regionId == null) {
@@ -237,6 +269,7 @@ export class MaskStrokeEditor {
   commit(regions: Region[], frame: MatrixFrame, host: IRegionDataHost, opts: StrokeCommitOptions): void {
     const s = this.stroke;
     if (!s) return;
+    if (opts.extent) this.clearOutside(opts.extent, frame);
     const pieces = maskToPolygons(s.mask, s.bw, s.bh, s.bx, s.by)
       .filter((p) => p.xpoints.length >= 3)
       .map((p) => {

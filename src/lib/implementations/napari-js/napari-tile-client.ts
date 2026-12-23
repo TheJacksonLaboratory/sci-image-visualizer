@@ -17,6 +17,7 @@ import { SimpleSliceAccessService } from '../simple-slice-access.service';
 import {
   TileDescriptor,
   buildTileUrl,
+  canShareStackWindow,
   exportTiffFilename,
   exportTiffUrl,
   fetchJsonWithAuth,
@@ -101,6 +102,9 @@ export class NapariTileClient {
   private readonly descriptorMisses = new Set<string>();
   /** Native-bit-depth histograms from `/histogram`, keyed `${z}|${channel}` (>8-bit images). */
   private readonly nativeHistograms = new Map<string, IHistogram>();
+  /** Whether the scene wants one scale for all slices of a stack that can share one
+   *  ({@link sharesStackWindow}). Set per plot, before the scene builds its sources. */
+  stackWindow = false;
   /** The current scene's lifetime: a poll started under it ends when it is aborted. */
   private scene: AbortSignal = new AbortController().signal;
 
@@ -196,6 +200,11 @@ export class NapariTileClient {
   currentDescriptor(info: IImageInfo | undefined): TileDescriptor | null {
     if (!this.descriptor || this.simpleStack.isSimple(info)) return null;
     return this.descriptorKey === this.tiles.getSelectedInfoB64() ? this.descriptor : null;
+  }
+
+  /** Whether `info`'s tiles are asked for with one scale for the whole stack. */
+  sharesStackWindow(info: IImageInfo | undefined): boolean {
+    return this.stackWindow && canShareStackWindow(this.currentDescriptor(info));
   }
 
   /** µm per pixel along x for `info`: the descriptor's, else the image metadata's; 0 when
@@ -388,6 +397,7 @@ export class NapariTileClient {
     const levelScales = usable.map((l) => desc.width / Math.max(1, l.width)); // level-0 px per level px
     const tileSize = desc.tileSize || TILE_SIZE;
     const api = this.api;
+    const stackWindow = this.stackWindow && canShareStackWindow(desc);
     return {
       kind: 'tiled',
       width: desc.width,
@@ -407,6 +417,7 @@ export class NapariTileClient {
           z: key.z,
           tileSize,
           channel,
+          stackWindow,
         });
         const end = !onTile || scene?.aborted ? null : onTile();
         try {
@@ -589,26 +600,43 @@ export class NapariTileClient {
   ): Observable<IHistogram | null> | null {
     const bitDepth = this.currentDescriptor(info)?.channelInfo?.[channel]?.bitDepth ?? 8;
     if (bitDepth <= 8) return null;
-    const key = `${z}|${channel}`;
+    const stackWindow = this.sharesStackWindow(info);
+    const key = `${z}|${channel}${stackWindow ? '|stack' : ''}`;
     const cached = this.nativeHistograms.get(key);
     if (cached) return of(cached);
-    return from(this.fetchNativeHistogram(channel, bins, z, key));
+    return from(this.fetchNativeHistogram(channel, bins, z, key, stackWindow));
+  }
+
+  /** Whether the server converts the stack's slices with the one scale asked for: it can have none
+   *  to give, and an older one ignores the request. Null until a histogram has told. */
+  stackWindowConfirmed(channel: number): boolean | null {
+    const h = this.nativeHistograms.get(`0|${channel}|stack`);
+    return h ? h.windowMin != null : null;
   }
 
   /** Fetch + cache one channel's native-bit-depth histogram from `GET /histogram` (>8-bit),
    *  through the shared jit-service client — whose URL carries the per-app-load cache-buster
    *  this backend used to omit, so a reload showed the server's 24 h-cached histogram. */
-  async fetchNativeHistogram(channel: number, bins: number, z: number, key: string): Promise<IHistogram | null> {
+  async fetchNativeHistogram(
+    channel: number,
+    bins: number,
+    z: number,
+    key: string,
+    stackWindow = false,
+  ): Promise<IHistogram | null> {
     const infoB64 = this.tiles.getSelectedInfoB64();
     if (!infoB64) return null;
+    const scene = this.scene;
     try {
       const out = await nativeHistogram(fetchJsonWithAuth(this.tiles), this.api, infoB64, {
         z,
         channel,
         bins,
+        stackWindow,
       });
       if (!out) return null; // 202 (still caching) or transient → null; the pane retries
-      this.nativeHistograms.set(key, out);
+      // A later scene can be of another image, and the key does not name it.
+      if (scene === this.scene) this.nativeHistograms.set(key, out);
       return out;
     } catch (err) {
       console.warn('[napari-js] native histogram fetch failed', err);

@@ -97,6 +97,14 @@ import {
 } from './lib/spatial-st.mjs';
 import { writePyramid } from './lib/pyramid.mjs';
 import { listStacks, buildStack } from './lib/stacks.mjs';
+import {
+  listNiftiStacks,
+  niftiHistogram,
+  openNiftiStack,
+  readNiftiPreview,
+  readNiftiRegion,
+  readNiftiTile,
+} from './lib/nifti-stack.mjs';
 import { cropRegions, cutoutStem, placeCutoutGeoJson } from './lib/crop.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -326,6 +334,8 @@ async function ensureImage(imageId) {
 app.get('/tiles/info', async (req, res) => {
   try {
     const { image } = decodeInfo(req.query.info);
+    const volume = await openNiftiStack(STACK_DIR, image);
+    if (volume) return res.set('Cache-Control', 'no-cache').json(volume.descriptor);
     await ensureImage(image);
     const desc = await loadDescriptor(COG_DIR, image);
     // Pyramids are pre-generated, so the descriptor is always ready (200). A
@@ -340,6 +350,18 @@ app.get('/tiles/info', async (req, res) => {
 app.get('/tile', async (req, res) => {
   try {
     const { image } = decodeInfo(req.query.info);
+    const volume = await openNiftiStack(STACK_DIR, image);
+    if (volume) {
+      const tile = await readNiftiTile(volume, {
+        res: intParam(req.query.res, 0),
+        col: intParam(req.query.col, 0),
+        row: intParam(req.query.row, 0),
+        tileSize: intParam(req.query.tileSize, 512),
+        z: intParam(req.query.z, 0),
+        shared: req.query.stackWindow === 'true',
+      });
+      return res.set('Content-Type', 'image/png').set('Cache-Control', 'public, max-age=86400').send(tile);
+    }
     // A client that jumps straight to /tile still gets a built pyramid.
     await ensureImage(image);
     const png = await readTile(
@@ -366,6 +388,12 @@ app.get('/tile', async (req, res) => {
 app.get('/preview', async (req, res) => {
   try {
     const { image } = decodeInfo(req.query.info);
+    const volume = await openNiftiStack(STACK_DIR, image);
+    if (volume) {
+      const z = req.query.z === undefined ? undefined : intParam(req.query.z, 0);
+      const preview = await readNiftiPreview(volume, String(req.query.tier || ''), z);
+      return res.set('Content-Type', 'image/png').set('Cache-Control', 'public, max-age=86400').send(preview);
+    }
     await ensureImage(image);
     const png = await readPreview(
       COG_DIR,
@@ -384,6 +412,10 @@ app.post('/zoom/region', async (req, res) => {
     const { info, roi, screen, zIndex } = req.body ?? {};
     const { image } = decodeInfo(info);
     if (!roi || typeof roi.width !== 'number') throw new Error('roi required');
+    const volume = await openNiftiStack(STACK_DIR, image);
+    if (volume) {
+      return res.set('Content-Type', 'image/png').send(await readNiftiRegion(volume, roi, screen, zIndex));
+    }
     await ensureImage(image);
     const png = await readRegion(COG_DIR, image, roi, screen, zIndex);
     res.set('Content-Type', 'image/png').send(png);
@@ -392,7 +424,25 @@ app.post('/zoom/region', async (req, res) => {
   }
 });
 
-app.get('/stacks', async (_req, res) => res.json({ stacks: await listStacks(STACK_DIR) }));
+app.get('/stacks', async (_req, res) => {
+  const [folders, volumes] = await Promise.all([listStacks(STACK_DIR), listNiftiStacks(STACK_DIR)]);
+  res.json({ stacks: [...folders, ...volumes].sort((a, b) => a.id.localeCompare(b.id)) });
+});
+
+// Native-bit-depth histogram, for the NIfTI stacks above 8 bits: everything else here is 8-bit,
+// and the client bins those tiles itself.
+app.get('/histogram', async (req, res) => {
+  try {
+    const { image } = decodeInfo(req.query.info);
+    const volume = await openNiftiStack(STACK_DIR, image);
+    if (!volume) return res.status(404).json({ error: 'only NIfTI stacks have a server histogram' });
+    const shared = req.query.stackWindow === 'true';
+    const z = intParam(req.query.z, 0);
+    res.json(await niftiHistogram(volume, { z, bins: intParam(req.query.bins, 256), shared }));
+  } catch (err) {
+    res.status(400).json({ error: String(err?.message || err) });
+  }
+});
 
 // ── Slide crop ──────────────────────────────────────────────────────────────
 // Names follow the JIT slide-crop status: `results`, `origins` (CropOrigin per cut-out) and

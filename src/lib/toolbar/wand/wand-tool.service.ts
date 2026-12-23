@@ -167,6 +167,7 @@ export class WandTool implements ICanvasTool<WandOptions> {
     if (!erase) editor.mergeTouching(regions, frame, cached);
 
     editor.commit(regions, frame, this.host, {
+      extent: this.host.getDrawExtent?.() ?? null,
       erase,
       defaultLabel: 'Region',
       newRegion: (bounds) => {

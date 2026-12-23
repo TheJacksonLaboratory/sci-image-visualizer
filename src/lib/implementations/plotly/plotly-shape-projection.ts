@@ -1,7 +1,9 @@
 import * as Plotly from 'plotly.js-dist-min';
 import { Subscription } from 'rxjs';
 
-import { Region } from '../../models/region';
+import { Polygon, Rectangle, Region } from '../../models/region';
+import { clipBoundsToRect } from '../../models/polygon-factory';
+import { verticesToSvgPath } from '../../models/geometry';
 import { ShapeSelection } from '../../models/shape';
 import { RegionStore } from '../../store/region-store.service';
 import { PlotUtilities } from '../../plot.utilities';
@@ -110,7 +112,11 @@ export class PlotlyShapeProjection {
     }
     if (shapesModified) this.commitToStore();
     if (Object.keys(event).length === 1 && 'shapes' in event) {
-      this.shapes = event['shapes'] as any[];
+      // A shape drawn past the image's edge stops there (#148): one shape per part on the
+      // image, none when it is wholly off it. The canvas still shows it whole: redraw after.
+      const drawn = event['shapes'] as any[];
+      this.shapes = drawn.flatMap((s) => (s?.id == null ? this.clipToImage(s) : [s]));
+      const clipped = this.shapes.length !== drawn.length || this.shapes.some((s, i) => s !== drawn[i]);
       for (let i = 0; i < this.shapes.length; i++) {
         // A freshly Plotly-drawn shape has no id yet — give it a label object
         // (when labels are on) before the store mints id + default name.
@@ -132,7 +138,41 @@ export class PlotlyShapeProjection {
       }
       // Mint ids/names in the store, write them back onto the dicts, and emit.
       this.commitToStore();
+      if (clipped) this.render();
     }
+  }
+
+  /**
+   * A freshly drawn shape dict clipped to the image ({@link RegionStore.getDrawExtent}): itself
+   * when it lies on the image, a copy per part on it (its geometry replaced), [] when it is
+   * wholly off it.
+   */
+  private clipToImage(shape: any): any[] {
+    const extent = this.regionStore.getDrawExtent();
+    if (!extent || !shape?.type) return [shape];
+    let bounds: Region['bounds'];
+    try {
+      bounds = Object.assign(new ShapeSelection(), shape).getRegion().bounds;
+    } catch {
+      return [shape]; // a shape type regions don't model (a circle): left as drawn
+    }
+    const parts = clipBoundsToRect(bounds, extent);
+    if (parts.length === 1 && parts[0] === bounds) return [shape];
+    return parts.map((part) => {
+      const out = { ...shape };
+      if (part instanceof Rectangle) {
+        Object.assign(out, { x0: part.x, y0: part.y, x1: part.x + part.width, y1: part.y + part.height });
+      } else if (part instanceof Polygon && shape.type === 'line' && part.xpoints.length === 2) {
+        Object.assign(out, { x0: part.xpoints[0], y0: part.ypoints[0], x1: part.xpoints[1], y1: part.ypoints[1] });
+      } else if (part instanceof Polygon) {
+        for (const k of ['x0', 'y0', 'x1', 'y1']) delete out[k];
+        Object.assign(out, {
+          type: 'path',
+          path: verticesToSvgPath(part.xpoints, part.ypoints, part.closed !== false),
+        });
+      }
+      return out;
+    });
   }
 
   /** Push the dict working-set to Plotly (a no-op when another backend owns the div). */

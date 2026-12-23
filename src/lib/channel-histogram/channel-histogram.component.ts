@@ -44,6 +44,8 @@ import { HexColorPickerComponent } from '../hex-color-picker/hex-color-picker.co
 const HIST_RETRY_MS = 400;
 /** Retries before giving up and showing an empty histogram. */
 const HIST_MAX_RETRIES = 10;
+/** Quiet time after a slice change before its histogram is fetched, so scrubbing asks for one. */
+const HIST_SETTLE_MS = 150;
 
 let nextInstanceId = 0;
 
@@ -52,6 +54,8 @@ let nextInstanceId = 0;
  *  images pass through unchanged). The 8-bit tile is server-stretched across this
  *  range, so it's the best client-side native↔display mapping. */
 function nativeRange(h: IHistogram | null): { min: number; max: number } {
+  // One scale for the stack: its range, whatever this slice's is.
+  if (h?.windowMin != null && h.windowMax != null) return { min: h.windowMin, max: h.windowMax };
   if (h && (h.bitDepth ?? 8) > 8 && (h.observedMax ?? 0) > (h.observedMin ?? 0)) {
     return { min: h.observedMin as number, max: h.observedMax as number };
   }
@@ -111,6 +115,8 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
   /** The groups folded shut, by key; kept across emissions and images with the same groups. */
   private readonly collapsed = new Set<string>();
   protected invert = false;
+  /** Whether the stack's slices share one scale; null hides the switch. */
+  protected stackWindow: boolean | null = null;
   protected logScale = false;
   /** Bounded retries while the (async) histogram sampling resolves. */
   private histRetries = 0;
@@ -130,6 +136,11 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
    *  getters read it instead of re-deriving (and allocating) it per check. */
   private range = nativeRange(null);
   private histSub?: Subscription;
+  /** {@link hist} is of another slice, channel or scale than the one on screen; its successor is on
+   *  the way. */
+  private histStale = false;
+  /** Auto was pressed while {@link histStale}: it runs on the new histogram. */
+  private autoPending = false;
   /** Which window control is being adjusted right now — drives a small
    *  non-blocking activity spinner next to that slider, since the image recolor
    *  isn't instant on large stacks. Cleared a short moment after movement stops
@@ -195,6 +206,26 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
       .subscribe(() => {
         if (this.visible) this.loadHistogram();
       });
+    // Another slice (or plot type, or scale) has another histogram, and for an image above 8 bits
+    // another native range: Auto and the sliders worked with the slice the dialog was opened on.
+    this.api
+      .getHistogramChanges$?.()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (!this.visible) return;
+        this.histStale = true;
+        this.histRetries = 0;
+        this.histSub?.unsubscribe();
+        clearTimeout(this.histRetryTimer);
+        this.histRetryTimer = setTimeout(() => this.loadHistogram(), HIST_SETTLE_MS);
+      });
+    this.api
+      .getStackWindow$?.()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((on) => {
+        this.stackWindow = on;
+        this.changed();
+      });
   }
 
   /** Stops the pending histogram load / retry and activity timer, the resize
@@ -244,6 +275,8 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
 
   protected selectChannel(ch: IChannelState): void {
     this.selected = ch;
+    this.histStale = true;
+    this.autoPending = false;
     this.api.setSelectedChannel(ch.index); // a single-scalar 3D Surface follows the selected band
     this.histRetries = 0;
     this.loadHistogram();
@@ -257,6 +290,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
   // so their behaviour is unchanged).
   protected onMinChange(value: number | string | null | undefined): void {
     if (!this.selected) return;
+    this.autoPending = false; // the last action wins
     const min = this.toDisp(value);
     const max = Math.max(min, this.selected.max);
     this.api.setChannelState(this.selected.index, { min, max });
@@ -265,6 +299,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
   }
   protected onMaxChange(value: number | string | null | undefined): void {
     if (!this.selected) return;
+    this.autoPending = false;
     const max = this.toDisp(value);
     const min = Math.min(max, this.selected.min);
     this.api.setChannelState(this.selected.index, { min, max });
@@ -346,6 +381,11 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     this.invert = value;
     this.api.setInvert(value);
   }
+  protected onStackWindow(value: boolean): void {
+    this.autoPending = false; // the other scale has a window of its own
+    this.stackWindow = value;
+    this.api.setStackWindow?.(value);
+  }
   protected toggleLog(value: boolean): void {
     this.logScale = value;
     this.renderHistogram();
@@ -412,6 +452,10 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
   // ── auto / reset ─────────────────────────────────────────────────────
   protected auto(): void {
     if (!this.selected) return;
+    if (this.histStale) {
+      this.autoPending = true;
+      return;
+    }
     // Native path: saturate the true distribution, then map the native window
     // back to the 8-bit store. 8-bit path keeps the existing client auto-window.
     if (this.is16bit && this.hist) {
@@ -425,6 +469,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     this.api.autoContrast([this.selected.index], 0.001);
   }
   protected reset(): void {
+    this.autoPending = false;
     if (this.selected) this.api.resetContrast([this.selected.index]);
   }
 
@@ -445,6 +490,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
           this.histRetryTimer = setTimeout(() => this.loadHistogram(), HIST_RETRY_MS);
         } else {
           this.hist = null;
+          this.histStale = this.autoPending = false;
           this.renderHistogram();
           this.changed();
         }
@@ -452,7 +498,12 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
       }
       this.histRetries = 0;
       this.hist = h;
+      this.histStale = false;
       this.renderHistogram();
+      if (this.autoPending) {
+        this.autoPending = false;
+        this.auto();
+      }
       this.changed();
     });
   }
