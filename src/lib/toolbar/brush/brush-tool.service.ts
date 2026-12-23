@@ -69,7 +69,10 @@ export type BrushToolHost = CanvasToolHost;
  * of its own, even one started on an unselected region: it may overlap others
  * and crosses them without merging (sci-image-visualizer#148). The region being
  * painted stays active until the tool is switched, so the next stroke started
- * inside it continues it. Shift-erase works on any region under the pointer.
+ * inside it continues it. Shift-erase works on any region under the pointer. A
+ * class brush ({@link BrushOptions.label}, micro-sam's scribbles) keeps the earlier
+ * rule: it extends a same-class region it starts on, selected or not, and merges
+ * every same-class region it reaches.
  *
  * No pixel sampling. The overlay draws the brush's diameter around the pointer
  * (a red circle), and captures the pointer.
@@ -257,11 +260,14 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
 
     // With no active region, a paint stroke extends the region under the cursor only when
     // that region is selected; on any other region it starts a new one that may overlap it
-    // (#148). Erasing (Shift) works on whichever region is under the cursor.
+    // (#148). Erasing (Shift) works on whichever region is under the cursor. Painting a class
+    // (micro-sam scribbles) treats a class's strokes as one, like micro-sam's labels layer: it
+    // extends a scribble of its class it starts on, selected or not.
     const accept = (r: Region) => this.paintsInto(r);
+    const classBrush = this.paintClass?.label != null;
     if (!editor.stroke) {
       const selected = new Set(this.host.getSelectedRegionIds?.() ?? []);
-      const adopt = erase ? accept : (r: Region) => accept(r) && r.id != null && selected.has(r.id);
+      const adopt = erase || classBrush ? accept : (r: Region) => accept(r) && r.id != null && selected.has(r.id);
       this.extendsRegion = editor.adoptAt(regions, matrixX, matrixY, frame, cached, adopt);
     }
 
@@ -294,8 +300,10 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
     // Extending a region: growing into another shape folds it in (merge-on-touch). A new
     // region (no region was active) is its own: it crosses others untouched (#148).
     // Only what this tick painted is tested, so a region that already overlapped the extended
-    // one, but that the stroke doesn't paint over, is kept as it is.
-    if (!erase && this.extendsRegion)
+    // one, but that the stroke doesn't paint over, is kept as it is. A class brush folds in every
+    // scribble of its class the stroke reaches, as before #148.
+    if (!erase && classBrush) editor.mergeTouching(regions, frame, cached, accept);
+    else if (!erase && this.extendsRegion)
       editor.mergeTouching(regions, frame, cached, accept, discsMask(centers, radius));
 
     // Every connected piece is committed: an erase that cuts through the region

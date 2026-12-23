@@ -34,7 +34,9 @@ file was added.
   selected one is kept). Any other stroke, including one started on a
   region that isn't selected, is a new region of its own that may overlap others, and the regions it crosses
   are left as they are. The region being painted stays active until another tool is picked, so the next
-  stroke started inside it continues it. Shift-erasing works on any region under the pointer (#148).
+  stroke started inside it continues it. Shift-erasing works on any region under the pointer. Painting a
+  pixel-classification class keeps the earlier behaviour: its strokes extend and merge the class's scribbles
+  without a selection (#148).
 
 ### Fixed
 

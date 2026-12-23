@@ -304,9 +304,9 @@ describe('BrushTool', () => {
       expect(state.regions.find((r) => r.id === 7)?.bounds).toBe(other.bounds);
     });
 
-    it('adopts and extends a selected region of the same class', () => {
+    it('adopts and extends a region of the same class, selected or not (micro-sam scribbles)', () => {
       const same = labelled(boxRegion(20, 20, 40, 40, 7), 'pos');
-      const { host, container, state } = makeHost({ regions: [same], selected: [7] });
+      const { host, container, state } = makeHost({ regions: [same] });
       tool.activate(host, { size: 6, label: 'pos' });
 
       cv(container).dispatchEvent(mouse('pointerdown', 30, 30));
@@ -314,6 +314,21 @@ describe('BrushTool', () => {
       expect(state.regions).toHaveLength(1);
       expect(state.regions[0].id).toBe(7);
       expect(state.regions[0].label).toBe('pos');
+    });
+
+    it('a stroke from empty space merges the scribbles of its class it reaches, but no others', () => {
+      const pos1 = labelled(boxRegion(15, 5, 22, 55, 7), 'pos');
+      const pos2 = labelled(boxRegion(38, 5, 45, 55, 8), 'pos');
+      const neg = labelled(boxRegion(26, 5, 32, 55, 9), 'neg');
+      const { host, container, state } = makeHost({ regions: [pos1, neg, pos2] });
+      tool.activate(host, { size: 6, label: 'pos' });
+      const canvas = cv(container);
+
+      canvas.dispatchEvent(mouse('pointerdown', 5, 30));
+      canvas.dispatchEvent(mouse('pointermove', 55, 30));
+
+      expect(state.regions.map((r) => r.label).sort()).toEqual(['neg', 'pos']);
+      expect(state.regions.find((r) => r.id === 9)?.bounds).toBe(neg.bounds);
     });
 
     it('switching class drops the active region, so the next stroke starts a new one', () => {

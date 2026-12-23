@@ -82,6 +82,9 @@ stroke is the region.
   across other regions leaves them as they are, and the stroke overlaps them.
 - The region being painted stays active until you pick another tool, so a stroke started inside it
   continues it. ++shift++-erasing works on any region under the pointer, selected or not.
+- Painting a pixel-classification class (**Paint** in the Cell Segmentation dialog) works differently: its
+  strokes extend and merge the scribbles of that class without a selection, since overlapping scribbles of
+  one class mean nothing more.
 - Hold ++shift++ while painting to **erase** from a region.
 - A stroke that encloses an unpainted area, or erasing a pocket inside a region, leaves a **hole**: the
   region becomes a donut.
