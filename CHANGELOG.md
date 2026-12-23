@@ -9,6 +9,37 @@ file was added.
 
 ## [Unreleased]
 
+### Added
+
+- **Draw a line** region tool (#153), before **Draw a polyline**: press where the line starts, drag, and
+  release where it ends, for a straight line with a vertex at each end. In every view that has the
+  polyline tool, and in the canvas context menu; shortcut **L**. It is an open line like a polyline (a GeoJSON
+  `LineString`). New `RegionToolMode` `'drawline'`; Plotly's `drawline` shapes are read as two-vertex lines.
+- Region Editor table: a line or polyline shows its **length** (px, or µm / mm with a pixel size) instead of
+  an area; the column is titled **Length**, or **Surface / Length** on a mixed page (#153).
+- **Draw a polygon**, **Add a vertex** and **Delete a vertex** in every 2D view (#153): Heatmap and Contour
+  (Plotly) get them as canvas tools, and the toolbar and canvas context menu now offer them in Spatial omics
+  2D and the napari-js image too; they were only in the Image view and the slice editor. A double-click now
+  also closes a polygon in the Image view, as it already did in napari-js. New
+  `ICoordinateTransform.dataToClient` (optional) and `VERTEX_CANVAS_TOOL_IDS`.
+
+### Changed
+
+- Shortcuts: **P** is now **Draw a polyline** (was **L**), **L** **Draw a line**, and **H** **Pan** (was **P**)
+  (#153).
+
+### Fixed
+
+- **A selected polyline is no longer filled** (#153). The Image view filled the area between a selected
+  polyline's ends, in both region looks; an open line or polyline is now only outlined.
+- Region Editor table: a polyline no longer shows an area (the shoelace of its open outline), and areas,
+  lengths and volumes are in µm / mm units whenever the viewer's scale bar knows the pixel size, not
+  only when the image metadata declares it (#153).
+- Region Editor paginator: stays on one line, and its rows-per-page list opens over the editor instead of
+  being cut off by it (#153).
+- **Manage annotation classes** opens at once with thousands of classes: the class rows are paged (10, 20 or
+  50 per page) instead of all being built when the dialog opens, which froze the page (#153).
+
 ## [0.25.0] — 2026-12-22
 
 ### Added

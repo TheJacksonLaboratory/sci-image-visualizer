@@ -31,7 +31,14 @@ import {
   styleRegionShape,
   vertexMarker,
 } from './osd-region-overlay-draw';
-import { EDIT_TOL_PX, EditZone, ZONE_CURSOR, rectZone, resizeRect } from '../../region-overlay/region-hit-test';
+import {
+  DOUBLE_CLICK_MS,
+  EDIT_TOL_PX,
+  EditZone,
+  ZONE_CURSOR,
+  rectZone,
+  resizeRect,
+} from '../../region-overlay/region-hit-test';
 
 /**
  * The shared region store as the overlay needs it: the cross-backend
@@ -45,6 +52,9 @@ import { EDIT_TOL_PX, EditZone, ZONE_CURSOR, rectZone, resizeRect } from '../../
 export type RegionEditStore = IRegionStore & IRegionEditApi & Partial<IRegionSourceApi>;
 
 const SVGNS = 'http://www.w3.org/2000/svg';
+
+/** Screen px a line must be dragged before release draws it: a bare click draws nothing. */
+const MIN_LINE_DRAG_PX = 3;
 
 /** A region's geometry at the start of a move/resize (see `snapshot`): a rectangle's
  *  box for a resize, or the polygon/multi-polygon bounds themselves for a move — the
@@ -80,6 +90,8 @@ export class OsdRegionOverlay implements IRegionOverlay {
   private freehandDragging = false;
   /** True while placing a click-to-add polygon ('drawpolygon' mode). */
   private drawingPolygon = false;
+  /** The last 'drawpolygon' click (time, screen position), to close on a double-click. */
+  private lastPolygonClick: { t: number; x: number; y: number } | null = null;
   /** Last element-pixel point appended, to thin the freehand path. */
   private lastFreehandPx: { x: number; y: number } | null = null;
   /**
@@ -235,6 +247,7 @@ export class OsdRegionOverlay implements IRegionOverlay {
     if (
       this.mode === 'drawrect' ||
       this.mode === 'drawclosedpath' ||
+      this.mode === 'drawline' ||
       this.mode === 'drawopenpath' ||
       this.mode === 'drawpolygon' ||
       this.mode === 'addpoint' ||
@@ -260,6 +273,7 @@ export class OsdRegionOverlay implements IRegionOverlay {
       this.mode !== 'drawrect' &&
       this.mode !== 'drawpolygon' &&
       this.mode !== 'drawclosedpath' &&
+      this.mode !== 'drawline' &&
       this.mode !== 'drawopenpath'
     );
   }
@@ -336,7 +350,7 @@ export class OsdRegionOverlay implements IRegionOverlay {
       if (this.mode === 'drawrect' && this.rectStart && this.rectCurrent) {
         drawDraftRect(layer, this.rectStart, this.rectCurrent, shapeColor);
       }
-      if ((this.mode === 'drawclosedpath' || this.mode === 'drawopenpath') && this.polyPoints.length) {
+      if (this.isFreehand && this.polyPoints.length) {
         drawDraftPath(layer, this.polyPoints, shapeColor);
       }
       // Click-to-place polygon preview: the polyline so far + a marker on the
@@ -349,8 +363,9 @@ export class OsdRegionOverlay implements IRegionOverlay {
   }
 
   // ── interaction ──────────────────────────────────────────────────────
+  /** A press-drag-release path: freeform, polyline, or a line (its two ends). */
   private get isFreehand(): boolean {
-    return this.mode === 'drawclosedpath' || this.mode === 'drawopenpath';
+    return this.mode === 'drawclosedpath' || this.mode === 'drawopenpath' || this.mode === 'drawline';
   }
 
   private onPress(e: any): void {
@@ -361,7 +376,8 @@ export class OsdRegionOverlay implements IRegionOverlay {
     }
     if (this.isFreehand) {
       // Freehand draw (matches Plotly drawclosedpath/drawopenpath): press to
-      // start, drag to trace, release to commit.
+      // start, drag to trace, release to commit. A line keeps only the press
+      // point and the pointer.
       this.freehandDragging = true;
       this.polyPoints = [this.toImage(e.position)];
       this.lastFreehandPx = { x: e.position.x, y: e.position.y };
@@ -436,6 +452,11 @@ export class OsdRegionOverlay implements IRegionOverlay {
       this.renderOverlay();
       return;
     }
+    if (this.freehandDragging && this.mode === 'drawline') {
+      this.polyPoints = [this.polyPoints[0], this.toImage(e.position)];
+      this.renderOverlay();
+      return;
+    }
     if (this.freehandDragging && this.isFreehand) {
       // Thin the path: only sample once the cursor has moved a few screen px.
       const last = this.lastFreehandPx;
@@ -467,6 +488,16 @@ export class OsdRegionOverlay implements IRegionOverlay {
       const h = Math.abs(end.y - this.rectStart.y);
       this.rectStart = this.rectCurrent = null;
       if (w > 2 && h > 2) this.commitRectangle(x, y, w, h);
+      return;
+    }
+    if (this.freehandDragging && this.mode === 'drawline') {
+      // The second vertex is where the button is released; a click (no drag) draws nothing.
+      const start = this.lastFreehandPx;
+      this.freehandDragging = false;
+      this.lastFreehandPx = null;
+      const dragged = !!start && Math.hypot(e.position.x - start.x, e.position.y - start.y) >= MIN_LINE_DRAG_PX;
+      this.polyPoints = dragged ? [this.polyPoints[0], this.toImage(e.position)] : [];
+      this.commitPolygon(false);
       return;
     }
     if (this.freehandDragging) {
@@ -551,10 +582,21 @@ export class OsdRegionOverlay implements IRegionOverlay {
   /**
    * Click-to-place polygon ('drawpolygon'): the first click starts the
    * polygon, each subsequent click adds a vertex, and clicking near the first
-   * vertex (with at least 3 placed) closes and commits it.
+   * vertex or double-clicking (with at least 3 placed) closes and commits it.
    */
   private onDrawPolygonClick(e: any): void {
     const pt = this.toImage(e.position);
+    // A double-click closes it too: its first click already placed the last vertex.
+    const t = e.originalEvent?.timeStamp ?? Date.now();
+    const last = this.lastPolygonClick;
+    this.lastPolygonClick = { t, x: e.position.x, y: e.position.y };
+    const near = !!last && Math.hypot(e.position.x - last.x, e.position.y - last.y) <= EDIT_TOL_PX;
+    const double = near && t - last!.t <= DOUBLE_CLICK_MS;
+    if (this.drawingPolygon && double && this.polyPoints.length >= 3) {
+      this.lastPolygonClick = null;
+      this.commitPolygon(true);
+      return;
+    }
     if (!this.drawingPolygon) {
       this.polyPoints = [pt];
       this.drawingPolygon = true;

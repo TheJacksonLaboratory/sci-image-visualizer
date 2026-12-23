@@ -19,16 +19,21 @@ release.
 
 ## Draw a precise polygon
 
-1. Click ![](../assets/icons/polygon-vertices.svg){ .siv-icon } **Draw a polygon** (Image view).
+1. Click ![](../assets/icons/polygon-vertices.svg){ .siv-icon } **Draw a polygon**.
 2. Click to place each vertex.
-3. Click the first vertex again (within about 8 pixels of it) to close the polygon. At least 3 vertices
-   are needed.
+3. Click the first vertex again (within about 8 pixels of it), or double-click, to close the polygon. At
+   least 3 vertices are needed.
 
 ## Draw an open line
 
-Press ++l++ (or click ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline**) and drag. The line
-is not closed. It has no area, is exported as a GeoJSON `LineString`, and is left out of merges and other
-area operations.
+For a straight line, press ++l++ (or click ![](../assets/icons/line.svg){ .siv-icon } **Draw a line**), press
+where the line starts, drag, and release where it ends. The line has a vertex at each end.
+
+For a traced line, press ++p++ (or click ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline**)
+and drag.
+
+Neither line is closed. A line has no area: it is drawn as an outline even when selected, is exported as
+a GeoJSON `LineString`, and is left out of merges and other area operations.
 
 ## Outline an object automatically with the wand
 

@@ -401,6 +401,17 @@ export class ShapeSelection implements Shape {
         coordinates: xpoints.map((x, i) => [x, ypoints[i]]),
         closed,
       });
+    } else if (this.type === 'line') {
+      // Plotly's `drawline`: a straight line, kept as a two-vertex open polyline.
+      const xpoints = [this.x0 as number, this.x1 as number];
+      const ypoints = [this.y0 as number, this.y1 as number];
+      region.bounds = Object.assign(new Polygon(), {
+        npoints: 2,
+        xpoints,
+        ypoints,
+        coordinates: xpoints.map((x, i) => [x, ypoints[i]]),
+        closed: false,
+      });
     } else {
       throw new Error(`Unsupported shape type: ${this.type}`);
     }

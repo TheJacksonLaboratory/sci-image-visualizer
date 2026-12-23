@@ -24,11 +24,12 @@ export interface ActiveToolRecord {
 }
 
 /** Region draw/select/edit modes, routed through the backend's region overlay. The vertex
- *  tools (drawpolygon/addpoint/deletepoint/move) are handled by the OpenSeadragon overlay;
- *  Plotly's overlay maps them to no-op. */
+ *  tools (drawpolygon/addpoint/deletepoint) are handled by the OpenSeadragon and napari-js
+ *  overlays; on Plotly the overlay clears its drag mode and a canvas tool takes them. */
 const REGION_MODES: ReadonlySet<string> = new Set([
   'drawrect',
   'drawclosedpath',
+  'drawline',
   'drawopenpath',
   'select',
   'drawpolygon',

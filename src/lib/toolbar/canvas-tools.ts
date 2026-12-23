@@ -3,6 +3,7 @@ import { WandTool } from './wand/wand-tool.service';
 import { BrushTool } from './brush/brush-tool.service';
 import { VertexEraserTool } from './vertex-eraser/vertex-eraser-tool.service';
 import { ZoomToBoxTool } from './zoom-to-box/zoom-to-box-tool.service';
+import { VertexEditTarget, VertexEditTool } from './vertex-edit/vertex-edit-tool';
 import { SamPointToolService } from './segmentation/sam-point-tool.service';
 import { CanvasToolHost } from './tool-kit/canvas-tool';
 import { CanvasToolManager } from './tool-kit/canvas-tool-manager';
@@ -16,6 +17,9 @@ export interface CanvasToolDeps {
   regionStore: UndoGestureTarget | null;
   /** The chain's SAM point feeds; the point tool reports through them. */
   samPoint: SamPointToolService;
+  /** Given by a backend whose region overlay has no vertex editing (Plotly): adds the
+   *  Polygon, Add a vertex and Delete a vertex tools, editing through this store. */
+  vertexEdit?: VertexEditTarget;
 }
 
 /**
@@ -30,5 +34,10 @@ export function createCanvasToolManager(host: CanvasToolHost, deps: CanvasToolDe
     new VertexEraserTool(deps.regionStore),
     new ZoomToBoxTool(),
     deps.samPoint.createTool(),
+    ...(deps.vertexEdit
+      ? (['drawpolygon', 'addpoint', 'deletepoint'] as const).map(
+          (mode) => new VertexEditTool(mode, deps.vertexEdit!),
+        )
+      : []),
   ]);
 }

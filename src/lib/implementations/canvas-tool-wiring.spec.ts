@@ -8,7 +8,7 @@ import { NapariVisualizerService } from './napari-js/napari-visualizer.service';
 import { VIZ_PORT_STUBS } from '../testing/viz-port-stubs';
 import { CanvasToolManager } from '../toolbar/tool-kit/canvas-tool-manager';
 import { CanvasToolHost } from '../toolbar/tool-kit/canvas-tool';
-import { CANVAS_TOOL_IDS } from '../contracts/display-types';
+import { CANVAS_TOOL_IDS, VERTEX_CANVAS_TOOL_IDS } from '../contracts/display-types';
 import { RegionStore } from '../store/region-store.service';
 import { Rectangle, Region } from '../models/region';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
@@ -54,6 +54,14 @@ describe('canvas tools per backend (RT-21)', () => {
     for (const id of CANVAS_TOOL_IDS) {
       expect(plotly.has(id) && osd.has(id) && napari.has(id)).toBe(true);
       expect(new Set([plotly.get(id), osd.get(id), napari.get(id)]).size).toBe(3);
+    }
+  });
+
+  it('gives only Plotly the vertex tools: the OSD and napari-js overlays edit vertices themselves', () => {
+    const [plotly, osd, napari] = backends.map(tools);
+    for (const id of VERTEX_CANVAS_TOOL_IDS) {
+      expect(plotly.has(id)).toBe(true);
+      expect(osd.has(id) || napari.has(id)).toBe(false);
     }
   });
 

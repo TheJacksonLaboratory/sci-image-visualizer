@@ -24,6 +24,10 @@ export const ZONE_CURSOR: Readonly<Record<EditZone, string>> = {
 /** Screen-pixel tolerance for grabbing an edge, corner or vertex handle. */
 export const EDIT_TOL_PX = 8;
 
+/** Two clicks this close in time (ms), and within {@link EDIT_TOL_PX}, are a double-click
+ *  (closes a click-placed polygon). */
+export const DOUBLE_CLICK_MS = 350;
+
 /** A screen-space box: left, top, right, bottom. */
 export interface ScreenBox {
   x0: number;

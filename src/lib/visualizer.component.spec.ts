@@ -2033,6 +2033,7 @@ describe('VisualizerComponent — context menu (characterization)', () => {
     'Select',
     'Freeform',
     'Brush',
+    'Line',
     'Polyline',
     'Rectangle',
     'Wand',
@@ -2085,7 +2086,7 @@ describe('VisualizerComponent — context menu (characterization)', () => {
     ]);
   });
 
-  it('Heatmap (Plotly 2D), a merged region selected, Zoom selection armed: no vertex or Bézier items', () => {
+  it('Heatmap (Plotly 2D), a merged region selected, Zoom selection armed: vertex items, no Bézier items', () => {
     view(PlotType.HEATMAP);
     component['activeDragMode'] = 'zoom';
     const multi = new Region();
@@ -2113,6 +2114,7 @@ describe('VisualizerComponent — context menu (characterization)', () => {
       'Zoom to box',
       'Pan',
       ...TOOLS_2D,
+      ...VERTEX_TOOLS,
     ]);
   });
 
@@ -2177,14 +2179,15 @@ describe('VisualizerComponent — shortcut map (characterization)', () => {
     target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
 
   it.each([
-    ['p', 'pan'],
+    ['h', 'pan'],
     ['b', 'zoomToBox'],
     ['r', 'drawrect'],
     ['f', 'drawclosedpath'],
     ['w', 'wand'],
     ['e', 'eraseVertex'],
     ['s', 'select'],
-    ['l', 'drawopenpath'],
+    ['l', 'drawline'],
+    ['p', 'drawopenpath'],
   ])('%s toggles %s', (key, mode) => {
     press({ key });
     expect(toggle).toHaveBeenCalledWith(mode);

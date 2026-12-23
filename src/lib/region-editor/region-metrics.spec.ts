@@ -1,12 +1,73 @@
 import { MultiPolygon, Rectangle, Region } from '../models/region';
 import { makePolygon } from '../models/polygon-factory';
 import { IImageMetadata } from '../contracts/image.contract';
-import { formatArea, formatVolume, pickMpp, regionAreaPx, withSliceScale } from './region-metrics';
+import {
+  formatArea,
+  formatLength,
+  formatVolume,
+  isLineRegion,
+  measureRegion,
+  pickMpp,
+  regionAreaPx,
+  regionLengthPx,
+  withShownMpp,
+  withSliceScale,
+} from './region-metrics';
 
 const region = (bounds: Region['bounds']) => Object.assign(new Region(), { bounds });
 const square = (x0: number, w: number) => makePolygon([x0, x0 + w, x0 + w, x0], [0, 0, w, w]);
 
 describe('region-metrics', () => {
+  const polyline = (xs: number[], ys: number[]) => region(makePolygon(xs, ys, { closed: false }));
+
+  it('an open polyline has no area but a length; a closed shape has no length', () => {
+    const l = polyline([0, 3, 3], [0, 4, 10]); // 5 + 6
+    expect(regionAreaPx(l)).toBe(0);
+    expect(regionLengthPx(l)).toBe(11);
+    expect(isLineRegion(l)).toBe(true);
+    expect(isLineRegion(polyline([0, 10], [0, 0]))).toBe(true);
+    expect(isLineRegion(region(square(0, 4)))).toBe(false);
+    expect(regionLengthPx(region(square(0, 4)))).toBe(0);
+  });
+
+  it('formatLength: px without calibration, µm / mm with it, each axis scaled', () => {
+    expect(formatLength(polyline([0, 3], [0, 4]))).toBe('5 px');
+    expect(formatLength(polyline([0, 3], [0, 4]), { mppX: 2, mppY: 2 })).toBe('10 µm');
+    expect(formatLength(polyline([0, 3], [0, 0]), { mppX: 1, mppY: 5 })).toBe('3 µm'); // along x only
+    expect(formatLength(polyline([0, 0], [0, 4]), { mppX: 1, mppY: 5 })).toBe('20 µm'); // along y only
+    expect(formatLength(polyline([0, 1500], [0, 0]), { mppX: 1, mppY: 1 })).toBe('1.5 mm');
+    expect(formatLength(polyline([2, 2], [2, 2]))).toBe('');
+  });
+
+  it("withShownMpp: the viewer's pixel size when the metadata declares none, never over it", () => {
+    expect(withShownMpp({}, 0.25)).toEqual({ mppX: 0.25, mppY: 0.25 });
+    expect(withShownMpp({ mppZ: 2 }, 0.25)).toEqual({ mppX: 0.25, mppY: 0.25, mppZ: 2 });
+    expect(withShownMpp({ mppX: 0.5, mppY: 0.5 }, 0.25)).toEqual({ mppX: 0.5, mppY: 0.5 });
+    expect(withShownMpp({}, null)).toEqual({});
+    expect(withShownMpp({}, 0)).toEqual({});
+  });
+
+  it('withShownMpp keeps a declared y and stands in for y only when it is missing or invalid', () => {
+    expect(withShownMpp({ mppY: 2 }, 0.5)).toEqual({ mppX: 0.5, mppY: 2 });
+    expect(withShownMpp({ mppY: 0 }, 0.5)).toEqual({ mppX: 0.5, mppY: 0.5 });
+    expect(withShownMpp({ mppY: -1 }, 0.5)).toEqual({ mppX: 0.5, mppY: 0.5 });
+  });
+
+  it('only x missing: lengths and areas use the declared y and the viewer x', () => {
+    const mpp = withShownMpp(pickMpp([{ mppY: 2 }] as unknown as IImageMetadata[]), 0.5);
+    expect(formatLength(polyline([1, 1], [1, 11]), mpp)).toBe('20 µm'); // along y: 10 px × 2
+    expect(formatLength(polyline([1, 11], [1, 1]), mpp)).toBe('5 µm'); // along x: 10 px × 0.5
+    expect(formatArea(regionAreaPx(region(square(0, 4))), mpp)).toBe('16 µm²'); // 16 px² × 0.5 × 2
+  });
+
+  it('measureRegion: a line by its length, anything else by its area', () => {
+    const mpp = { mppX: 2, mppY: 2 };
+    expect(measureRegion(polyline([0, 3], [0, 4]), mpp)).toEqual({ line: true, text: '10 µm' });
+    expect(measureRegion(polyline([0, 3], [0, 4]))).toEqual({ line: true, text: '5 px' });
+    expect(measureRegion(region(square(0, 4)), mpp)).toEqual({ line: false, text: '64 µm²' });
+    expect(measureRegion(region(square(0, 4)))).toEqual({ line: false, text: '16 px²' });
+  });
+
   it('pickMpp reads calibration off a non-[0] entry and squares a single axis', () => {
     const pick = (m: unknown) => pickMpp(m as IImageMetadata[]);
     expect(

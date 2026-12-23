@@ -21,8 +21,7 @@ painted areas. They can be classified, measured, exported and used to select spa
 | Tools | Image | Heatmap / Contour | Spatial omics 2D | Spatial omics 3D | Volume slice editor |
 | --- | --- | --- | --- | --- | --- |
 | Selection, Rectangle, Freeform, Wand, Vertex eraser, Undo, Redo, Delete | yes | yes | yes | yes | yes |
-| Polyline, Brush | yes | yes | yes | — | yes |
-| Polygon, Add vertex, Delete vertex | yes | — | — | — | yes |
+| Line, Polyline, Brush, Polygon, Add vertex, Delete vertex | yes | yes | yes | — | yes |
 
 In the Volume and Isosurface views with the slice editor closed, only Selection, Undo, Redo and Delete are
 available.
@@ -49,11 +48,12 @@ Selected regions are drawn thicker and filled. The selection is shared with the 
 | Tool | Key | How to draw | Result |
 | --- | --- | --- | --- |
 | <i class="pi pi-stop"></i> **Draw a rectangle** | ++r++ | Click and drag. | Rectangle |
-| ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline** | ++l++ | Click and drag. | Open line (exported as a GeoJSON `LineString`) |
+| ![](../assets/icons/line.svg){ .siv-icon } **Draw a line** | ++l++ | Press where the line starts, drag, and release where it ends. | Straight open line with two vertices (a GeoJSON `LineString`) |
+| ![](../assets/icons/polyline.svg){ .siv-icon } **Draw a polyline** | ++p++ | Click and drag. | Open line (exported as a GeoJSON `LineString`) |
 | <i class="pi pi-pencil"></i> **Draw a freeform region** | ++f++ | Click and drag; the shape closes when you release. | Polygon |
-| ![](../assets/icons/polygon-vertices.svg){ .siv-icon } **Draw a polygon** | — | Click to place each vertex; click the first point again to close (at least 3 vertices). | Polygon |
+| ![](../assets/icons/polygon-vertices.svg){ .siv-icon } **Draw a polygon** | — | Click to place each vertex; click the first point again, or double-click, to close (at least 3 vertices). | Polygon |
 
-### Editing vertices (Image view)
+### Editing vertices
 
 | Tool | How |
 | --- | --- |

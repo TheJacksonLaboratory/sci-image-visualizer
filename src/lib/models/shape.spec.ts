@@ -65,6 +65,19 @@ describe('ShapeSelection', () => {
     }
   });
 
+  it("reads Plotly's drawline shape as a two-vertex open line", () => {
+    shape.type = 'line';
+    shape.x0 = 3;
+    shape.y0 = 4;
+    shape.x1 = 30;
+    shape.y1 = 40;
+    const p = shape.getRegion().bounds as Polygon;
+    expect(p).toBeInstanceOf(Polygon);
+    expect(p.closed).toBe(false);
+    expect(p.xpoints).toEqual([3, 30]);
+    expect(p.ypoints).toEqual([4, 40]);
+  });
+
   it('should throw an error for unsupported shape type', () => {
     shape.type = 'circle' as any;
     expect(() => shape.getRegion()).toThrow('Unsupported shape type: circle');

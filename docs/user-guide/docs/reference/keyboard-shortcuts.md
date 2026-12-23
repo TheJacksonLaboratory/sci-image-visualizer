@@ -11,7 +11,7 @@ or ++alt++ is held. On macOS, use ++cmd++ where the table says ++ctrl++.
 | ++plus++ or ++equal++ | Zoom in one step |
 | ++minus++ or ++underscore++ | Zoom out one step |
 | ++b++ | Zoom box on/off |
-| ++p++ | Pan on/off |
+| ++h++ | Pan on/off |
 | ++arrow-left++ / ++arrow-right++ | Previous / next slice (Image view or slice editor, with a stack open) |
 
 ## Region tools
@@ -20,7 +20,8 @@ or ++alt++ is held. On macOS, use ++cmd++ where the table says ++ctrl++.
 | --- | --- |
 | ++s++ | Selection mode (turns off drawing tools) |
 | ++r++ | Rectangle on/off |
-| ++l++ | Polyline on/off |
+| ++l++ | Line on/off |
+| ++p++ | Polyline on/off |
 | ++f++ | Freeform region on/off |
 | ++w++ | Wand on/off |
 | ++e++ | Vertex eraser on/off |

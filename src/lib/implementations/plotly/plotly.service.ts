@@ -274,6 +274,8 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
       wandService,
       regionStore,
       samPoint: samPointTool,
+      // Plotly's own shape editing has no vertex tools: these canvas tools add them.
+      vertexEdit: regionStore,
     });
 
     this.ensureSubscriptions();

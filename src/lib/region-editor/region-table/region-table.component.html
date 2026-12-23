@@ -25,10 +25,10 @@
             <th
               class="surface-col-header"
               pResizableColumn
-              pTooltip="The region's area on this slice"
+              pTooltip="The region's area on this slice; a line's or polyline's length"
               tooltipPosition="top"
             >
-              Surface
+              {{ measureTitle }}
             </th>
           }
           @if (volumes) {
@@ -111,7 +111,7 @@
             </p-iconfield>
           }
         </td>
-        <!-- Surface area (µm²/mm² when the image is scaled, else px²). -->
+        <!-- Area (µm²/mm² when the image is scaled, else px²); a line's length (µm/mm, else px). -->
         <td class="surface-cell">{{ rowView.get(region)?.measure || '—' }}</td>
         <td>
           <button
@@ -134,6 +134,8 @@
     [totalRecords]="total"
     [first]="first"
     [rowsPerPageOptions]="rowsPerPageOptions"
+    dropdownAppendTo="body"
+    [pageLinkSize]="3"
     [showCurrentPageReport]="true"
     currentPageReportTemplate="{first} to {last} of {totalRecords}"
     (onPageChange)="onPage($event)"

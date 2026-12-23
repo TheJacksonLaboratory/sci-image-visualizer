@@ -27,14 +27,15 @@ export interface ShortcutHost {
 
 /** Bare keys that toggle a tool mode. */
 const TOOL_KEYS: ReadonlyMap<string, string> = new Map([
-  ['p', 'pan'],
+  ['h', 'pan'],
   ['b', 'zoomToBox'],
   ['r', 'drawrect'],
   ['f', 'drawclosedpath'],
   ['w', 'wand'],
   ['e', 'eraseVertex'],
   ['s', 'select'],
-  ['l', 'drawopenpath'],
+  ['l', 'drawline'],
+  ['p', 'drawopenpath'],
 ]);
 
 /** A field the user types into: its keys are never shortcuts. */

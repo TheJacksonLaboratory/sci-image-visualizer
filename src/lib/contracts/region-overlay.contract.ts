@@ -21,6 +21,8 @@
  *                      rectangle / move the region body.
  *  - `drawrect`      — press-drag-release a rectangle.
  *  - `drawclosedpath`— freehand closed polygon (press-drag-release).
+ *  - `drawline`      — straight line: its first vertex where the button is
+ *                      pressed, its second where it is released.
  *  - `drawopenpath`  — freehand open polyline (press-drag-release).
  *
  * Vertex-editing tools (OSD only; Plotly maps them to no-op):
@@ -35,6 +37,7 @@ export type RegionToolMode =
   | 'select'
   | 'drawrect'
   | 'drawclosedpath'
+  | 'drawline'
   | 'drawopenpath'
   | 'drawpolygon'
   | 'addpoint'

@@ -5,6 +5,7 @@ import { Affine, ScreenLayer, SvgRegionRenderer, svgEl } from '../../../region-o
 import {
   applyPaint,
   isFilled,
+  isOpenRegion,
   placeInsideLabel,
   regionLabelSpots,
   shapePaint,
@@ -50,7 +51,10 @@ export class NapariRegionSvgRenderer {
   ) {
     this.renderer = new SvgRegionRenderer(svg, {
       rectElement: 'rect',
-      styleShape: (el, region, selected) => this.style(el, this.strokeOf(region), selected),
+      styleShape: (el, region, selected) => {
+        const style = this.store.getRegionStyle();
+        applyPaint(el, shapePaint(this.strokeOf(region), selected, style, isOpenRegion(region)));
+      },
       decorate: (region, _i, _selected, layer) => this.drawLabel(region, layer),
       skip: (region) => !!region.isProfile?.() || store.isClassHidden(region.label) || !draws(region),
     });
@@ -185,18 +189,6 @@ export class NapariRegionSvgRenderer {
     dot.setAttribute('stroke', '#fff');
     dot.setAttribute('stroke-width', '1');
     layer.at(dot, handle[0], handle[1], { x: 'cx', y: 'cy' });
-  }
-
-  private style(el: SVGElement, stroke: string, isSelected: boolean): void {
-    const style = this.store.getRegionStyle();
-    if (isFilled(style)) {
-      applyPaint(el, shapePaint(stroke, isSelected, style));
-      return;
-    }
-    el.setAttribute('stroke', stroke);
-    el.setAttribute('stroke-width', isSelected ? '4' : '2');
-    el.setAttribute('fill', isSelected ? stroke : 'none');
-    el.setAttribute('fill-opacity', isSelected ? '0.35' : '0');
   }
 
   /** Draw the in-progress rectangle / path preview. */

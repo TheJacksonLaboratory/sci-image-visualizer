@@ -1318,6 +1318,16 @@ describe('RegionEditorComponent — coordinate + geometry editing', () => {
     expect(formatVolume(1000, component['mpp'])).toBe('500 µm³');
   });
 
+  it("falls back to the viewer's pixel size when the image metadata declares none", () => {
+    Object.assign(api, {
+      getImageMeta: () => of([{}] as IImageMetadata[]),
+      getMicronsPerPixel: () => 0.5,
+    });
+    component.ngOnInit();
+    expect(component['mpp']).toEqual({ mppX: 0.5, mppY: 0.5 });
+    expect(component['regionArea'](rect())).toContain('µm²');
+  });
+
   it('regionArea uses physical units when calibration is on a non-[0] entry', () => {
     component['mpp'] = pickMpp([{ mppX: 0 }, { mppX: 2, mppY: 2 }] as IImageMetadata[]);
     expect(component['regionArea'](rect())).toContain('µm²'); // would have been px² before

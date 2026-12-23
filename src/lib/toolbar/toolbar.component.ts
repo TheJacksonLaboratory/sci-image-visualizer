@@ -260,10 +260,11 @@ export class ToolbarComponent {
     return isSpatialOmics(this.effectivePlotType) || isSpatialOmics3d(this.effectivePlotType);
   }
 
-  /** Backends with a vertex-editing region overlay: OSD Image and napari-js WebGPU image
-   *  (jit-ui#102). Gates the polygon / add-vertex / delete-vertex / Bézier-convert tools. */
+  /** The polygon / add-vertex / delete-vertex tools: every 2D view has them (the OSD and
+   *  napari-js overlays edit vertices themselves, Plotly through its vertex canvas tools);
+   *  the 3D cloud's screen-space lasso has none. */
   protected get supportsRegionVertexTools(): boolean {
-    return this.effectivePlotType === PlotType.IMAGE || this.effectivePlotType === PlotType.NAPARI_IMAGE;
+    return !this.is3dRegions;
   }
 
   /** Plot types that scrub a z-stack live (the renderer swaps the slice in place): the OSD Image

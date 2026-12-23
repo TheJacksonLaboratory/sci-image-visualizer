@@ -80,16 +80,65 @@
  * div, NOT on the <p-paginator> host element. So to size the host itself
  * we must select the host element directly here.
  *
- * - display:block   → <p-paginator> defaults to `inline`; flex-shrink only
- *                     works on block-level flex items.
+ * - display:flex    → one row (a block host let the page links, a flex box of
+ *                     their own, start a new line); flex-shrink only works on
+ *                     block-level flex items, which a flex box is.
  * - flex:0 0 auto   → never grow, never shrink — keep natural height so it
  *                     stays visible even with 50 rows above.
  */
 :host > p-paginator {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
   border-top: 1px solid var(--p-content-border-color);
   padding: 0.25rem 0;
+}
+
+/* The paginator on one line, however narrow the editor: compact controls that never wrap (the
+ * report, the arrows, three page links and the rows-per-page select). The select's list is on
+ * the body (dropdownAppendTo), so the dialog no longer clips it. */
+::ng-deep .region-editor-paginator.p-paginator {
+  flex-wrap: nowrap !important;
+  gap: 0.125rem;
+  padding: 0.125rem 0.25rem !important;
+  white-space: nowrap;
+}
+::ng-deep
+  .region-editor-paginator
+  :is(.p-paginator-first, .p-paginator-prev, .p-paginator-page, .p-paginator-next, .p-paginator-last) {
+  min-width: 1.75rem !important;
+  height: 1.75rem !important;
+}
+::ng-deep .region-editor-paginator .p-paginator-pages {
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+/* The report gives way first in a narrow editor: it shrinks, with an ellipsis. */
+::ng-deep .region-editor-paginator .p-paginator-current {
+  display: inline-flex;
+  align-items: center;
+  height: 1.75rem !important;
+  min-width: 0 !important;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 0.25rem !important;
+  font-size: 0.875rem;
+}
+::ng-deep
+  .region-editor-paginator
+  :is(.p-paginator-first, .p-paginator-prev, .p-paginator-page, .p-paginator-next, .p-paginator-last) {
+  flex: 0 0 auto;
+}
+::ng-deep .region-editor-paginator .p-select {
+  height: 1.75rem !important;
+  flex: 0 0 auto;
+}
+::ng-deep .region-editor-paginator .p-select .p-select-label {
+  padding: 0.1rem 0.375rem !important;
+  line-height: 1.5 !important;
 }
 
 /* Class column: auto-sizes to the longest *visible* class name (the table's

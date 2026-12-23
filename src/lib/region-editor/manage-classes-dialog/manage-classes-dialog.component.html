@@ -11,19 +11,20 @@
   @if (draft) {
     <div class="manage-dialog flex flex-column gap-3 pt-2">
       <div class="manage-classes flex flex-column gap-2">
-        <!-- Tracked by index: rows keep their DOM (and input focus) while their class object is replaced. -->
-        @for (c of draft.classes; track $index; let i = $index) {
+        <!-- One page of classes. Tracked by position on the page: rows keep their DOM (and input
+        focus) while their class object is replaced; `row.i` is the class's index in the whole set. -->
+        @for (row of pageClasses; track $index) {
           <div class="manage-class-row flex align-items-center gap-2">
             <hex-color-picker
-              [color]="c.color"
-              (colorChange)="patchClass(i, { color: $event })"
+              [color]="row.c.color"
+              (colorChange)="patchClass(row.i, { color: $event })"
             ></hex-color-picker>
             <input
               type="text"
               pInputText
               class="p-inputtext-sm flex-1"
-              [ngModel]="c.name"
-              (ngModelChange)="patchClass(i, { name: $event })"
+              [ngModel]="row.c.name"
+              (ngModelChange)="patchClass(row.i, { name: $event })"
               placeholder="Class name"
               aria-label="Class name"
             />
@@ -35,18 +36,35 @@
               pTooltip="Remove class"
               tooltipPosition="bottom"
               aria-label="Remove class"
-              (click)="removeClass(i)"
+              (click)="removeClass(row.i)"
             ></button>
           </div>
         }
-        <button
-          pButton
-          type="button"
-          icon="pi pi-plus"
-          label="Add class"
-          class="p-button-sm p-button-text align-self-start"
-          (click)="addClass()"
-        ></button>
+        <div class="manage-classes-footer flex align-items-center gap-2">
+          <button
+            pButton
+            type="button"
+            icon="pi pi-plus"
+            label="Add class"
+            class="p-button-sm p-button-text"
+            (click)="addClass()"
+          ></button>
+          <span class="flex-1"></span>
+          @if (draft.classes.length > rowsPerPageOptions[0]) {
+            <p-paginator
+              [rows]="rows"
+              [first]="first"
+              [totalRecords]="draft.classes.length"
+              [rowsPerPageOptions]="rowsPerPageOptions"
+              dropdownAppendTo="body"
+              [pageLinkSize]="3"
+              [showCurrentPageReport]="true"
+              currentPageReportTemplate="{first}–{last} of {totalRecords}"
+              (onPageChange)="onPage($event)"
+              styleClass="manage-classes-paginator"
+            ></p-paginator>
+          }
+        </div>
       </div>
       <div class="manage-section flex flex-column gap-2">
         <span class="section-title font-medium"

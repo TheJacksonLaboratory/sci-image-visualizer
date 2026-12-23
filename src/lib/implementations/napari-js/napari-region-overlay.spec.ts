@@ -414,6 +414,42 @@ describe('NapariRegionOverlay', () => {
     expect(p.closed).toBe(false);
   });
 
+  it('drawline: the first vertex is the press, the second the release, whatever lies between', () => {
+    overlay.setMode('drawline');
+    ptr(overlay, 'pointerdown', 2, 3);
+    ptr(overlay, 'pointermove', 40, 5);
+    ptr(overlay, 'pointermove', 12, 30);
+    ptr(overlay, 'pointerup', 20, 25);
+    const regions = store.getRegions();
+    expect(regions).toHaveLength(1);
+    const p = regions[0].bounds as Polygon;
+    expect(p.closed).toBe(false);
+    expect(p.xpoints).toEqual([2, 20]);
+    expect(p.ypoints).toEqual([3, 25]);
+  });
+
+  it('drawline: a click without a drag draws nothing', () => {
+    overlay.setMode('drawline');
+    ptr(overlay, 'pointerdown', 5, 5);
+    ptr(overlay, 'pointerup', 5, 5);
+    expect(store.getRegions()).toHaveLength(0);
+  });
+
+  it('a selected open polyline is outlined, never filled', () => {
+    overlay.setMode('drawopenpath');
+    ptr(overlay, 'pointerdown', 0, 0);
+    ptr(overlay, 'pointermove', 20, 0);
+    ptr(overlay, 'pointermove', 20, 20);
+    ptr(overlay, 'pointerup', 20, 20); // selected once drawn
+    for (const fillOpacity of [0, 0.7]) {
+      store.setRegionStyle({ fillOpacity });
+      overlay.redraw();
+      const line = svgOf(overlay).querySelector('polyline')!;
+      expect(line.getAttribute('fill')).toBe('none');
+      expect(line.getAttribute('fill-opacity')).toBe('0');
+    }
+  });
+
   it('drawpolygon: clicks place vertices, clicking near the first closes it', () => {
     overlay.setMode('drawpolygon');
     ptr(overlay, 'pointerdown', 0, 0); // start

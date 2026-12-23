@@ -1,5 +1,4 @@
 import { Region, Rectangle, Polygon } from '../../models/region';
-import { parseCssColor } from '../../contracts/color';
 import { regionBBox, ringHandles, ringOf } from '../../region-overlay/region-geometry';
 import { ScreenLayer, svgEl } from '../../region-overlay/svg-region-renderer';
 import {
@@ -7,6 +6,7 @@ import {
   RegionStyle,
   applyPaint,
   isFilled,
+  isOpenRegion,
   placeInsideLabel,
   regionLabelSpots,
   shapePaint,
@@ -21,12 +21,6 @@ import {
 
 type Pt = { x: number; y: number };
 
-/** `color` with `alpha`; a colour that doesn't parse (a named one) is used as-is. */
-export function rgba(color: string, alpha: number): string {
-  const rgb = parseCssColor(color);
-  return rgb ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})` : color;
-}
-
 /** Stroke/fill for a region shape (drawn in image coordinates by the renderer), in `style`. */
 export function styleRegionShape(
   el: SVGElement,
@@ -35,14 +29,7 @@ export function styleRegionShape(
   shapeColor: string,
   style: RegionStyle = DEFAULT_REGION_STYLE,
 ): void {
-  const color = region.color || shapeColor;
-  if (!isFilled(style)) {
-    el.setAttribute('fill', selected ? rgba(color, 0.35) : 'none');
-    el.setAttribute('stroke', color);
-    el.setAttribute('stroke-width', selected ? '4' : '2');
-    return;
-  }
-  applyPaint(el, shapePaint(color, selected, style));
+  applyPaint(el, shapePaint(region.color || shapeColor, selected, style, isOpenRegion(region)));
 }
 
 /**

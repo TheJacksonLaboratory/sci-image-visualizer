@@ -49,7 +49,7 @@ import { ManageClassesDialogComponent } from './manage-classes-dialog/manage-cla
 import { VIZ_CONFIG } from '../contracts/viz-config';
 import { sivDocsUrl } from '../contracts/docs-link';
 import { MaskExportService, MaskMode } from './mask-export.service';
-import { PixelSize, formatArea, pickMpp, regionAreaPx, withSliceScale } from './region-metrics';
+import { PixelSize, formatArea, pickMpp, regionAreaPx, withShownMpp, withSliceScale } from './region-metrics';
 
 /**
  * The Region Editor (`<region-editor>`): the table of the active image's
@@ -272,8 +272,22 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   }
 
   /** Physical pixel size (µm/pixel) of the active image, for region areas in
-   *  µm²; empty when the format reports no physical size. */
+   *  µm² and line lengths in µm; empty when neither the image nor its viewer knows one. */
   protected mpp: PixelSize = {};
+  /** The pixel size the image metadata declares (with a region set's slice scale). */
+  private declaredMpp: PixelSize = {};
+
+  /**
+   * {@link mpp}: the declared pixel size, or else the one the viewer's scale bar shows, which the
+   * tile server reports for some images their metadata does not and which arrives with the image,
+   * after the metadata — hence re-read when the regions change too. A new object only on a change,
+   * so the table's measures are recomputed only then.
+   */
+  private refreshMpp(): void {
+    const next = withShownMpp(this.declaredMpp, this.regionApi.getMicronsPerPixel?.() ?? null);
+    const cur = this.mpp;
+    if (next.mppX !== cur.mppX || next.mppY !== cur.mppY || next.mppZ !== cur.mppZ) this.mpp = next;
+  }
 
   /**
    * This editor's own key for its `<p-confirmDialog>`. Every `<visualizer>` creates a region editor
@@ -333,6 +347,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
         const selectedIds = new Set(this.selectedRegions.map((r) => r.id));
         this.regions = updated;
         this.selectedRegions = updated.filter((r) => selectedIds.has(r.id));
+        this.refreshMpp();
         this.clampPaginatorFirst();
         this.syncClassesFromRegions(updated);
         this.recomputeClassCounts();
@@ -453,7 +468,8 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     combineLatest([this.regionApi.getImageMeta(), this.regionApi.getSliceScale$?.() ?? of(null)])
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(([meta, scale]) => {
-        this.mpp = withSliceScale(pickMpp(meta), scale);
+        this.declaredMpp = withSliceScale(pickMpp(meta), scale);
+        this.refreshMpp();
         this.changed();
       });
 

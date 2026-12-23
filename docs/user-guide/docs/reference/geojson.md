@@ -42,7 +42,7 @@ shows progress, with **Cancel**.
 | Rectangle | `Polygon` with a 5-point ring (read back as a rectangle) |
 | Polygon, freeform, brush, wand | `Polygon`; extra rings are holes |
 | Multi-part region | `MultiPolygon` |
-| Polyline | `LineString` |
+| Line, polyline | `LineString` |
 | Bézier region | `Polygon` of the flattened curve, with the curve's anchors and handles in `properties` so SIV can restore it |
 
 - `properties.classification` holds the class `name` and its `color` as `[r, g, b]`.

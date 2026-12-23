@@ -14,7 +14,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { Region } from '../../models/region';
 import { PresetSet, defaultPresetSet } from '../../models/class-preset';
 import { colorForLabel } from '../../store/class-color.util';
-import { PixelSize, formatArea, formatVolume, regionAreaPx } from '../region-metrics';
+import { PixelSize, formatArea, formatVolume, measureRegion } from '../region-metrics';
 
 /** A page change from the paginator. */
 export interface RegionPage {
@@ -100,27 +100,37 @@ export class RegionTableComponent implements OnChanges {
   /** Per row of {@link page}: its class swatch colour and formatted area (or class volume),
    *  derived when an input changes instead of per check (the area walks the region's geometry). */
   protected rowView = new Map<Region, { color: string; measure: string }>();
+  /** The area column's title: Surface, Length when every row on the page is a line, both when mixed. */
+  protected measureTitle = 'Surface';
 
   ngOnChanges(): void {
+    let lines = 0;
     this.rowView = new Map(
-      this.page.map((r) => [r, { color: this.classColor(r.label), measure: this.measure(r) }]),
+      this.page.map((r) => {
+        const m = this.measure(r);
+        if (m.line) lines++;
+        return [r, { color: this.classColor(r.label), measure: m.text }];
+      }),
     );
+    this.measureTitle = !lines ? 'Surface' : lines === this.page.length ? 'Length' : 'Surface / Length';
   }
 
-  private measure(region: Region): string {
-    if (!this.volumes) return this.area(region);
-    if (!region.label || !this.volumes.has(region.label)) return '';
-    const v = this.volumes.get(region.label);
+  /** A row's measure, its geometry walked once; `line` when it is measured by its length. */
+  private measure(region: Region): { line: boolean; text: string } {
+    if (this.volumes) return { line: false, text: this.volume(region) };
+    // A region source's stand-in row has no geometry yet: the source's index gives its area.
+    if (!region.bounds) return { line: false, text: formatArea(region.sourceArea ?? 0, this.mpp) };
+    return measureRegion(region, this.mpp);
+  }
+
+  private volume(region: Region): string {
+    if (!region.label || !this.volumes!.has(region.label)) return '';
+    const v = this.volumes!.get(region.label);
     return v == null ? '…' : formatVolume(v, this.mpp);
   }
 
   private classColor(name?: string): string {
     return name ? colorForLabel(name, this.presetSet) : this.defaultColor;
-  }
-
-  private area(region: Region): string {
-    // A region source's stand-in row has no geometry yet: the source's index gives its area.
-    return formatArea(region.bounds ? regionAreaPx(region) : (region.sourceArea ?? 0), this.mpp);
   }
 
   protected startEdit(region: Region, event: Event): void {

@@ -9,3 +9,47 @@
 .manage-dialog .fallback-palette .icon-hover:hover {
   color: var(--p-primary-color);
 }
+
+/* The classes' paginator: one compact row beside Add class. The dialog is on the body, outside this
+ * component's host, so these rules hang off .manage-dialog (in this template), not :host. */
+.manage-dialog p-paginator {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.manage-dialog .manage-classes-footer button {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.manage-dialog ::ng-deep .manage-classes-paginator.p-paginator {
+  flex-wrap: nowrap;
+  padding: 0;
+  gap: 0.125rem;
+  white-space: nowrap;
+  background: transparent;
+}
+.manage-dialog ::ng-deep .manage-classes-paginator .p-paginator-pages {
+  display: inline-flex;
+  flex-wrap: nowrap;
+}
+.manage-dialog
+  ::ng-deep
+  .manage-classes-paginator
+  :is(.p-paginator-first, .p-paginator-prev, .p-paginator-page, .p-paginator-next, .p-paginator-last) {
+  min-width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
+}
+.manage-dialog ::ng-deep .manage-classes-paginator .p-paginator-current {
+  height: 1.75rem;
+  min-width: 0;
+  padding: 0 0.25rem;
+  font-size: 0.875rem;
+}
+.manage-dialog ::ng-deep .manage-classes-paginator .p-select {
+  height: 1.75rem;
+}
+.manage-dialog ::ng-deep .manage-classes-paginator .p-select .p-select-label {
+  padding: 0.1rem 0.375rem;
+  line-height: 1.5;
+}

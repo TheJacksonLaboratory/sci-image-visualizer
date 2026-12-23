@@ -42,7 +42,7 @@ hide whole groups (see [Hidden groups](#hidden-groups)).
 | --- | --- | --- | --- |
 | **Zoom drag** | <i class="pi pi-search"></i> | — | Heatmap and Contour: drag a rectangle to zoom into it. Not shown in the Image view. |
 | **Zoom box** | ![](../assets/icons/zoom-box.svg){ .siv-icon } | ++b++ | Drag a box to zoom into it. Stays active until you pick another tool. |
-| **Pan the image** | <i class="pi pi-arrows-alt"></i> | ++p++ | Drag to pan. |
+| **Pan the image** | <i class="pi pi-arrows-alt"></i> | ++h++ | Drag to pan. |
 | **Zoom in** | <i class="pi pi-search-plus"></i> | ++plus++ or ++equal++ | Zooms in one step (×1.3) about the centre. |
 | **Zoom out** | <i class="pi pi-search-minus"></i> | ++minus++ or ++underscore++ | Zooms out one step. |
 
@@ -73,12 +73,13 @@ The mouse wheel always zooms in 3D. Details in [Stacks, volumes and 3D](stacks-3
 | **Open the Region Editor** | ![](../assets/icons/region-editor.svg){ .siv-icon } | — | Opens the [Region Editor](region-editor.md) as a floating dialog. |
 | **Selection mode** | <i class="pi pi-arrow-up-right"></i> | ++s++ | Neutral mode: select, move and reshape regions. |
 | **Draw a rectangle** | <i class="pi pi-stop"></i> | ++r++ | Drag to draw a rectangle. |
-| **Draw a polyline** | ![](../assets/icons/polyline.svg){ .siv-icon } | ++l++ | Drag to draw an open line. |
+| **Draw a line** | ![](../assets/icons/line.svg){ .siv-icon } | ++l++ | Press at one end, drag, release at the other: a straight two-vertex line. |
+| **Draw a polyline** | ![](../assets/icons/polyline.svg){ .siv-icon } | ++p++ | Drag to draw an open line. |
 | **Draw a freeform region** | <i class="pi pi-pencil"></i> | ++f++ | Drag to draw a closed shape. |
 | **Brush** | ![](../assets/icons/paintbrush.svg){ .siv-icon } | — | Paint a region; ++shift++ erases. Shows a **Size** slider. |
-| **Draw a polygon** | ![](../assets/icons/polygon-vertices.svg){ .siv-icon } | — | Click each vertex; click the first point to close. Image view. |
-| **Add a vertex** | ![](../assets/icons/vertex-add.svg){ .siv-icon } | — | Click an edge of the selected polygon. Image view. |
-| **Delete a vertex** | ![](../assets/icons/vertex-delete.svg){ .siv-icon } | — | Click a vertex of the selected polygon. Image view. |
+| **Draw a polygon** | ![](../assets/icons/polygon-vertices.svg){ .siv-icon } | — | Click each vertex; click the first point (or double-click) to close. |
+| **Add a vertex** | ![](../assets/icons/vertex-add.svg){ .siv-icon } | — | Click an edge of the selected polygon. |
+| **Delete a vertex** | ![](../assets/icons/vertex-delete.svg){ .siv-icon } | — | Click a vertex of the selected polygon. |
 | **Wand** | ![](../assets/icons/wand.svg){ .siv-icon } | ++w++ | Grow a region from similar pixels. Shows a **Sens.** slider. |
 | **Vertex eraser** | <i class="pi pi-eraser"></i> | ++e++ | Remove vertices under a circle cursor. Shows a **Radius** slider. |
 | **Undo** | ![](../assets/icons/undo.svg){ .siv-icon } | ++ctrl+z++ | Undo the last region action (up to 10). |
