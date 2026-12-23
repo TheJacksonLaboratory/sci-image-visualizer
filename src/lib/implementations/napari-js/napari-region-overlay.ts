@@ -543,8 +543,8 @@ export class NapariRegionOverlay implements IRegionOverlay {
     const region = new Region();
     region.bounds = rect;
     region.color = this.store.getShapeColor();
-    this.store.addRegion(region);
-    this.own?.add(region.id);
+    // Clipped to the image: a shape drawn past its edge stops there (#148).
+    for (const id of this.store.addDrawnRegion(region)) this.own?.add(id);
   }
 
   private commitPolygon(points: Array<[number, number]>, closed: boolean): void {
@@ -558,8 +558,8 @@ export class NapariRegionOverlay implements IRegionOverlay {
     region.bounds = poly;
     region.color = this.store.getShapeColor();
     region.label = 'Region';
-    this.store.addRegion(region);
-    this.own?.add(region.id);
+    // Clipped to the image: a shape drawn past its edge stops there (#148).
+    for (const id of this.store.addDrawnRegion(region)) this.own?.add(id);
   }
 
   // ── rendering ─────────────────────────────────────────────────────────────

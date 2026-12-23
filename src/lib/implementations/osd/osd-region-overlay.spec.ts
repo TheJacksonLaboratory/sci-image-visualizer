@@ -145,6 +145,27 @@ describe('OsdRegionOverlay — vertex tools', () => {
     expect(p.ypoints).toEqual([3, 25]);
   });
 
+  it('a shape drawn past the image edge stops at it (#148)', () => {
+    store.setDrawExtent({ x0: 0, y0: 0, x1: 30, y1: 30 });
+    overlay.setMode('drawline');
+    const h = handlers();
+    h.pressHandler({ position: { x: 10, y: 10 } });
+    h.releaseHandler({ position: { x: 50, y: 10 } });
+    overlay.setMode('drawpolygon');
+    for (const [x, y] of [
+      [20, 20],
+      [60, 20],
+      [60, 25],
+      [20, 25],
+      [20, 20],
+    ])
+      h.clickHandler({ position: { x, y } });
+    const [line, poly] = store.getRegions().map((r) => r.bounds as Polygon);
+    expect(line.xpoints).toEqual([10, 30]);
+    expect(Math.max(...poly.xpoints)).toBe(30);
+    expect(poly.closed).toBe(true);
+  });
+
   it('drawline: a click without a drag draws nothing', () => {
     overlay.setMode('drawline');
     const h = handlers();

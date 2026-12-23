@@ -1,5 +1,6 @@
 import { MultiPolygon, Polygon, Rectangle, Region } from './region';
 import { bezierCurveFromHandles, resolveHandles } from './bezier';
+import { ClipRect, clipPolylineToRect, clipRingToRect } from '../geometry/clip-to-rect';
 
 /**
  * Polygon / Region construction and cloning in one place, so callers stop
@@ -159,4 +160,33 @@ export function regionPolylines(region: Region): Float64Array[] {
         : { xs: p.xpoints, ys: p.ypoints };
       return Float64Array.from(xs.flatMap((x, i) => [x, ys[i]]));
     });
+}
+
+/**
+ * A drawn shape clipped to `rect` (the image's extent, sci-image-visualizer#148): the parts of
+ * it inside, as new shapes, or `[bounds]` itself when it is wholly inside; [] when it is wholly
+ * outside. A rectangle is intersected with `rect`; a closed polygon gives one polygon per part
+ * inside; an open line or polyline is cut at the edge, one line per part inside. Other shapes
+ * (multi-polygons, bezier curves, polygons with holes, which no drawing tool makes) are kept.
+ */
+export function clipBoundsToRect(bounds: Region['bounds'], rect: ClipRect): Array<Region['bounds']> {
+  if (bounds instanceof Rectangle) {
+    const x0 = Math.max(rect.x0, Math.min(bounds.x, bounds.x + bounds.width));
+    const x1 = Math.min(rect.x1, Math.max(bounds.x, bounds.x + bounds.width));
+    const y0 = Math.max(rect.y0, Math.min(bounds.y, bounds.y + bounds.height));
+    const y1 = Math.min(rect.y1, Math.max(bounds.y, bounds.y + bounds.height));
+    if (!(x1 > x0) || !(y1 > y0)) return [];
+    if (x0 === bounds.x && y0 === bounds.y && x1 - x0 === bounds.width && y1 - y0 === bounds.height)
+      return [bounds];
+    return [Object.assign(new Rectangle(), { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })];
+  }
+  if (!(bounds instanceof Polygon) || bounds.bezier || bounds.holes?.length) return [bounds];
+  const xs = bounds.xpoints ?? [];
+  const ys = bounds.ypoints ?? [];
+  const closed = bounds.closed !== false;
+  const pieces = closed ? clipRingToRect(xs, ys, rect) : clipPolylineToRect(xs, ys, rect);
+  if (pieces.length === 1 && pieces[0].xs.length === xs.length && pieces[0].xs.every((x, i) => x === xs[i])) {
+    if (pieces[0].ys.every((y, i) => y === ys[i])) return [bounds];
+  }
+  return pieces.map((p) => makePolygon(p.xs, p.ys, { closed }));
 }

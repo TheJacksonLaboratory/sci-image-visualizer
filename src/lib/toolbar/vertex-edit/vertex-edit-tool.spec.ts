@@ -54,7 +54,7 @@ describe('VertexEditTool (Plotly polygon / add vertex / delete vertex)', () => {
       getRegions: jest.fn(() => regions),
       getSelectedShapeIndices: jest.fn(() => selected),
       getShapeColor: jest.fn(() => '#00ffff'),
-      addRegion: jest.fn((_region: Region) => 2),
+      addDrawnRegion: jest.fn((_region: Region) => [2]),
       addVertex: jest.fn(),
       addHoleVertex: jest.fn(),
       deleteVertex: jest.fn(),
@@ -74,10 +74,10 @@ describe('VertexEditTool (Plotly polygon / add vertex / delete vertex)', () => {
       click(10, 10);
       click(60, 10);
       click(60, 60);
-      expect(target.addRegion).not.toHaveBeenCalled();
+      expect(target.addDrawnRegion).not.toHaveBeenCalled();
       click(12, 11); // within the tolerance of the first vertex
-      expect(target.addRegion).toHaveBeenCalledTimes(1);
-      const region = target.addRegion.mock.calls[0][0];
+      expect(target.addDrawnRegion).toHaveBeenCalledTimes(1);
+      const region = target.addDrawnRegion.mock.calls[0][0];
       const b = region.bounds as Polygon;
       expect(b).toBeInstanceOf(Polygon);
       expect(b.closed).not.toBe(false);
@@ -94,15 +94,15 @@ describe('VertexEditTool (Plotly polygon / add vertex / delete vertex)', () => {
       click(60, 60);
       click(30, 80);
       click(30, 80, 100);
-      expect(target.addRegion).toHaveBeenCalledTimes(1);
-      expect((target.addRegion.mock.calls[0][0].bounds as Polygon).xpoints).toEqual([10, 60, 60, 30]);
+      expect(target.addDrawnRegion).toHaveBeenCalledTimes(1);
+      expect((target.addDrawnRegion.mock.calls[0][0].bounds as Polygon).xpoints).toEqual([10, 60, 60, 30]);
     });
 
     it('does not close with fewer than three vertices', () => {
       click(10, 10);
       click(60, 10);
       click(10, 10);
-      expect(target.addRegion).not.toHaveBeenCalled();
+      expect(target.addDrawnRegion).not.toHaveBeenCalled();
     });
 
     it('drops the polygon in progress on reset (undo, image switch)', () => {
@@ -111,7 +111,7 @@ describe('VertexEditTool (Plotly polygon / add vertex / delete vertex)', () => {
       click(60, 60);
       tool.reset();
       click(10, 10);
-      expect(target.addRegion).not.toHaveBeenCalled();
+      expect(target.addDrawnRegion).not.toHaveBeenCalled();
     });
   });
 

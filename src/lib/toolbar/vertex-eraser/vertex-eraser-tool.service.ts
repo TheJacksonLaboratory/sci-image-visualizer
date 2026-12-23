@@ -5,6 +5,7 @@ import { dropVerticesWithinRadius, eraseRingWithinRadius } from '../../geometry/
 import { MatrixFrame } from '../tool-kit/matrix-frame';
 import { UndoGesture, UndoGestureTarget } from '../tool-kit/undo-gesture';
 import { ToolOverlayCanvas } from '../tool-kit/tool-overlay';
+import { drawRadiusCursor } from '../tool-kit/radius-cursor';
 import { CanvasToolHost, ICanvasTool } from '../tool-kit/canvas-tool';
 
 /**
@@ -121,23 +122,12 @@ export class VertexEraserTool implements ICanvasTool<IVertexEraserOptions> {
 
   /** Draw the eraser radius circle at the current cursor position. */
   private drawCursor() {
-    const ctx = this.overlay.context();
-    if (!ctx) return;
-    ctx.clearRect(0, 0, this.overlay.cssWidth, this.overlay.cssHeight);
-    if (!this.cursor) return;
+    if (!this.host || !this.overlay.attached) return;
     const transform = this.host.getCoordinateTransform();
-    if (!transform.isReady()) return;
     // Convert matrix-pixel radius to screen-pixel radius via the data scale.
-    const screenRadius = transform.dataLengthToScreen(this.radius * this.frame().rx);
-    if (!Number.isFinite(screenRadius) || screenRadius <= 0) return;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 80, 80, 0.9)';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    ctx.arc(this.cursor.x, this.cursor.y, screenRadius, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    const ready = this.cursor && transform.isReady();
+    const screenRadius = ready ? transform.dataLengthToScreen(this.radius * this.frame().rx) : 0;
+    drawRadiusCursor(this.overlay, this.cursor, screenRadius);
   }
 
   // ── Per-tick erase logic ────────────────────────────────────────────

@@ -132,7 +132,7 @@ One run at a time; **Cancel** stops a long one, and opening another image stops 
 | Interactive segmentation | **Click objects** | While on, a click on an object segments it at once (a green dot marks the click); Shift- or Alt-click leaves a point out of the last object (a red dot); Esc clears the clicks. Turn it off to pan. |
 | Interactive 3-D and tracking (a stack) | **Propagate through z** | The objects clicked or boxed on this slice, on every slice of the volume (both directions). |
 | | **Track forward** | The same objects followed from this slice to the last, each slice the next time frame; each object is one track (`trackId`, `t`). |
-| Pixel classification | **Paint** | Arms the brush with that class: scribbles are regions with the class's name. |
+| Pixel classification | **Paint** | Arms the brush with that class: scribbles are regions with the class's name. A stroke started on a scribble of the class extends it, selected or not, and merges the scribbles of the class it reaches; other classes are never merged. |
 | | **Train & classify** | Trains a random forest (200 trees, depth 10) on the scribbles, then splits the view into class regions. |
 | | **Classify view** | Classifies the view with the current classifier. |
 | | **Apply to all slices** | Classifies every slice of the stack (micro-sam's Apply to Volume). |

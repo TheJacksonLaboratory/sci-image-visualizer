@@ -690,6 +690,24 @@ describe('RoutingVisualizerService (characterization)', () => {
   });
 
   // ── the view kept across a backend switch ─────────────────────────────
+  describe('the extent drawn regions are clipped to (#148)', () => {
+    const SIZED: any = { ...IMAGE_INFO, trueImageSize: [1000, 500] };
+    const IMAGE_EXTENT = { x0: 0, y0: 0, x1: 1000, y1: 500 };
+
+    it.each([PlotType.IMAGE, PlotType.HEATMAP])('is the image in %s', async (type) => {
+      await router.plot('div', {}, SIZED, 600, type);
+      expect(regionStore.getDrawExtent()).toEqual(IMAGE_EXTENT);
+    });
+
+    it('is none where coordinates are not the image pixels (spatial omics), or without a size', async () => {
+      await router.plot('div', {}, SIZED, 600, PlotType.IMAGE);
+      await router.plot('div', {}, SIZED, 600, PlotType.SPATIAL_OMICS);
+      expect(regionStore.getDrawExtent()).toBeNull();
+      await router.plot('div', {}, { ...SIZED, trueImageSize: undefined }, 600, PlotType.IMAGE);
+      expect(regionStore.getDrawExtent()).toBeNull();
+    });
+  });
+
   describe('keeping the image area across a switch', () => {
     const SIZED: any = { ...IMAGE_INFO, trueImageSize: [1000, 500] };
     const AREA = { x: 100, y: 50, width: 200, height: 100 };

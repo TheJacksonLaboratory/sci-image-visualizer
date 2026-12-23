@@ -7,6 +7,8 @@ export interface ToolOverlayHandlers {
   move?(e: PointerEvent): void;
   /** Release, cancel, or leaving the canvas without a capture. */
   up?(e: PointerEvent): void;
+  /** The pointer left the canvas (not while a drag holds it): e.g. hide a cursor drawn there. */
+  leave?(e: PointerEvent): void;
   /** The canvas backing store was resized (its contents were cleared). */
   resize?(): void;
 }
@@ -133,6 +135,7 @@ export class ToolOverlayCanvas {
   private onLeave(e: PointerEvent): void {
     if (e.pointerId != null && this.canvas?.hasPointerCapture?.(e.pointerId)) return;
     this.handlers.up?.(e);
+    this.handlers.leave?.(e);
   }
 
   /** Size the backing store to the container × DPR. True when it changed. */
