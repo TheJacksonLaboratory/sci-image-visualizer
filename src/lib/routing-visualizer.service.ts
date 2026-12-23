@@ -196,10 +196,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   private shown3d: ReadonlyArray<{ key: string; classes: readonly string[]; color: string; label?: string }> = [];
   /**
    * Each class's fingerprint on the live slice (see classSignatures), which image and slice, and
-   * what the region sources hold (see RegionStore.getSourceStateKey). Null while nothing follows
+   * what the region sources hold (see RegionStore.getSourceStateKey) and the last edit of the other
+   * slices (RegionStore.getStackEdit). Null while nothing follows
    * the edits (no surface built, no sections).
    */
-  private liveClasses: { at: string; signatures: Map<string, number>; sources: string } | null = null;
+  private liveClasses: { at: string; signatures: Map<string, number>; sources: string; stack: number } | null =
+    null;
   /** The pending rebuild of the surfaces an edit touched. */
   private rebuildTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly regionUpdates: Subscription;
@@ -1317,6 +1319,9 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   deleteSourceFeatures(ids: readonly string[]): void {
     this.regionStore.deleteSourceFeatures(ids);
   }
+  deleteRegionsThroughStack(classes: readonly string[] | null): Promise<void> {
+    return this.regionStore.deleteThroughStack(classes);
+  }
   getRegionStyle$(): Observable<RegionStyle> {
     return this.regionStore.getRegionStyle$();
   }
@@ -1452,7 +1457,8 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     const changed = changedClasses(before.signatures, now.signatures);
     // Source features deleted (or that undone) change no live region, and which classes they were
     // is not known here: every class is stale. A feature taken shows as its class's change.
-    const everyClass = !changed.size && before.sources !== now.sources;
+    // Nor does an edit through the stack, on the slices not shown.
+    const everyClass = (!changed.size && before.sources !== now.sources) || before.stack !== now.stack;
     if (!changed.size && !everyClass) return;
     const touched = (c: string) => everyClass || changed.has(c);
     if (this.sliceMounted) this.sections.regionsChanged();
@@ -1470,11 +1476,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   }
 
   /** Fingerprint the live slice's classes, unless already: what the next edit is compared with. */
-  private trackLiveClasses(): { at: string; signatures: Map<string, number>; sources: string } {
+  private trackLiveClasses(): NonNullable<RoutingVisualizerService['liveClasses']> {
     this.liveClasses ??= {
       at: this.liveSliceKey(),
       signatures: classSignatures(this.regionStore.getRegions()),
       sources: this.regionStore.getSourceStateKey(),
+      stack: this.regionStore.getStackEdit(),
     };
     return this.liveClasses;
   }

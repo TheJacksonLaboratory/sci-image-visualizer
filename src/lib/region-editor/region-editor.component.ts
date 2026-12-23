@@ -28,7 +28,7 @@ import { Rectangle, Region } from '../models/region';
 import { withRegionPatch } from '../models/region-clone';
 import { PresetSet, ClassPreset, defaultPresetSet, parsePresetSet } from '../models/class-preset';
 import { colorForLabel, presetKey } from '../store/class-color.util';
-import { ConfirmationService, MessageService, SharedModule } from 'primeng/api';
+import { ConfirmEventType, ConfirmationService, MessageService, SharedModule } from 'primeng/api';
 import { IRegionEditorApi, REGION_EDITOR_API } from '../contracts/region-editor-api.contract';
 import { VIZ_TOAST_KEY } from '../toast-outlets';
 import { HttpClient } from '@angular/common/http';
@@ -959,32 +959,132 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   }
 
   protected deleteSelectedRegions() {
-    if (this.selectedRegions && this.selectedRegions.length > 0) {
-      const fromSource = this.selectedRegions.filter((r) => this.standIns.has(r));
-      if (fromSource.length) this.regionApi.deleteSourceFeatures?.(this.sourceIds(fromSource));
-      // Filter by id — object identity isn't reliable across re-parses,
-      // and name is a user-editable label that may collide.
-      const removed = new Set(this.selectedRegions.map((r) => r.id));
-      this.selectedRegions = [];
-      this.commit(this.regions.filter((r) => !removed.has(r.id)));
-      this.clampPaginatorFirst();
-      // Sync the cleared selection with the plot's highlight state.
-      this.onSelectionChanged();
+    if (this.selectedRegions?.length) this.deleteRows([...this.selectedRegions]);
+  }
+
+  /**
+   * Delete these rows. In a volume view a row's class can be a volume, on other slices too: ask
+   * whether to delete that volume, or the rows on this slice only (its surface then stays).
+   */
+  private deleteRows(rows: Region[]): void {
+    const classes = [...new Set(rows.flatMap((r) => (r.label ? [r.label] : [])))];
+    if (!this.volumeView || !classes.length || !this.regionApi.deleteRegionsThroughStack) {
+      this.deleteRowsOnSlice(rows);
+      return;
     }
+    this.askThroughStack(
+      classes,
+      classes.length === 1
+        ? `"${classes[0]}" is on other slices too. Delete its whole volume, or only what you chose on this slice?`
+        : 'These classes are on other slices too. Delete their whole volumes, or only what you chose on this slice?',
+      classes.length === 1 ? 'Whole volume' : 'Whole volumes',
+      () => this.deleteRowsOnSlice(rows),
+      // Rows of no class have no volume: they go with the rest.
+      rows.filter((r) => !r.label),
+    );
+  }
+
+  private deleteRowsOnSlice(rows: readonly Region[]): void {
+    const fromSource = rows.filter((r) => this.standIns.has(r));
+    if (fromSource.length) this.regionApi.deleteSourceFeatures?.(this.sourceIds(fromSource));
+    // Filter by id — object identity isn't reliable across re-parses,
+    // and name is a user-editable label that may collide.
+    const removed = new Set(rows.map((r) => r.id));
+    this.selectedRegions = this.selectedRegions.filter((r) => !removed.has(r.id));
+    if (fromSource.length < rows.length) this.commit(this.regions.filter((r) => !removed.has(r.id)));
+    this.clampPaginatorFirst();
+    // Re-emit the (possibly trimmed) selection so the plot's highlight stays
+    // in sync with what's still in the table.
+    this.onSelectionChanged();
+  }
+
+  /**
+   * When these classes (null: any region) are on other slices, ask whether to delete them through
+   * the stack or run `sliceOnly`; when they are not, run `sliceOnly` at once.
+   */
+  private askThroughStack(
+    classes: readonly string[] | null,
+    message: string,
+    acceptLabel: string,
+    sliceOnly: (asked: boolean) => void,
+    alsoHere: readonly Region[] = [],
+  ): void {
+    this.onOtherSlices(classes).then(
+      (elsewhere) => {
+        if (!elsewhere) return sliceOnly(false);
+        this.confirmLabels = { accept: acceptLabel, reject: 'This slice only' };
+        this.confirmationService.confirm({
+          key: this.confirmKey,
+          message,
+          accept: () => void this.deleteThroughStack(classes, alsoHere),
+          // Closing the dialog (CANCEL) deletes nothing.
+          reject: (type: ConfirmEventType) => {
+            if (type === ConfirmEventType.REJECT) sliceOnly(true);
+          },
+        });
+        this.changed();
+      },
+      (err) => this.toast('error', 'Could not delete the regions', `${(err as Error)?.message ?? err}`),
+    );
+  }
+
+  /** The confirm dialog's buttons. */
+  protected confirmLabels = { accept: 'Yes', reject: 'No' };
+
+  /** Whether slices other than the one shown have regions of these classes (null: any), drawn or a source's. */
+  private async onOtherSlices(classes: readonly string[] | null): Promise<boolean> {
+    const wanted = (label: string | null | undefined) => !classes || (!!label && classes.includes(label));
+    const here = new Set(this.regions.map((r) => r.id));
+    if (this.regionApi.getSliceAnnotationRegions().some((r) => wanted(r.label) && !here.has(r.id))) return true;
+    const counts = this.regionApi.getRegionSourceClassCounts?.bind(this.regionApi);
+    if (!counts) return false;
+    const [stack, slice] = await Promise.all([counts(true), counts(false)]);
+    return Object.entries(stack ?? {}).some(([label, n]) => wanted(label) && n > (slice?.[label] ?? 0));
+  }
+
+  private async deleteThroughStack(classes: readonly string[] | null, alsoHere: readonly Region[]): Promise<void> {
+    try {
+      await this.regionApi.deleteRegionsThroughStack?.(classes);
+    } catch (err) {
+      this.toast('error', 'Could not delete the regions', `${(err as Error)?.message ?? err}`);
+      return;
+    }
+    if (alsoHere.length) this.deleteRowsOnSlice(alsoHere);
+    this.selectedRegions = this.selectedRegions.filter((r) => classes && !(r.label && classes.includes(r.label)));
+    this.clampPaginatorFirst();
+    this.onSelectionChanged();
   }
 
   protected clearAllRegions() {
+    if (this.volumeView && this.regionApi.deleteRegionsThroughStack) {
+      this.askThroughStack(
+        null,
+        'Delete the regions of every slice of the stack, or only those on this slice?',
+        'Every slice',
+        // Asked already when the dialog above was shown; with nothing elsewhere it was not.
+        (asked) => (asked ? this.clearSlice() : this.confirmClearSlice()),
+      );
+      return;
+    }
+    this.confirmClearSlice();
+  }
+
+  private confirmClearSlice(): void {
+    this.confirmLabels = { accept: 'Yes', reject: 'No' };
     this.confirmationService.confirm({
       key: this.confirmKey,
       message: 'Are you sure you want to delete all regions?',
-      accept: () => {
-        this.selectedRegions = [];
-        this.paginatorFirst = 0;
-        this.commit([]);
-        this.onSelectionChanged();
-        if (this.hasRegionSource) void this.deleteAllSourceFeatures();
-      },
+      accept: () => this.clearSlice(),
     });
+    this.changed();
+  }
+
+  private clearSlice(): void {
+    this.selectedRegions = [];
+    this.paginatorFirst = 0;
+    this.commit([]);
+    this.onSelectionChanged();
+    if (this.hasRegionSource) void this.deleteAllSourceFeatures();
   }
 
   /** Delete every feature still in the slice's region source (with "Delete all regions"). */
@@ -996,21 +1096,10 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   }
 
   protected deleteRegion(shapeIdx: number) {
-    // A row past the regions is a source feature: delete it from the source.
-    if (shapeIdx >= this.regions.length) {
-      const row = this.sourceRows[shapeIdx - Math.max(this.paginatorFirst, this.regions.length)];
-      if (row) this.regionApi.deleteSourceFeatures?.(this.sourceIds([row]));
-      return;
-    }
-    const removed = this.regions[shapeIdx];
-    if (removed) {
-      this.selectedRegions = this.selectedRegions.filter((r) => r.id !== removed.id);
-    }
-    this.commit(this.regions.filter((_, i) => i !== shapeIdx));
-    this.clampPaginatorFirst();
-    // Re-emit the (possibly trimmed) selection so the plot's highlight stays
-    // in sync with what's still in the table.
-    this.onSelectionChanged();
+    // A row past the regions is a source feature: it is deleted from the source.
+    const row =
+      this.regions[shapeIdx] ?? this.sourceRows[shapeIdx - Math.max(this.paginatorFirst, this.regions.length)];
+    if (row) this.deleteRows([row]);
   }
 
   private clampPaginatorFirst() {

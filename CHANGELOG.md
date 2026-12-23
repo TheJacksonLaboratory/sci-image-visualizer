@@ -50,6 +50,10 @@ file was added.
 
 ### Fixed
 
+- **Deleting a region in a volume view left its volume in 3D.** The Region Editor's table deleted the region on the
+  slice shown only, so the surface was rebuilt from the other slices. When the region's class is on other slices
+  too, deleting it now asks whether to delete the whole volume or only this slice's, and **Delete all regions** asks
+  the same. Undo brings every slice back.
 - **micro-sam2 propagation** through z and t follows micro-sam's memory handling: the prompted slice's mask enters
   memory unbinarised, and the pass towards slice 0 forgets only the tracked slices within 7 of the prompt instead
   of all of them. Masks away from the prompted slice can change slightly.

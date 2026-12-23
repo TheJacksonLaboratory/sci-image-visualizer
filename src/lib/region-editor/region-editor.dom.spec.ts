@@ -80,6 +80,8 @@ describe('RegionEditorComponent (DOM)', () => {
       setSelectedRegions: jest.fn(),
       getImageMeta: () => of([{ mppX: 0.5, mppY: 0.5 }]),
       getAnnotationRegions: () => store.getRegions().filter((r) => !r.isProfile()),
+      getSliceAnnotationRegions: () => store.getSliceRegions(),
+      deleteRegionsThroughStack: (classes: readonly string[] | null) => store.deleteThroughStack(classes),
       setAnnotationRegions: (regions: Region[], show?: boolean, save?: boolean, fill?: string) =>
         store.setRegions(regions, show, save, fill),
       isStackMode: () => false,
@@ -239,6 +241,90 @@ describe('RegionEditorComponent (DOM)', () => {
     );
     expect(values).toEqual(expect.arrayContaining(['slide.geojson', 'slide_mask.png']));
   });
+  describe('deleting in a volume view', () => {
+    const settle = async () => {
+      await new Promise((r) => setTimeout(r));
+      render();
+      await fixture.whenStable();
+    };
+    const button = (label: string) =>
+      Array.from(document.querySelectorAll('.p-dialog button')).find((b) => b.textContent?.trim() === label) as
+        HTMLButtonElement | undefined;
+    const labels = () => store.getSliceRegions().map((r) => `${r.z}:${r.label}`);
+    const row = (label: string) => editor['regions'].findIndex((r) => r.label === label);
+
+    beforeEach(async () => {
+      store.enterStackMode(
+        new Map([
+          [0, [square(1, 'Object 1'), square(2, 'Object 2')]],
+          [1, [square(3, 'Object 1')]],
+        ]),
+        0,
+      );
+      editor['volumeView'] = true;
+      await settle();
+    });
+
+    it('asks, and deletes the whole volume', async () => {
+      editor['deleteRegion'](row('Object 1'));
+      await settle();
+      expect(labels()).toHaveLength(3); // nothing until answered
+      button('Whole volume')?.click();
+      await settle();
+      expect(labels()).toEqual(['0:Object 2']);
+      expect(editor['regions'].map((r) => r.label)).toEqual(['Object 2']);
+    });
+
+    it('deletes on this slice only when told so', async () => {
+      editor['deleteRegion'](row('Object 1'));
+      await settle();
+      button('This slice only')?.click();
+      await settle();
+      expect(labels()).toEqual(['0:Object 2', '1:Object 1']);
+    });
+
+    it('deletes nothing when the dialog is closed', async () => {
+      editor['deleteRegion'](row('Object 1'));
+      await settle();
+      (document.querySelector('.p-dialog .p-dialog-close-button') as HTMLButtonElement).click();
+      await settle();
+      expect(labels()).toHaveLength(3);
+    });
+
+    it('does not ask for a class on this slice only', async () => {
+      editor['deleteRegion'](row('Object 2'));
+      await settle();
+      expect(button('Whole volume')).toBeUndefined();
+      expect(labels()).toEqual(['0:Object 1', '1:Object 1']);
+    });
+
+    it('deletes the selected rows, those without a class too', async () => {
+      store.addRegion(square(4, ''));
+      await settle();
+      editor['selectedRegions'] = editor['regions'].filter((r) => r.label !== 'Object 2');
+      editor['deleteSelectedRegions']();
+      await settle();
+      button('Whole volume')?.click();
+      await settle();
+      expect(labels()).toEqual(['0:Object 2']);
+    });
+
+    it('deletes every slice, or this one, with "Delete all regions"', async () => {
+      editor['clearAllRegions']();
+      await settle();
+      button('Every slice')?.click();
+      await settle();
+      expect(labels()).toEqual([]);
+      store.undo();
+      expect(labels()).toHaveLength(3);
+      editor['clearAllRegions']();
+      await settle();
+      button('This slice only')?.click();
+      await settle();
+      expect(labels()).toEqual(['1:Object 1']);
+    });
+  });
+
   it('a second region editor does not open its own "delete all regions" confirmation', async () => {
     // A host with two <visualizer>s (jit-ui's diagram and pipeline preview) has two region editors,
     // both alive while hidden and sharing the root ConfirmationService.

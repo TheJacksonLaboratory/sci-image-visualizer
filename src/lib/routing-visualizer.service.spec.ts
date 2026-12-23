@@ -553,6 +553,46 @@ describe('RoutingVisualizerService (characterization)', () => {
     }
   });
 
+  it('takes a class deleted through the stack out of 3D, and brings it back with undo', async () => {
+    jest.useFakeTimers();
+    try {
+      napari.beginTask = jest.fn().mockReturnValue(() => undefined);
+      napari.regionVoxelStep = jest.fn().mockReturnValue(2);
+      const shown = (napari.setRegionMeshes = jest.fn());
+      // A surface with one face per slice the class is on: none once it is on no slice.
+      jest.spyOn(regionStore, 'reconstructClasses').mockImplementation(async (groups) =>
+        Promise.all(
+          groups.map(async (g) => {
+            const slices = await regionStore.classSliceOutlines(g.classes);
+            return {
+              key: g.key,
+              mesh: { vertices: new Float32Array(9), faces: new Uint32Array(3 * slices.length) },
+            };
+          }),
+        ),
+      );
+      const square = (label: string) =>
+        Object.assign(new Region(), {
+          label,
+          bounds: Object.assign(new Rectangle(), { x: 0, y: 0, width: 10, height: 10 }),
+        });
+      // HPF is not on the slice shown: only the other slices change.
+      regionStore.enterStackMode(new Map([[0, [square('CB')]], [1, [square('HPF')]], [2, [square('HPF')]]]), 0); // prettier-ignore
+      await router.plot('div', {}, STACK, 600, PlotType.NAPARI_VOLUME);
+      await router.showRegionClasses3d([{ key: 'HPF', classes: ['HPF'], color: '#7ed04b' }]);
+      const faces = () => shown.mock.lastCall?.[0][0].faces.length / 3;
+      expect(faces()).toBe(2);
+      await router.deleteRegionsThroughStack(['HPF']);
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(faces()).toBe(0);
+      regionStore.undo();
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(faces()).toBe(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("cuts another image's sections from its own outlines, with the planes back through its middle", async () => {
     const settle = () => new Promise((r) => setTimeout(r, 5));
     const volume = (size: number) => ({

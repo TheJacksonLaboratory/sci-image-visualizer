@@ -164,6 +164,11 @@ export interface IRegionEditorApi {
   /** Delete source features without taking them (one undo step). */
   deleteSourceFeatures?(ids: readonly string[]): void;
   /**
+   * Delete every region of these classes (null: every region) on every slice of the stack, the
+   * region sources' features too: their volumes (one undo step).
+   */
+  deleteRegionsThroughStack?(classes: readonly string[] | null): Promise<void>;
+  /**
    * Features per class still in the slice's region source (not taken); with `stack`, a z-stack's
    * over every slice.
    */

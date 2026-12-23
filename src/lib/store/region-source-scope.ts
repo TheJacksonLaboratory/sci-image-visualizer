@@ -160,6 +160,11 @@ export class RegionSourceScope {
     return (image && this.images.get(image)?.taken.get(slice)) || NONE;
   }
 
+  /** The ids taken from every slice of `image` with any, by slice. */
+  takenBySlice(image: string | undefined): ReadonlyMap<number, ReadonlySet<string>> {
+    return new Map(image ? this.images.get(image)?.taken : undefined);
+  }
+
   /** Every id taken from any slice of `image` (a `'planes'` source's ids are unique across them). */
   allTaken(image: string | undefined): string[] {
     const taken = image ? this.images.get(image)?.taken : undefined;

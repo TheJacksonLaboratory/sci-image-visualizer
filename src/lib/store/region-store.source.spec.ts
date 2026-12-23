@@ -713,4 +713,88 @@ describe('RegionStore region sources', () => {
     expect(byClass.get('ILM')!.map((s) => [s.z, s.rings.length, s.lines?.length])).toEqual([[1, 0, 1]]);
     expect(byClass.get('B')!.map((s) => s.z)).toEqual([2]);
   });
+
+  describe('deleteThroughStack', () => {
+    const drawn = (label: string, x: number) =>
+      Object.assign(new Region(), {
+        label,
+        bounds: Object.assign(new Rectangle(), { x, y: 0, width: 10, height: 10 }),
+      });
+    const labels = () => store.getSliceRegions().map((r) => `${r.z}:${r.label}`);
+    const stack = () =>
+      new Map([
+        [0, [drawn('A', 0), drawn('B', 20)]],
+        [1, [drawn('A', 0)]],
+        [2, [drawn('A', 0), drawn('B', 20)]],
+      ]);
+
+    it('deletes a class on every slice as one undo step, also right after another edit', async () => {
+      store.enterStackMode(stack(), 1);
+      store.addRegion(drawn('B', 40)); // within the undo history's coalescing window
+      const before = labels();
+      const edit = store.getStackEdit();
+      await store.deleteThroughStack(['A']);
+      expect(labels()).toEqual(['0:B', '1:B', '2:B']);
+      expect(store.getStackEdit()).not.toBe(edit);
+      expect(await store.classSliceOutlines(['A'])).toEqual([]); // what its 3D surface is built from
+
+      store.undo();
+      expect(before).toEqual(['0:A', '0:B', '1:A', '1:B', '2:A', '2:B']);
+      expect(labels().filter((l) => l.endsWith('A'))).toEqual(['0:A', '1:A', '2:A']);
+      expect(store.getStackEdit()).toBe(edit);
+      store.redo();
+      expect(labels().filter((l) => l.endsWith('A'))).toEqual([]);
+    });
+
+    it('keeps an ordinary undo off the other slices', async () => {
+      store.enterStackMode(stack(), 0);
+      const edit = store.getStackEdit();
+      store.removeRegion(store.getRegions()[0].id);
+      store.undo();
+      expect(labels()).toEqual(['0:A', '0:B', '1:A', '2:A', '2:B']);
+      expect(store.getStackEdit()).toBe(edit);
+    });
+
+    it('deletes everything but profile lines without classes, and a save clears the slices', async () => {
+      store.enterStackMode(stack(), 0, 'per-slice-file');
+      const profile = Object.assign(drawn('A', 60), { isProfile: () => true });
+      store.addRegion(profile);
+      await store.deleteThroughStack(null);
+      expect(store.getSliceRegions()).toHaveLength(1);
+      expect([...store.getStackSaveSlices().keys()]).toEqual([0, 1, 2]);
+    });
+
+    it.each(['one source over the planes', 'a source per slice'])('deletes the features of %s', async (kind) => {
+      store.enterStackMode(new Map(), 1);
+      if (kind === 'a source per slice') {
+        store.attachRegionSource(tableSource([feature('a0', 0), feature('b0', 20, 'B')]), { slice: 0 });
+        store.attachRegionSource(tableSource([feature('a1', 0), feature('b1', 20, 'B')]), { slice: 1 });
+      } else {
+        store.attachRegionSource(
+          tableSource([
+            feature('a0', 0, 'A', 0),
+            feature('b0', 20, 'B', 0),
+            feature('a1', 0, 'A', 1),
+            feature('b1', 20, 'B', 1),
+          ]),
+          'planes',
+        );
+      }
+      await flush();
+      await store.deleteThroughStack(['A']);
+      expect(await store.getRegionSourceClassCounts(true)).toEqual({ B: 2 });
+      expect([...(view?.taken ?? [])]).toEqual(['a1']);
+      store.undo();
+      expect(await store.getRegionSourceClassCounts(true)).toEqual({ A: 2, B: 2 });
+      expect(view?.taken.size).toBe(0);
+    });
+
+    it('deletes nothing when another slice came up while the sources were read', async () => {
+      store.enterStackMode(stack(), 0);
+      const pending = store.deleteThroughStack(['A']);
+      store.setDisplaySlice(1);
+      await expect(pending).rejects.toThrow('nothing was deleted');
+      expect(labels()).toEqual(['0:A', '0:B', '1:A', '2:A', '2:B']);
+    });
+  });
 });

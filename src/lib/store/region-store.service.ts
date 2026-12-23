@@ -112,6 +112,15 @@ interface SourceVolume {
 interface RegionSnapshot {
   regions: Region[];
   taken: ReadonlySet<string>;
+  /** On a stack, every slice's: an edit through the stack changes them (see deleteThroughStack). */
+  stack?: {
+    /** Which edit through the stack this is as of (see {@link RegionStore.getStackEdit}). */
+    edit: number;
+    slices: ReadonlyMap<number, Region[]>;
+    taken: ReadonlyMap<number, ReadonlySet<string>>;
+    /** The sources `taken` is from: another one's ids mean nothing to it. */
+    sources: number;
+  };
 }
 
 /**
@@ -606,6 +615,7 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
   private restoreSnapshot(snapshot: RegionSnapshot): void {
     this.history.restore(() => {
       this.regions = snapshot.regions.slice();
+      this.restoreStack(snapshot);
       this.setTaken(snapshot.taken);
       this.syncCache();
       // Drops any selected ids the restored set no longer contains.
@@ -632,7 +642,39 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
 
   /** The state an undo step restores. */
   private snapshot(): RegionSnapshot {
-    return { regions: this.regions, taken: this.currentTaken() };
+    const base = { regions: this.regions, taken: this.currentTaken() };
+    if (!this.scope.stackMode && !this.sources.hasPlanesSource(this.scope.activeImage)) return base;
+    return {
+      ...base,
+      stack: {
+        edit: this.stackEdit,
+        slices: this.scope.slices(),
+        taken: this.sources.takenBySlice(this.scope.activeImage),
+        sources: this.sourcesVersion,
+      },
+    };
+  }
+
+  /** Put the other slices back as in `snapshot`, when an edit through the stack is between them. */
+  private restoreStack({ stack }: RegionSnapshot): void {
+    if (!stack || stack.edit === this.stackEdit) return;
+    this.stackEdit = stack.edit;
+    this.scope.replaceSlices(stack.slices);
+    if (stack.sources !== this.sourcesVersion) return;
+    const image = this.scope.activeImage;
+    for (const z of new Set([...this.sources.slicesWithTaken(image), ...stack.taken.keys()])) {
+      // The slice shown is the snapshot's own `taken` (it tells the source layers too).
+      if (z !== this.sourceSlice) this.sources.setTaken(image, z, stack.taken.get(z) ?? new Set());
+    }
+  }
+
+  /** The state of the slices not shown: a number per edit through the stack (see deleteThroughStack). */
+  private stackEdit = 0;
+  private lastStackEdit = 0;
+
+  /** Changes when an edit changed other slices than the one shown, or that is undone. */
+  getStackEdit(): number {
+    return this.stackEdit;
   }
 
   // ── IRegionStore: GeoJSON I/O (models/region-geojson) ──────────────────
@@ -1320,6 +1362,70 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
       }
     }
     return `${image}\n${this.sourcesVersion}\n${taken}`;
+  }
+
+  /**
+   * Delete every region of these classes (null: every region) on every slice of the stack, the
+   * region sources' features too, as one undo step: their volumes. Profile lines are kept. Outside
+   * a stack, the slice's. Undo is for the slice shown, as every edit's: it ends when another comes up.
+   */
+  async deleteThroughStack(classes: readonly string[] | null): Promise<void> {
+    const image = this.scope.activeImage;
+    const { stackMode } = this.scope;
+    const slice = this.sourceSlice;
+    const { sourcesVersion } = this;
+    const fromSources = await this.sourceFeatures(classes);
+    // Another image, slice or source came up while the sources were read: not what was asked.
+    if (
+      this.scope.activeImage !== image ||
+      this.scope.stackMode !== stackMode ||
+      this.sourceSlice !== slice ||
+      this.sourcesVersion !== sourcesVersion
+    ) {
+      throw new Error('The image or slice changed before the regions were deleted; nothing was deleted.');
+    }
+    const wanted = classes && new Set(classes);
+    const kept = (r: Region) => !!r.isProfile?.() || !(wanted ? r.label && wanted.has(r.label) : true);
+
+    this.recordUndoSnapshot();
+    this.stackEdit = ++this.lastStackEdit;
+    this.scope.replaceSlices(new Map([...this.scope.slices()].map(([z, regions]) => [z, regions.filter(kept)])));
+    this.regions = this.regions.filter(kept);
+    for (const [z, ids] of fromSources) {
+      const taken = new Set([...this.sources.taken(image, z), ...ids]);
+      if (z === slice) this.setTaken(taken);
+      else this.sources.setTaken(image, z, taken);
+    }
+    this.syncCache();
+    this.emitSelection();
+    this.emit();
+  }
+
+  /** The ids of these classes' features (null: every class's) still in the region sources, by slice. */
+  private async sourceFeatures(classes: readonly string[] | null): Promise<Map<number, string[]>> {
+    const image = this.scope.activeImage;
+    const out = new Map<number, string[]>();
+    const slices = new Set(this.sources.slicesWithSource(image));
+    if (this.sources.hasPlanesSource(image)) {
+      const binding = await this.sources.binding(image, this.sourceSlice);
+      for (const z of binding?.source.info.planes ?? []) slices.add(z);
+    }
+    for (const z of slices) {
+      const binding = await this.sources.binding(image, z);
+      if (!binding) continue;
+      const { rows } = await binding.source.getIndex(binding.plane, {
+        offset: 0,
+        limit: Number.MAX_SAFE_INTEGER,
+        ...(classes ? { classes } : {}),
+        exclude: Array.from(this.sources.taken(image, z)),
+      });
+      if (rows.length)
+        out.set(
+          z,
+          rows.map((r) => r.id),
+        );
+    }
+    return out;
   }
 
   /** Delete source features without taking them (one undo step). */
