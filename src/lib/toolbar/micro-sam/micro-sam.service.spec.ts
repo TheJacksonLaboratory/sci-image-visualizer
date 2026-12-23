@@ -507,15 +507,39 @@ describe('MicroSamService', () => {
     expect(service.clickObjects(viz)).toEqual([a, b]);
   });
 
-  it('a Shift-click with no object clicked is refused; clearing removes the clicks and their outlines', async () => {
+  it('a clicked object counts only while its outline is there; undo brings it back', async () => {
     const { service } = setup();
     frames = stack(1);
     const { viz, live } = fakeViz();
     expect(service.excludePoint(viz, 4, 4)).toBeNull();
     const a = service.addObject(viz, 8, 8);
     await service.segmentClick(viz, a);
-    expect(live()).toHaveLength(1);
-    service.clearClicks(viz);
+    const b = service.addObject(viz, 20, 20);
+    await service.segmentClick(viz, b);
+    const both = [...live()];
+    expect(both).toHaveLength(2);
+    // The last one deleted: a Shift-click refines the one left, and propagation leaves it out.
+    viz.setRegions([both[0]]);
+    expect(service.clickObjects(viz)).toEqual([a]);
+    expect(service.excludePoint(viz, 4, 4)).toBe(a);
+    // Undone: it counts again.
+    viz.setRegions(both);
+    expect(service.clickObjects(viz)).toEqual([a, b]);
+    // All deleted: nothing to refine or to follow, and a new object takes a new id.
+    viz.setRegions([]);
+    expect(service.clickObjects(viz)).toEqual([]);
+    expect(service.excludePoint(viz, 4, 4)).toBeNull();
+    frames = stack(3);
+    await expect(service.propagate(viz, 'z')).rejects.toThrow('Click each object');
+    expect(service.addObject(viz, 8, 8).id).toBe(b.id + 1);
+  });
+
+  it('a click that finds nothing leaves no object to follow', async () => {
+    const { service, session } = setup();
+    frames = stack(1);
+    const { viz, live } = fakeViz();
+    (session.decode as jest.Mock).mockResolvedValueOnce({ mask: new Uint8Array(S * S), width: S, height: S });
+    expect(await service.segmentClick(viz, service.addObject(viz, 8, 8))).toBe(false);
     expect(live()).toHaveLength(0);
     expect(service.clickObjects(viz)).toEqual([]);
   });

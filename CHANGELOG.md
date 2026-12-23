@@ -47,6 +47,10 @@ file was added.
 - The browser segmentation tools (SAM, µSAM2, micro-sam, patho-sam) log only onnxruntime-web's errors to the
   browser console. Its warnings were notes, such as "Some nodes were not assigned to the preferred execution
   providers" for every model loaded on WebGPU, where it runs shape calculations on the CPU on purpose.
+- **Click objects** (Cell Segmentation, Interactive segmentation) leaves no dots on the image, as the toolbar's point
+  prompt, and the **Clear clicks** button is gone: it removed the outlines too. Undo or delete an outline to remove
+  its object; one whose outline is gone is no longer followed by **Propagate through z** or **Track forward**. Esc
+  turns **Click objects** off.
 
 ### Fixed
 
@@ -61,6 +65,7 @@ file was added.
 - **Labelling a nucleus inside its cell labelled the cell** in Object classification when the cell was segmented
   after the nucleus, and labelling a cell removed the dot of a nucleus inside it. A click now labels the smallest
   object under it.
+- Esc while clicking objects or labelling them in Cell Segmentation closed the dialog; it now only stops the clicks.
 - **micro-sam2 propagation** through z and t follows micro-sam's memory handling: the prompted slice's mask enters
   memory unbinarised, and the pass towards slice 0 forgets only the tracked slices within 7 of the prompt instead
   of all of them. Masks away from the prompted slice can change slightly.

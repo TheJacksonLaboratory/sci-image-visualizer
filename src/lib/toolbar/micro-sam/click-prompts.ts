@@ -14,19 +14,18 @@ export interface ClickPoint {
 export interface ClickObject {
   id: number;
   points: ClickPoint[];
+  /** Whether it has been segmented (found or not): it then lasts as long as its outline. */
+  settled?: boolean;
 }
 
 /** Dot radius, in screen pixels. */
 const DOT_RADIUS = 5;
-const POSITIVE = '#00ff00';
-const NEGATIVE = '#ff2020';
 
 /**
- * The micro-sam dialog's click prompts on the view (as micro-sam's napari plugin): while
- * armed, a click on an object puts a green dot where it landed and reports it, a
- * Shift- or Alt-click a red dot (a point to exclude), and Esc clears them. The dots
- * follow the view as it pans and zooms. The clicks themselves are kept by the caller
- * (`objects`), so a dialog that is mounted again shows them again.
+ * The micro-sam dialog's clicks on the view: while armed, a click is reported at its image
+ * pixel, a Shift- or Alt-click as a point to exclude, and Esc stops. A click leaves no mark
+ * of its own; the caller's `dots` (the objects labelled for a classifier) are drawn, and
+ * follow the view as it pans and zooms.
  *
  * While armed it lies over the view and takes the pointer, as the toolbar's on-canvas
  * tools do; disarm it to pan.
@@ -37,20 +36,19 @@ export class ClickPrompts {
   private readonly onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !this.armed) return;
     e.preventDefault();
-    this.handlers.clear();
+    e.stopPropagation(); // the dialog closes on Esc too: this one only stops the clicks
+    this.handlers.escape();
   };
 
   constructor(
     private readonly viewport: PlotModeViewport,
     private readonly handlers: {
-      /** The objects clicked so far, to draw. */
-      objects(): readonly ClickObject[];
-      /** Dots of their own colour to draw as well (the objects labelled for a classifier). */
+      /** Dots to draw (the objects labelled for a classifier). */
       dots?(): readonly { x: number; y: number; color: string }[];
       /** A click at image pixel (`x`, `y`); `exclude` for Shift- or Alt-click. */
       click(x: number, y: number, exclude: boolean): void;
-      /** Esc: forget the clicks (or stop, for a caller whose clicks are kept). */
-      clear(): void;
+      /** Esc: stop. */
+      escape(): void;
     },
   ) {}
 
@@ -73,7 +71,7 @@ export class ClickPrompts {
     );
     this.frames?.unsubscribe(); // never two (arm returns early while armed; this is a guard)
     this.frames = this.viewport.frame$.subscribe(() => this.draw());
-    document.addEventListener('keydown', this.onKey);
+    document.addEventListener('keydown', this.onKey, true); // before the dialog's own
     this.draw();
     return true;
   }
@@ -81,11 +79,11 @@ export class ClickPrompts {
   disarm(): void {
     this.frames?.unsubscribe();
     this.frames = undefined;
-    document.removeEventListener('keydown', this.onKey);
+    document.removeEventListener('keydown', this.onKey, true);
     this.overlay.detach();
   }
 
-  /** Redraw the dots (after the clicks change). */
+  /** Redraw the dots (after they change). */
   draw(): void {
     const g = this.overlay.context();
     if (!g) return;
@@ -102,8 +100,6 @@ export class ClickPrompts {
       g.strokeStyle = 'rgba(0, 0, 0, 0.6)';
       g.stroke();
     };
-    for (const o of this.handlers.objects())
-      for (const p of o.points) dot(p.x, p.y, p.label ? POSITIVE : NEGATIVE);
     for (const d of this.handlers.dots?.() ?? []) dot(d.x, d.y, d.color);
   }
 

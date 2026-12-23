@@ -1,7 +1,7 @@
 import { Subject } from 'rxjs';
 
 import type { PlotModeViewport } from '../../contracts/plot-type-contribution.contract';
-import { ClickObject, ClickPrompts } from './click-prompts';
+import { ClickPrompts } from './click-prompts';
 
 function pointer(type: string, init: { clientX: number; clientY: number; shiftKey?: boolean; altKey?: boolean }) {
   const e = new MouseEvent(type, { button: 0, ...init });
@@ -31,8 +31,7 @@ describe('ClickPrompts', () => {
   let container: HTMLDivElement;
   let viewport: PlotModeViewport;
   let frame$: Subject<{ x: number; y: number; width: number; height: number }>;
-  let objects: ClickObject[];
-  let handlers: { objects: () => ClickObject[]; click: jest.Mock; clear: jest.Mock };
+  let handlers: { click: jest.Mock; escape: jest.Mock };
   let prompts: ClickPrompts;
   let dots: { x: number; y: number; fill: string }[];
 
@@ -50,8 +49,7 @@ describe('ClickPrompts', () => {
       frame$,
       settled$: frame$,
     };
-    objects = [];
-    handlers = { objects: () => objects, click: jest.fn(), clear: jest.fn() };
+    handlers = { click: jest.fn(), escape: jest.fn() };
     const ctx = fakeContext();
     dots = ctx.dots;
     jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx.g as never);
@@ -77,42 +75,46 @@ describe('ClickPrompts', () => {
     expect(handlers.click).toHaveBeenLastCalledWith(10, 10, true);
   });
 
-  it('draws a green dot per point and a red one per point left out, following the view', () => {
-    objects = [
-      {
-        id: 1,
-        points: [
-          { x: 20, y: 40, label: 1 },
-          { x: 30, y: 30, label: 0 },
-        ],
-      },
-    ];
+  it('a click leaves no mark', () => {
     prompts.arm();
-    expect(dots).toEqual([
-      { x: 10, y: 20, fill: '#00ff00' },
-      { x: 15, y: 15, fill: '#ff2020' },
-    ]);
-    viewport.dataToClient = (x, y) => ({ x, y });
-    frame$.next({ x: 0, y: 0, width: 1, height: 1 });
-    expect(dots[0]).toEqual({ x: 20, y: 40, fill: '#00ff00' });
+    container.querySelector('canvas')!.dispatchEvent(pointer('pointerdown', { clientX: 10, clientY: 20 }));
+    expect(handlers.click).toHaveBeenCalled();
+    expect(dots).toEqual([]);
   });
 
-  it('draws the dots of their own colour as well', () => {
+  it("draws the caller's dots, following the view", () => {
     const withDots = new ClickPrompts(viewport, { ...handlers, dots: () => [{ x: 40, y: 20, color: '#123456' }] });
     withDots.arm();
     expect(dots).toEqual([{ x: 20, y: 10, fill: '#123456' }]);
+    viewport.dataToClient = (x, y) => ({ x, y });
+    frame$.next({ x: 0, y: 0, width: 1, height: 1 });
+    expect(dots).toEqual([{ x: 40, y: 20, fill: '#123456' }]);
     withDots.disarm();
   });
 
-  it('Esc clears while armed; disarmed, it lets the view have the pointer and the keys', () => {
+  it('Esc is reported while armed; disarmed, it lets the view have the pointer and the keys', () => {
     prompts.arm();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    expect(handlers.clear).toHaveBeenCalledTimes(1);
+    expect(handlers.escape).toHaveBeenCalledTimes(1);
     prompts.disarm();
     expect(container.querySelector('canvas')).toBeNull();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    expect(handlers.clear).toHaveBeenCalledTimes(1);
+    expect(handlers.escape).toHaveBeenCalledTimes(1);
     frame$.next({ x: 0, y: 0, width: 1, height: 1 }); // no longer drawn
+  });
+
+  it('Esc while armed does not reach the dialog, which would close; the next one does', () => {
+    const dialog = jest.fn();
+    document.addEventListener('keydown', dialog); // as PrimeNG's dialog, before the clicks are armed
+    handlers.escape.mockImplementation(() => prompts.disarm());
+    prompts.arm();
+    const esc = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    esc();
+    expect(handlers.escape).toHaveBeenCalledTimes(1);
+    expect(dialog).not.toHaveBeenCalled();
+    esc();
+    expect(dialog).toHaveBeenCalledTimes(1);
+    document.removeEventListener('keydown', dialog);
   });
 
   it('cannot arm without a view to lie over', () => {

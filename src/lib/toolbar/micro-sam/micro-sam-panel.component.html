@@ -333,7 +333,7 @@
       <div class="sc-panel-body">
         <small class="sc-hint">
           Turn on <b>Click objects</b>, then click each object on this {{ isStack() ? 'slice' : 'image' }}: it is
-          segmented at once. Shift-click leaves a point out of the last object; Esc clears the clicks.
+          segmented at once. Shift-click leaves a point out of the last object; Esc stops.
         </small>
         <div class="ms-buttons">
           <p-button
@@ -342,21 +342,10 @@
             size="small"
             [outlined]="!clicking()"
             [attr.aria-pressed]="clicking()"
-            pTooltip="Click an object on the view to segment it. Shift-click: a point to leave out. Esc: clear. Turn off to pan."
+            pTooltip="Click an object on the view to segment it. Shift-click: a point to leave out. Turn off (or Esc) to pan."
             tooltipPosition="bottom"
             (onClick)="toggleClicks()"
           ></p-button>
-          @if (clickCount()) {
-            <p-button
-              [label]="'Clear ' + clickCount() + (clickCount() === 1 ? ' click' : ' clicks')"
-              icon="pi pi-times"
-              size="small"
-              severity="secondary"
-              [outlined]="true"
-              [disabled]="busy()"
-              (onClick)="clearClicks()"
-            ></p-button>
-          }
         </div>
       </div>
     }

@@ -265,7 +265,8 @@ export class MicroSamService {
   /** The last view encoded (for the classifiers and the click prompts): its session, the
    *  embedding, and the classifiers' feature map once asked for. */
   private view: EncodedView | null = null;
-  /** The objects clicked on the slice on screen, until a run follows them (see {@link addObject}). */
+  /** The objects clicked on one slice, kept once their outline is gone: undo may bring it back
+   *  (see {@link clickObjects}). */
   private clicks: { image: string; slice: number; objects: ClickObject[] } | null = null;
   /** The click previews, one after another. */
   private previews: Promise<unknown> = Promise.resolve();
@@ -740,7 +741,7 @@ export class MicroSamService {
    * through the stack: `z` segments them on every slice of a volume (both directions),
    * `t` tracks them forward through a time series, each object one track
    * (`properties.trackId`). The boxes (rectangles on the slice on screen) and the click
-   * previews are replaced by the objects' outlines, and the clicks are forgotten.
+   * previews are replaced by the objects' outlines.
    * Resolves with the regions added.
    */
   propagate(viz: MicroSamTarget, mode: 'z' | 't'): Promise<number | undefined> {
@@ -829,7 +830,6 @@ export class MicroSamService {
           added,
           (r, z) => z === frames.current && (used.has(r) || isClickPreview(r, ids)),
         );
-        this.clicks = null;
         return countRegions(added);
       },
     );
@@ -837,8 +837,20 @@ export class MicroSamService {
 
   // ── click prompts ─────────────────────────────────────────────────────────
 
-  /** The objects clicked on the slice on screen (none once another slice or image is shown). */
-  clickObjects(viz: object): readonly ClickObject[] {
+  /**
+   * The objects clicked on the slice on screen (none while another slice or image is shown).
+   * Once segmented, an object counts only while its outline is there: one deleted, undone or
+   * not found is not followed through the stack.
+   */
+  clickObjects(viz: SliceTarget): readonly ClickObject[] {
+    const objects = this.rememberedClicks(viz);
+    if (!objects.length) return objects;
+    const regions = viz.getRegions();
+    return objects.filter((o) => !o.settled || regions.some((r) => isClickPreview(r, new Set([o.id]))));
+  }
+
+  /** Every object clicked on the slice on screen, its outline there or not. */
+  private rememberedClicks(viz: object): readonly ClickObject[] {
     const c = this.clicks;
     return c && c.image === this.imageId() && c.slice === displaySlice(viz) ? c.objects : [];
   }
@@ -848,7 +860,7 @@ export class MicroSamService {
    * {@link segmentClick} shows it.
    */
   addObject(viz: SliceTarget, x: number, y: number): ClickObject {
-    const objects = this.clickObjects(viz);
+    const objects = this.rememberedClicks(viz);
     const last = objects[objects.length - 1];
     const obj: ClickObject = {
       id: Math.max(nextObjectId(viz), last ? last.id + 1 : 1),
@@ -875,12 +887,12 @@ export class MicroSamService {
    * Segment a clicked object on the slice on screen, from its points, and show it as its
    * outline (replacing the one shown before for it). The view is encoded once and reused
    * while it does not change; previews run one after another. Resolves with whether the
-   * object was found (undefined when another run was going on).
+   * object was found (undefined when another run was going on, or the object is gone).
    */
   segmentClick(viz: MicroSamTarget, obj: ClickObject): Promise<boolean | undefined> {
     const next = this.previews.then(() =>
       this.run('Segmenting…', `segmenting object ${obj.id}`, async (session, signal) => {
-        if (!this.clickObjects(viz).includes(obj)) return false; // cleared meanwhile
+        if (!this.clickObjects(viz).includes(obj)) return undefined; // deleted, or another slice
         let view = await this.encodeView(viz, session, signal);
         const f = view.frame;
         const prompt = pointPromptIn(obj.points, matrixFrameOf(f), f.width, f.height);
@@ -901,7 +913,7 @@ export class MicroSamService {
           { signal, transfer: ownBuffer(res.mask) },
         );
         signal.throwIfAborted();
-        if (!this.clickObjects(viz).includes(obj)) return false;
+        if (!this.clickObjects(viz).includes(obj)) return undefined;
         const ids = new Set([obj.id]);
         const regions = viz.getRegions().filter((r) => !isClickPreview(r, ids));
         if (o) {
@@ -916,20 +928,10 @@ export class MicroSamService {
         }
         viz.setRegions(regions);
         return !!o;
-      }),
+      }).finally(() => (obj.settled = true)),
     );
     this.previews = next.catch(() => undefined);
     return next;
-  }
-
-  /** Forget the clicks on the slice on screen, and remove their previews. */
-  clearClicks(viz: SliceTarget): void {
-    const ids = new Set(this.clickObjects(viz).map((o) => o.id));
-    this.clicks = null;
-    if (!ids.size) return;
-    const regions = viz.getRegions();
-    const kept = regions.filter((r) => !isClickPreview(r, ids));
-    if (kept.length !== regions.length) viz.setRegions(kept);
   }
 
   /** The image the clicks belong to. */
