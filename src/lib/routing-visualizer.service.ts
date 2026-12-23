@@ -64,7 +64,7 @@ import { VisualizerStore } from './store/visualizer-store.service';
 import { NapariVisualizerService } from './implementations/napari-js/napari-visualizer.service';
 import { channelTintColormap, volumeColormap } from './implementations/napari-js/napari-display-state';
 import { VIZ_CONFIG, VizConfig } from './contracts/viz-config';
-import { PlotModeViewport } from './contracts/plot-type-contribution.contract';
+import { PlotModeRect, PlotModeViewport } from './contracts/plot-type-contribution.contract';
 import { IntensityProfileService } from './intensity/intensity-profile.service';
 import { changedClasses, classSignatures } from './store/class-signatures';
 import { VolumeSections } from './visualizer/volume-sections';
@@ -113,6 +113,8 @@ const AUTO_WINDOW_RETRY_MS = 250;
 export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, IChannelHistogramApi, OnDestroy {
   private currentPlotType: PlotType = PlotType.IMAGE;
   private lastRendered: IViewerBackend | null = null;
+  /** The image area on screen when the last render cycle began (see reset()). */
+  private keptView: { file?: string; from: IViewerBackend; rect: PlotModeRect } | null = null;
   /** OSD failed for the *current* render cycle (e.g. a fresh file still caching
    *  past the deadline) → fall back to Plotly for this image only. Reset by
    *  reset() at the start of every render cycle, so the next file — or a
@@ -463,6 +465,13 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     // for the same image, so it's safe to call on every (re)plot.
     this.plotly.setActiveImage(imageInfo);
     const next = this.imageBackend();
+    // Switching backend on the same image (Image ↔ Heatmap, say) keeps the part of the
+    // image on screen, so regions drawn in one view are where the user left them in the
+    // other. reset() read it before tearing the outgoing backend down.
+    const kept = this.keptView;
+    if (!inPlace) this.keptView = null;
+    const keptView =
+      kept && !inPlace && kept.from !== next && kept.file === imageInfo?.fileName ? kept.rect : null;
     // Both backends share the same div — tear down the outgoing one on switch.
     // Plotly must be *purged* (not reset, which re-draws empty axes) before OSD
     // takes the div.
@@ -477,6 +486,8 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     if (!spatialOnOsd || !inPlace) this.detachWebGlSpatial();
     const drawn = next.plot(plotDiv, imageLoaded, imageInfo, screenHeight, plotType, inPlace).then((ok) => {
       if (ok) this.autoWindowOnOpen(imageInfo?.fileName);
+      if (ok && keptView && request === this.plotRequest && this.lastRendered === next)
+        next.showImageRect?.(keptView);
       // Only for the latest plot: a slow spatial plot overtaken by an image plot on the same OSD
       // viewer must not put the markers over that image.
       const latest = request === this.plotRequest && isSpatialOmics(this.currentPlotType);
@@ -564,7 +575,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     this.osdFellBack = false;
     this.napariFellBack = false;
     this.detachWebGlSpatial();
-    this.renderer().reset();
+    // A render cycle starts by tearing the view down, so read what it shows first: a plot
+    // that follows on the same image in another backend keeps it (see plot()).
+    const from = this.renderer();
+    const rect = this.lastRendered ? keptImageRect(from, this.plottedInfo) : null;
+    this.keptView = rect ? { file: this.plottedFileName, from, rect } : null;
+    from.reset();
   }
   relayout(trueImageSize?: number[]): void {
     this.renderer().relayout(trueImageSize);
@@ -2040,4 +2056,19 @@ export function regionSetGroups(info: RegionSourceInfo): Array<{ key: string; cl
   return nodes
     .filter((n) => !n.parent || !names.has(n.parent))
     .map((n) => ({ key: n.name, classes: subtree(n.name), color: colors.get(n.name) ?? '#cccccc' }));
+}
+
+/**
+ * The image area `backend` shows, to keep across a switch to another backend: null when it
+ * shows no 2D image, or (nearly) the whole image, which the next backend starts on anyway.
+ */
+export function keptImageRect(
+  backend: Pick<IViewerBackend, 'getVisibleImageRect'>,
+  imageInfo: IImageInfo | null | undefined,
+): PlotModeRect | null {
+  const rect = backend.getVisibleImageRect?.() ?? null;
+  const [w, h] = imageInfo?.trueImageSize ?? [];
+  if (!rect || !w || !h) return null;
+  const whole = rect.width >= w * 0.98 && rect.height >= h * 0.98;
+  return whole ? null : rect;
 }

@@ -32,6 +32,7 @@ import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ContextMenu, ContextMenuModule } from 'primeng/contextmenu';
 import { DialogModule } from 'primeng/dialog';
+import { DialogFrontOnClickDirective } from './visualizer/dialog-front-on-click.directive';
 import { SelectModule } from 'primeng/select';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { ProgressBarModule } from 'primeng/progressbar';
@@ -135,6 +136,7 @@ let plotInstanceSeq = 0;
     CheckboxModule,
     ContextMenuModule,
     DialogModule,
+    DialogFrontOnClickDirective,
     SelectModule,
     InputNumberModule,
     ProgressBarModule,

@@ -2,6 +2,7 @@
 beside the spatial-omics dialog. `appendTo="body"` keeps it out of the dialog's
 stacking context, or it would be clipped by the panel it is meant to sit next to. -->
 <p-dialog
+  vizFrontOnClick
   [header]="title"
   [visible]="true"
   (visibleChange)="closed.emit()"

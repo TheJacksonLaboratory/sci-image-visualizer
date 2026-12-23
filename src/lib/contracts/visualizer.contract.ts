@@ -32,7 +32,7 @@ import {
   SpatialSelectionMask,
   SpatialTranscriptCounts,
 } from './spatial-dataset.contract';
-import type { PlotModeViewport } from './plot-type-contribution.contract';
+import type { PlotModeRect, PlotModeViewport } from './plot-type-contribution.contract';
 
 /**
  * Backend-neutral visualization contract. Plotly is one implementation;
@@ -856,6 +856,15 @@ export interface IViewerBackend extends IToolController {
   fitToView(): void;
   /** @see IDataRenderer.resetAxes */
   resetAxes(): void;
+  /**
+   * The part of the image on screen, in level-0 image px and clamped to the image, so that
+   * switching to another backend can keep it; null when the view shows no 2D image (a 3D or
+   * chart plot type). Optional: a backend without it starts every view on the whole image.
+   */
+  getVisibleImageRect?(): PlotModeRect | null;
+  /** Pan and zoom so `rect` (level-0 image px) fills the view; a no-op where the view shows
+   *  no 2D image. Optional, like {@link getVisibleImageRect}. */
+  showImageRect?(rect: PlotModeRect): void;
   setZIndex(zIndex: number): void;
   setShowStack(showstack: boolean): void;
   /** Emits whenever the backend fits the view. */

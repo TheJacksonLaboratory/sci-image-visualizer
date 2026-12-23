@@ -114,7 +114,8 @@ mm as you zoom out) and updates as you zoom. It is shown only for images that re
 
 ## Get back to the whole image
 
-Click <i class="pi pi-window-maximize"></i> **Fit to view**, or right-click and choose **Autoscale**.
+Click <i class="pi pi-window-maximize"></i> **Fit to view**, or right-click and choose **Autoscale**. In
+Heatmap, this also brings back the whole image after a zoom, which only loads the zoomed area.
 
 ## Jump around a large image
 

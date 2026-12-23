@@ -6,6 +6,8 @@ import { ShapeSelection } from '../../models/shape';
 import { RegionStore } from '../../store/region-store.service';
 import { PlotUtilities } from '../../plot.utilities';
 
+/** The class a region drawn on the canvas starts with (as on OpenSeadragon and napari-js). */
+const DEFAULT_REGION_CLASS = 'Region';
 /** A Plotly graph div, as far as the projection reads it. */
 type GraphDiv = HTMLElement & { _fullLayout?: { _activeShapeIndex?: number } };
 
@@ -115,10 +117,14 @@ export class PlotlyShapeProjection {
         const isNew = this.shapes[i].id == null;
         this.shapes[i].fileName = this.host.fileName();
         this.shapes[i] = this.utils.snapRegion(this.shapes[i]);
+        // The class rides on the shape's `legend`, which Plotly fills with its own
+        // legend id ('legend') on a shape it draws: give a new shape the default
+        // class instead, as the other backends do.
+        if (isNew) this.shapes[i].legend = DEFAULT_REGION_CLASS;
         if (isNew && this.regionStore.getShowShapeLabel()) {
           this.shapes[i].label = {
-            text: this.shapes[i].label,
-            texttemplate: this.shapes[i].label,
+            text: DEFAULT_REGION_CLASS,
+            texttemplate: DEFAULT_REGION_CLASS,
             font: { color: this.regionStore.getShapeColor() },
             textposition: 'top left',
           };

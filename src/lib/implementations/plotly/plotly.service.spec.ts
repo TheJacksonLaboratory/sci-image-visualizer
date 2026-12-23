@@ -14,6 +14,7 @@ import { VisualizerStore } from '../../store/visualizer-store.service';
 import { RegionStore } from '../../store/region-store.service';
 import { IChannelState } from '../../contracts/channel-histogram-api.contract';
 import { TILE_ACCESS_PORT } from '../../contracts/ports/tile-access.port';
+import { IMAGE_STATE_PORT } from '../../contracts/ports/image-state.port';
 import { Subject } from 'rxjs';
 import { IntensityProfileService } from '../../intensity/intensity-profile.service';
 import { PlotUtilities } from '../../plot.utilities';
@@ -364,6 +365,16 @@ describe('PlotlyService region glue (Plotly-specific)', () => {
     expect(service.getRegions()[0].id).toBeDefined();
   });
 
+  it("gives a shape drawn on the canvas the class Region, not Plotly's legend id", () => {
+    const a = makeImageInfo('s3://bkt/img.tif', 'img.tif');
+    service.setActiveImage(a);
+    (service as any).imageInfo = a;
+    // Plotly fills a shape it draws with its own `legend: 'legend'`, where the class rides.
+    const drawn = { x0: 0, x1: 50, y0: 0, y1: 50, type: 'rect', legend: 'legend' };
+    (service as any).relayoutEventHandler({ shapes: [drawn] }, {} as any, service, {} as any);
+    expect(service.getRegions()[0].label).toBe('Region');
+  });
+
   // ── Plotly follows the store (IVisualizer split (d)): it is not on the write path ──
 
   /** Make `#plot` look like a live Plotly graph (what liveGd() checks). */
@@ -535,6 +546,37 @@ describe('PlotlyService viewport + stack-state methods', () => {
     service.autoscale();
     expect((service as any).zoom.zoomCoordinates).toEqual([]);
     expect(relayout).toHaveBeenCalledWith('plot', expect.objectContaining({ 'xaxis.autorange': true }));
+  });
+
+  it('Fit to view over a high-definition zoom crop plots the whole image again, then autoscales', async () => {
+    const loaded = { data: [[[0]]], sizes: [1, 1], ratios: [1, 1] };
+    const info = { fileName: 'a.tif', trueImageSize: [1000, 500] };
+    Object.assign(service as any, { fullImage: { loaded, info }, zoomCropShown: true, screenHeight: 600 });
+    (service as any).plotType = PlotType.HEATMAP;
+    const plot = jest.spyOn(service, 'plot').mockResolvedValue(true);
+    service.autoscale();
+    expect(plot).toHaveBeenCalledWith('plot', loaded, info, 600, PlotType.HEATMAP, true);
+    await plot.mock.results[0].value;
+    expect(relayout).toHaveBeenCalledWith('plot', expect.objectContaining({ 'xaxis.autorange': true }));
+  });
+
+  it('getVisibleImageRect reads the axis ranges of a live 2D image plot, clamped to the image', () => {
+    Object.assign(service as any, { trueImgSize: [0, 1000, 0, 500], plottedType: PlotType.HEATMAP });
+    const gd = document.getElementById('plot') as any;
+    gd._fullLayout = { xaxis: { range: [-50, 300] }, yaxis: { range: [400, 200] } };
+    expect(service.getVisibleImageRect()).toEqual({ x: 0, y: 200, width: 300, height: 200 });
+    (service as any).plottedType = PlotType.SURFACE; // a 3D view has no image area
+    expect(service.getVisibleImageRect()).toBeNull();
+    (service as any).plottedType = PlotType.HEATMAP;
+    delete gd._fullLayout; // another backend owns the div
+    expect(service.getVisibleImageRect()).toBeNull();
+  });
+
+  it('showImageRect zooms to the area like a box zoom', () => {
+    Object.assign(service as any, { trueImgSize: [0, 1000, 0, 500], plotType: PlotType.HEATMAP });
+    const box = jest.spyOn((service as any).zoom, 'applyZoomToBox').mockImplementation(() => undefined);
+    service.showImageRect({ x: 100, y: 50, width: 200, height: 100 });
+    expect(box).toHaveBeenCalledWith([100, 300, 150, 50]);
   });
 
   it('purgePlot purges the plot div', () => {
@@ -774,6 +816,72 @@ describe('PlotlyService async supersession (review OSD-PLOTLY-8)', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(heatmap).not.toHaveBeenCalled();
     expect(registry).not.toHaveBeenCalled();
+  });
+
+  /** A Heatmap plot with a live layout, a crop decoder that resolves when told, and spies. */
+  const liveCrop = () => {
+    const s = service as any;
+    s.plotDiv = 'plot';
+    s.trueImgSize = [0, 1000, 0, 800];
+    s.imageInfo = { isGrayscale: true, fileName: 'f.tif' } as IImageInfo;
+    s.fileName = 'f.tif';
+    (document.getElementById('plot') as any)._fullLayout = { xaxis: {}, yaxis: {} };
+    const relayout = jest.spyOn(Plotly, 'relayout').mockResolvedValue(undefined as never);
+    let decode!: () => void;
+    const image = { width: 2, height: 2, grey: () => ({ data: [1, 2, 3, 4] }) };
+    jest
+      .spyOn(Image, 'load')
+      .mockImplementation(() => new Promise((resolve) => (decode = () => resolve(image as never))) as never);
+    const render = jest.spyOn(s, 'renderZoomCrop');
+    jest.spyOn(s, 'plotHeatmap').mockResolvedValue(undefined);
+    jest.spyOn(s, 'plotViaRegistry').mockResolvedValue(undefined);
+    const loading = jest.spyOn(TestBed.inject(IMAGE_STATE_PORT), 'setImageLoading');
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+    return { s, relayout, render, loading, flush, decode: () => decode() };
+  };
+
+  it('Fit to view before the crop arrives: the late crop is dropped and loading cleared', async () => {
+    const { s, render, loading, flush } = liveCrop();
+    s.zoom.triggerZoom([100, 200, 300, 400]);
+    expect(s.zoom.cropPending).toBe(true);
+    service.autoscale(); // Fit to view while the crop is requested
+    expect(loading).toHaveBeenLastCalledWith(false);
+    expect(s.zoom.cropPending).toBe(false);
+    zoom$.next(new ArrayBuffer(4)); // the late response (its request was unsubscribed)
+    await flush();
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it('Fit to view while the crop decodes: the decoded crop is not drawn', async () => {
+    const { s, render, loading, flush, decode } = liveCrop();
+    s.zoom.triggerZoom([100, 200, 300, 400]);
+    zoom$.next(new ArrayBuffer(4)); // arrived, now decoding
+    service.autoscale();
+    decode();
+    await flush();
+    expect(render).not.toHaveBeenCalled();
+    expect(loading).toHaveBeenLastCalledWith(false);
+  });
+
+  it("Plotly's own autoscale (double-click) drops a crop in flight too", async () => {
+    const { s, render, flush } = liveCrop();
+    s.zoom.triggerZoom([100, 200, 300, 400]);
+    s.zoom.onRelayout({ 'xaxis.autorange': true, 'yaxis.autorange': false });
+    zoom$.next(new ArrayBuffer(4)); // unsubscribed: never decoded
+    await flush();
+    expect(Image.load).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+    expect(s.zoom.cropPending).toBe(false);
+  });
+
+  it('a crop that is not cancelled is still drawn', async () => {
+    const { s, render, flush, decode } = liveCrop();
+    s.zoom.triggerZoom([100, 200, 300, 400]);
+    zoom$.next(new ArrayBuffer(4));
+    decode();
+    await flush();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(s.zoom.cropPending).toBe(false);
   });
 
   it('sizes the zoom crop request from its own plot div, not a host element id (CORE-24)', () => {

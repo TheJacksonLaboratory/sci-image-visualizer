@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import type { IImageMetadata } from './contracts/image.contract';
 import { Subject, firstValueFrom, of } from 'rxjs';
 
-import { RoutingVisualizerService, regionSetGroups } from './routing-visualizer.service';
+import { RoutingVisualizerService, keptImageRect, regionSetGroups } from './routing-visualizer.service';
 import { PlotlyService } from './implementations/plotly/plotly.service';
 import { OpenSeadragonVisualizerService } from './implementations/osd/openseadragon-visualizer.service';
 import { NapariVisualizerService } from './implementations/napari-js/napari-visualizer.service';
@@ -687,6 +687,55 @@ describe('RoutingVisualizerService (characterization)', () => {
     await router.plot('div', {}, IMAGE_INFO, 600, PlotType.HEATMAP);
     expect(plotly.purgePlot).not.toHaveBeenCalled();
     expect(osd.reset).not.toHaveBeenCalled();
+  });
+
+  // ── the view kept across a backend switch ─────────────────────────────
+  describe('keeping the image area across a switch', () => {
+    const SIZED: any = { ...IMAGE_INFO, trueImageSize: [1000, 500] };
+    const AREA = { x: 100, y: 50, width: 200, height: 100 };
+
+    it('opens OSD on the area Plotly showed, when the type switches on the same image', async () => {
+      await router.plot('div', {}, SIZED, 600, PlotType.HEATMAP);
+      plotly.getVisibleImageRect = jest.fn().mockReturnValue(AREA);
+      osd.showImageRect = jest.fn();
+      router.reset(); // a render cycle starts by tearing the view down
+      await router.plot('div', {}, SIZED, 600, PlotType.IMAGE);
+      expect(osd.showImageRect).toHaveBeenCalledWith(AREA);
+    });
+
+    it('opens Plotly on the area OSD showed', async () => {
+      await router.plot('div', {}, SIZED, 600, PlotType.IMAGE);
+      osd.getVisibleImageRect = jest.fn().mockReturnValue(AREA);
+      plotly.showImageRect = jest.fn();
+      router.reset();
+      await router.plot('div', {}, SIZED, 600, PlotType.HEATMAP);
+      expect(plotly.showImageRect).toHaveBeenCalledWith(AREA);
+    });
+
+    it('keeps nothing for another image, an in-place pass or a re-plot on the same backend', async () => {
+      await router.plot('div', {}, SIZED, 600, PlotType.HEATMAP);
+      plotly.getVisibleImageRect = jest.fn().mockReturnValue(AREA);
+      plotly.showImageRect = jest.fn();
+      osd.showImageRect = jest.fn();
+      router.reset();
+      await router.plot('div', {}, { ...SIZED, fileName: 'other.tif' }, 600, PlotType.IMAGE);
+      router.reset();
+      await router.plot('div', {}, SIZED, 600, PlotType.IMAGE, true);
+      router.reset();
+      await router.plot('div', {}, SIZED, 600, PlotType.IMAGE);
+      expect(osd.showImageRect).not.toHaveBeenCalled();
+      expect(plotly.showImageRect).not.toHaveBeenCalled();
+    });
+
+    it('keptImageRect skips a view of (nearly) the whole image and a backend with no 2D view', () => {
+      expect(keptImageRect({ getVisibleImageRect: () => AREA }, SIZED)).toEqual(AREA);
+      expect(
+        keptImageRect({ getVisibleImageRect: () => ({ x: 0, y: 0, width: 995, height: 500 }) }, SIZED),
+      ).toBeNull();
+      expect(keptImageRect({ getVisibleImageRect: () => null }, SIZED)).toBeNull();
+      expect(keptImageRect({}, SIZED)).toBeNull();
+      expect(keptImageRect({ getVisibleImageRect: () => AREA }, IMAGE_INFO)).toBeNull(); // no size
+    });
   });
 
   // ── OSD load-failure fallback lifecycle ───────────────────────────────

@@ -19,6 +19,7 @@ import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { SliderModule } from 'primeng/slider';
 import { DialogModule } from 'primeng/dialog';
+import { DialogFrontOnClickDirective } from '../visualizer/dialog-front-on-click.directive';
 import { TooltipModule } from 'primeng/tooltip';
 import { combineLatest } from 'rxjs';
 
@@ -71,6 +72,7 @@ let controlsInstanceSeq = 0;
     CheckboxModule,
     SliderModule,
     DialogModule,
+    DialogFrontOnClickDirective,
     TooltipModule,
     SpatialCellsPanelComponent,
     SpatialTranscriptsPanelComponent,

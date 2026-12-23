@@ -12,6 +12,7 @@ import { SharedModule } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { DialogModule } from 'primeng/dialog';
+import { DialogFrontOnClickDirective } from '../../visualizer/dialog-front-on-click.directive';
 import { InputTextModule } from 'primeng/inputtext';
 import { PaginatorModule } from 'primeng/paginator';
 import { SelectButtonModule } from 'primeng/selectbutton';
@@ -38,6 +39,7 @@ import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker
     ButtonModule,
     CheckboxModule,
     DialogModule,
+    DialogFrontOnClickDirective,
     InputTextModule,
     PaginatorModule,
     SelectButtonModule,

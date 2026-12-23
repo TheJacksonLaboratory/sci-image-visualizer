@@ -2,6 +2,7 @@ import * as Plotly from 'plotly.js-dist-min';
 import { Image } from 'image-js';
 import { Buffer } from 'buffer';
 import { MessageService } from 'primeng/api';
+import { Subscription } from 'rxjs';
 
 import { IImageInfo } from '../../contracts/image.contract';
 import { TileAccessPort } from '../../contracts/ports/tile-access.port';
@@ -58,6 +59,11 @@ export class PlotlyZoomController {
   /** Whether a 2D drag-zoom re-fetches at high definition. */
   isRealZoom = true;
   private readonly utils = new PlotUtilities();
+  /** The high-def crop in flight: a token that {@link cancelCrop} advances, so a late response
+   *  is dropped, and its request, unsubscribed on cancel. */
+  private cropToken = 0;
+  private cropRequest: Subscription | null = null;
+  private pendingCrop = false;
 
   constructor(
     private readonly host: PlotlyZoomHost,
@@ -74,6 +80,8 @@ export class PlotlyZoomController {
   /** The axis-range part of a `plotly_relayout` event: remember the drag-zoom
    *  box and, outside stack mode, re-fetch it at high definition. */
   onRelayout(event: Record<string, any>): void {
+    // Plotly's own autoscale (a double-click): a crop asked for before it must not come back.
+    if (event['xaxis.autorange'] === true) this.cancelCrop();
     const keys = Object.keys(event);
     if (keys.length !== 4 || !this.isRealZoom) return;
     const coordinates = keys
@@ -83,16 +91,37 @@ export class PlotlyZoomController {
     if (!this.host.imageInfo()?.showStack) this.triggerZoom(coordinates);
   }
 
-  /** Autoscale the plot (and forget the zoom box). */
+  /** Whether a high-def crop is requested or decoding, not yet drawn. */
+  get cropPending(): boolean {
+    return this.pendingCrop;
+  }
+
+  /**
+   * Drop the high-def crop in flight, if any: its request is unsubscribed, a response already
+   * decoding is ignored, and its loading state is cleared. Fit to view and reset call it, so a
+   * crop asked for before them cannot come back after them.
+   */
+  cancelCrop(): void {
+    this.cropToken++;
+    this.cropRequest?.unsubscribe();
+    this.cropRequest = null;
+    if (!this.pendingCrop) return;
+    this.pendingCrop = false;
+    this.state.setImageLoading(false);
+  }
+
+  /** Autoscale the plot (and forget the zoom box and any crop in flight). */
   autoscale(): void {
+    this.cancelCrop();
     const plotDiv = this.host.plotDiv();
     if (!plotDiv) return;
     this.zoomCoordinates = [];
     Plotly.relayout(plotDiv, { 'xaxis.autorange': true, 'yaxis.autorange': false });
   }
 
-  /** Back to the whole image. */
+  /** Back to the whole image (and drop any crop in flight). */
   resetAxes(): void {
+    this.cancelCrop();
     this.zoomCoordinates = [];
     this.relayout();
   }
@@ -226,14 +255,24 @@ export class PlotlyZoomController {
     const reqName = this.host.fileName();
     const gen = this.host.nextRenderGen();
     const sample = this.host.cropSampler();
+    // A newer crop supersedes this one's request; Fit to view / reset cancel it (cancelCrop).
+    this.cancelCrop();
+    const token = this.cropToken;
+    const live = () => token === this.cropToken;
+    this.pendingCrop = true;
     this.state.setImageLoading(true);
     this.state.setZoom(true);
-    this.tiles.zoomOnRegion(rect, screen, this.host.zIndex()).subscribe({
+    const request = this.tiles.zoomOnRegion(rect, screen, this.host.zIndex()).subscribe({
       next: (zoomData) => {
+        if (!live()) return;
         Image.load(Buffer.from(new Uint8Array(zoomData))).then((image: any) => {
           const ratios = [rect.width / image.width, rect.height / image.height];
-          const current = this.host.fileName() === reqName && this.host.isCurrentRender(gen);
-          if (!current || !this.gd()?._fullLayout) return;
+          const current = live() && this.host.fileName() === reqName && this.host.isCurrentRender(gen);
+          if (!current || !this.gd()?._fullLayout) {
+            if (live()) this.pendingCrop = false;
+            return;
+          }
+          this.pendingCrop = false;
           const frame = this.host.imageInfo()?.isGrayscale
             ? this.utils.arrayToMatrix(image.grey().data, image.width)
             : this.utils.arrayToMatrix(image.getPixelsArray(), image.width);
@@ -248,14 +287,18 @@ export class PlotlyZoomController {
             reqName,
           );
           rendered.then(() => {
+            image = null;
+            // Fit to view during the render: it re-plots the whole image; leave its range alone.
+            if (!live()) return;
             this.state.setImageCached(true);
             this.state.setImageLoading(false);
-            image = null;
             if (reapplyRange) this.relayout(imageSize);
           });
         });
       },
       error: (err) => {
+        if (!live()) return;
+        this.pendingCrop = false;
         const msg = err?.error?.message || err?.message || err?.statusText || String(err);
         console.error('Error occured when zooming', err);
         this.messages.add({
@@ -271,5 +314,6 @@ export class PlotlyZoomController {
         this.state.setImageLoading(false);
       },
     });
+    if (live()) this.cropRequest = request;
   }
 }

@@ -181,8 +181,8 @@ export class OsdViewportAdapter {
   }
 
   /** Fit the OSD viewport to an image-space rectangle (coords ordered
-   *  [xMin, xMax, yMax, yMin]). */
-  applyZoomToBox(coordinates: number[]): void {
+   *  [xMin, xMax, yMax, yMin]), animated unless `immediately`. */
+  applyZoomToBox(coordinates: number[], immediately = false): void {
     const viewer = this.host.viewer();
     if (!viewer || coordinates.length < 4) return;
     const [a, b, c, d] = coordinates;
@@ -192,6 +192,6 @@ export class OsdViewportAdapter {
     const h = Math.abs(c - d);
     if (w <= 0 || h <= 0) return;
     const rect = imageRectToViewport(viewer, x, y, w, h);
-    viewer.viewport.fitBounds(rect, false);
+    viewer.viewport.fitBounds(rect, immediately);
   }
 }

@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { SharedModule } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
+import { DialogFrontOnClickDirective } from '../../visualizer/dialog-front-on-click.directive';
 import { InputTextModule } from 'primeng/inputtext';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { RadioButtonModule } from 'primeng/radiobutton';
@@ -22,6 +23,7 @@ import { MaskMode } from '../mask-export.service';
     SharedModule,
     ButtonModule,
     DialogModule,
+    DialogFrontOnClickDirective,
     InputTextModule,
     ProgressBarModule,
     RadioButtonModule,

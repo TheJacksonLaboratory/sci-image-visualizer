@@ -268,6 +268,7 @@ PLOT_MODE_CONTEXT / PLOT_MODE_SESSION from its injector; a `mount` panel's
 host element is attached to the slot below (see plotModePanelSlot). -->
 @if (plotModePanel; as panel) {
   <p-dialog
+    vizFrontOnClick
     [header]="panel.title"
     [visible]="true"
     [modal]="false"
@@ -295,6 +296,7 @@ tool renders its body into a host element attached to the slot below (see
 toolDialogSlot); closing the dialog ends the tool's session. -->
 @if (toolDialog; as dlg) {
   <p-dialog
+    vizFrontOnClick
     [header]="dlg.title"
     [visible]="true"
     (visibleChange)="$event || closeDialogTool()"
@@ -318,6 +320,7 @@ still be drawn/selected on the plot while it's open; stays linked to this
 plotting instance via the root RegionStore singleton. Opens over the right
 side of the view. -->
 <p-dialog
+  vizFrontOnClick
   header="Region Editor"
   [(visible)]="showRegionEditor"
   [modal]="false"
@@ -335,6 +338,7 @@ side of the view. -->
 <!-- Simplify (Douglas–Peucker): custom px-threshold picker for the selected
 region(s), opened from the right-click "Simplify ▸ Custom…" action. -->
 <p-dialog
+  vizFrontOnClick
   header="Simplify region(s)"
   [(visible)]="displaySimplifyDialog"
   [modal]="true"
@@ -366,6 +370,7 @@ region(s), opened from the right-click "Simplify ▸ Custom…" action. -->
   encode what it was trained for. -->
 @if (toolParams.openParams; as open) {
   <p-dialog
+    vizFrontOnClick
     [header]="open.tool.label + ' parameters'"
     [visible]="true"
     (visibleChange)="closeToolParams()"

@@ -21,6 +21,7 @@ import { SharedModule, TreeNode } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { DialogModule } from 'primeng/dialog';
+import { DialogFrontOnClickDirective } from '../visualizer/dialog-front-on-click.directive';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { SliderModule } from 'primeng/slider';
 import { TableModule } from 'primeng/table';
@@ -81,6 +82,7 @@ const BUSY_SPINNER_MS = 200;
     ButtonModule,
     CheckboxModule,
     DialogModule,
+    DialogFrontOnClickDirective,
     InputNumberModule,
     SliderModule,
     TableModule,

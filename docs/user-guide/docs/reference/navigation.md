@@ -96,6 +96,12 @@ To export the full image with the display settings applied, use **Export composi
 [Channels & Histogram](channels-histogram.md#export). To export the regions, see
 [GeoJSON import and export](geojson.md).
 
+## Dialogs
+
+Dialogs such as **Channels & Histogram**, the **Region Editor** and the tool dialogs stay open while you work
+on the image, and several can be open at once. When they overlap, clicking anywhere in one brings it to the
+front.
+
 ## Keyboard focus
 
 Shortcuts go to the viewer under the keyboard focus, or else the one the pointer last moved over. They are
