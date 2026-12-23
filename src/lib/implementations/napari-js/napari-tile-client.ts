@@ -607,6 +607,13 @@ export class NapariTileClient {
     return from(this.fetchNativeHistogram(channel, bins, z, key, stackWindow));
   }
 
+  /** Whether the server converts the stack's slices with the one scale asked for: it can have none
+   *  to give, and an older one ignores the request. Null until a histogram has told. */
+  stackWindowConfirmed(channel: number): boolean | null {
+    const h = this.nativeHistograms.get(`0|${channel}|stack`);
+    return h ? h.windowMin != null : null;
+  }
+
   /** Fetch + cache one channel's native-bit-depth histogram from `GET /histogram` (>8-bit),
    *  through the shared jit-service client — whose URL carries the per-app-load cache-buster
    *  this backend used to omit, so a reload showed the server's 24 h-cached histogram. */
@@ -619,6 +626,7 @@ export class NapariTileClient {
   ): Promise<IHistogram | null> {
     const infoB64 = this.tiles.getSelectedInfoB64();
     if (!infoB64) return null;
+    const scene = this.scene;
     try {
       const out = await nativeHistogram(fetchJsonWithAuth(this.tiles), this.api, infoB64, {
         z,
@@ -627,7 +635,8 @@ export class NapariTileClient {
         stackWindow,
       });
       if (!out) return null; // 202 (still caching) or transient → null; the pane retries
-      this.nativeHistograms.set(key, out);
+      // A later scene can be of another image, and the key does not name it.
+      if (scene === this.scene) this.nativeHistograms.set(key, out);
       return out;
     } catch (err) {
       console.warn('[napari-js] native histogram fetch failed', err);

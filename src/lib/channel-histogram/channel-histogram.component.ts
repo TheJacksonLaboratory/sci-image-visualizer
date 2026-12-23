@@ -290,6 +290,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
   // so their behaviour is unchanged).
   protected onMinChange(value: number | string | null | undefined): void {
     if (!this.selected) return;
+    this.autoPending = false; // the last action wins
     const min = this.toDisp(value);
     const max = Math.max(min, this.selected.max);
     this.api.setChannelState(this.selected.index, { min, max });
@@ -298,6 +299,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
   }
   protected onMaxChange(value: number | string | null | undefined): void {
     if (!this.selected) return;
+    this.autoPending = false;
     const max = this.toDisp(value);
     const min = Math.min(max, this.selected.min);
     this.api.setChannelState(this.selected.index, { min, max });
@@ -380,6 +382,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     this.api.setInvert(value);
   }
   protected onStackWindow(value: boolean): void {
+    this.autoPending = false; // the other scale has a window of its own
     this.stackWindow = value;
     this.api.setStackWindow?.(value);
   }
@@ -466,6 +469,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     this.api.autoContrast([this.selected.index], 0.001);
   }
   protected reset(): void {
+    this.autoPending = false;
     if (this.selected) this.api.resetContrast([this.selected.index]);
   }
 

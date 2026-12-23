@@ -316,6 +316,23 @@ describe('ChannelHistogramComponent', () => {
       expect(auto.mock.calls.map((a) => a[0])).toContain(4000);
     });
 
+    it.each([
+      ['Reset', () => c['reset']()],
+      ['a Min edit', () => c['onMinChange'](10)],
+      ['a Max edit', () => c['onMaxChange'](200)],
+      ['the scale switch', () => c['onStackWindow'](false)],
+    ])('drops a waiting Auto for %s made after it', (_, act) => {
+      const auto = jest.spyOn(c as any, 'auto');
+      changes.next();
+      c['auto']();
+      act();
+      const edits = api.setChannelState.mock.calls.length;
+      jest.advanceTimersByTime(200);
+      expect(api.getHistogram$).toHaveBeenCalled();
+      expect(auto).toHaveBeenCalledTimes(1);
+      expect(api.setChannelState).toHaveBeenCalledTimes(edits);
+    });
+
     it('waits for an 8-bit slice whose samples are still loading', () => {
       const h8: IHistogram = { bins: [0, 1], counts: [3, 7], max: 7 };
       api.getHistogram$.mockReturnValueOnce(of(null)).mockReturnValue(of(h8));
@@ -362,6 +379,12 @@ describe('ChannelHistogramComponent', () => {
     state.next(true);
     fx.detectChanges();
     expect(shown()).toBe(true);
+    const note = () => !!fx.nativeElement.querySelector('.ch-stack-window-note');
+    expect(note()).toBe(false);
+    fx.componentInstance['hist'] = { bins: [0], counts: [1], max: 1, windowUnavailable: true };
+    fx.componentInstance['changed']();
+    fx.detectChanges();
+    expect(note()).toBe(true);
     fx.componentInstance['onStackWindow'](false);
     expect(api.setStackWindow).toHaveBeenCalledWith(false);
     state.next(null);

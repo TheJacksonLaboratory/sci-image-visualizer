@@ -80,6 +80,9 @@ export interface IHistogram {
    *  slices share one scale (see `IChannelHistogramApi.setStackWindow`). */
   windowMin?: number;
   windowMax?: number;
+  /** One scale for the whole stack was asked for, and the server has none: its tiles are still
+   *  converted slice by slice. */
+  windowUnavailable?: boolean;
   /** Of every slice of a stack drawn as a volume: Auto then puts Min above the background, which a
    *  volume would show as haze (see `autoWindowFromHistogram`). */
   volume?: boolean;

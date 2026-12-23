@@ -121,6 +121,11 @@
         ></p-checkbox>
         Same scale for all slices
       </label>
+      @if (stackWindow && hist?.windowUnavailable) {
+        <div class="ch-stack-window-note" role="status">
+          Not available for this image: each slice keeps its own scale.
+        </div>
+      }
     }
 
     <!-- Display window / gamma -->

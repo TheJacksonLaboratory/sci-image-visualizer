@@ -143,6 +143,8 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   private scene: NapariScene | null = null;
   /** Whether the scene draws a whole stack at once (volume, isosurface, 3D scatter). */
   private volumeType = false;
+  /** The server has yet to say whether the volume's slices share a scale (askStackWindow). */
+  private askingStackWindow = false;
   /** Region reconstructions to show in a volume view, kept across re-plots of their image. */
   private regionMeshes: readonly RegionMesh3D[] = [];
   /** The image (file name) {@link regionMeshes} were built from. */
@@ -390,6 +392,7 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
       this.scene.setRegionsThroughVolume?.(this.regionsThroughVolume);
       this.scene.setSlicePlanes?.(this.slicePlanes);
       await this.scene.mount();
+      if (this.volumeType) this.askStackWindow(info, scene);
       this.tools.scheduleReadback();
       return true;
     } catch (err) {
@@ -825,7 +828,20 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   getHistogram(channelIndex: number, bins: number): IHistogram | null {
     if (!this.viewer) return null;
     const h = this.scene?.histogram(channelIndex, bins) ?? null;
-    return h && this.volumeType && this.getStackWindow() ? { ...h, volume: true } : h;
+    if (!h || !this.volumeType || !this.getStackWindow()) return h;
+    const confirmed = this.tileClient.stackWindowConfirmed(channelIndex);
+    // Not ready: the caller asks again, and Auto then knows whether the background is one grey.
+    if (confirmed === null && this.askingStackWindow) return null;
+    return confirmed ? { ...h, volume: true } : h;
+  }
+  /** Asks whether the volume's slices really share a scale, which decides what Auto takes for its
+   *  background. Not awaited: the volume is drawn, and a slow answer must not hold it up. */
+  private askStackWindow(info: IImageInfo | undefined, scene: AbortSignal): void {
+    const answer = this.getStackWindow() ? this.tileClient.nativeHistogram$(info, 0, 0, 256) : null;
+    this.askingStackWindow = !!answer;
+    answer?.subscribe(() => {
+      if (!scene.aborted) this.askingStackWindow = false;
+    });
   }
   getStackWindow(): boolean | null {
     if (!this.scene || !canShareStackWindow(this.tileClient.currentDescriptor(this.loaded?.imageInfo)))
@@ -837,10 +853,16 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
     if (this.volumeType && shared !== null) {
       // The whole volume's voxels, not one slice's. In native units when its slices share a range;
       // with a range each, no unit fits them all.
-      const h = this.getHistogram(channelIndex, bins);
-      const range =
-        h && shared ? this.tileClient.nativeHistogram$(this.loaded?.imageInfo, 0, channelIndex, bins) : null;
-      return range ? range.pipe(map((native) => inNativeUnits(h!, native))) : of(h);
+      const range = shared
+        ? this.tileClient.nativeHistogram$(this.loaded?.imageInfo, 0, channelIndex, bins)
+        : null;
+      if (!range) return of(this.getHistogram(channelIndex, bins));
+      return range.pipe(
+        map((native) => {
+          const h = this.getHistogram(channelIndex, bins);
+          return h && inNativeUnits(h, native);
+        }),
+      );
     }
     // >8-bit channels: the true native distribution from the server (the displayed pixels are
     // 8-bit, so the client histogram would be clipped). 8-bit channels use the client path.
