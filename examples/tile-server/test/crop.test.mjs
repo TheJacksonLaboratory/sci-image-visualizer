@@ -58,8 +58,8 @@ async function grey(buf) {
 test('a folder of image files is a stack served slice by slice', async () => {
   const list = await (await fetch(`${server.url}/stacks`)).json();
   assert.deepEqual(list.stacks, [
-    { id: 'stack-big', name: 'big', slices: 2, width: 1100, height: 600 },
-    { id: 'stack-cells', name: 'cells', slices: 3, width: 64, height: 48 },
+    { id: 'stack-big', name: 'big', slices: 2, width: 1100, height: 600, channels: 1 },
+    { id: 'stack-cells', name: 'cells', slices: 3, width: 64, height: 48, channels: 1 },
   ]);
 
   const info = infoToken('stack-cells');

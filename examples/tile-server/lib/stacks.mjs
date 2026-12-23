@@ -7,7 +7,7 @@
 // every stack that way; without it the example's file stacks were screen-only).
 
 import sharp from 'sharp';
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { writeStackPyramid } from './pyramid.mjs';
@@ -32,7 +32,58 @@ export async function stackSlices(stackDir, name) {
     .map((f) => path.join(dir, f));
 }
 
-/** Every stack: `{ id, name, slices, width, height }` (size of the first slice). */
+/** How far apart R, G and B may be in a grey pixel: a JPEG's are not always equal. */
+const GREY_TOLERANCE = 4;
+
+/** Whether an image file holds only grey pixels, whether stored as grey or as RGB. */
+async function isGrey(file) {
+  if ((await sharp(file).metadata()).channels < 3) return true; // stored as grey: nothing to decode
+  const { data, info } = await sharp(file, { limitInputPixels: false })
+    .resize(512, 512, { fit: 'inside', withoutEnlargement: true, kernel: 'nearest' })
+    .flatten({ background: '#000000' })
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += info.channels) {
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+    if (Math.max(r, g, b) - Math.min(r, g, b) > GREY_TOLERANCE) return false;
+  }
+  return true;
+}
+
+/** Slices decoded at once. */
+const GREY_BATCH = 4;
+
+/** 1 when every slice is grey, else 3. The browser example offers the volume views for a grey
+ *  stack only, and grey slices are often saved as RGB. */
+async function readChannels(files) {
+  for (let i = 0; i < files.length; i += GREY_BATCH) {
+    const grey = await Promise.all(files.slice(i, i + GREY_BATCH).map(isGrey));
+    if (grey.includes(false)) return 3;
+  }
+  return 1;
+}
+
+/** First slice -> `{ key, channels }`: the answer (a promise) for the files `key` describes. */
+const channelsCache = new Map();
+
+/** {@link readChannels}, read again only when a slice was added, removed or changed. */
+async function stackChannels(files) {
+  const stats = await Promise.all(files.map((f) => stat(f)));
+  const key = files.map((f, i) => `${f}:${stats[i].size}:${stats[i].mtimeMs}`).join('\n');
+  const cached = channelsCache.get(files[0]);
+  if (cached?.key === key) return cached.channels;
+  const entry = { key, channels: readChannels(files) };
+  channelsCache.set(files[0], entry);
+  try {
+    return await entry.channels;
+  } catch (e) {
+    if (channelsCache.get(files[0]) === entry) channelsCache.delete(files[0]);
+    throw e;
+  }
+}
+
+/** Every stack: `{ id, name, slices, width, height, channels }` (size of the first slice). */
 export async function listStacks(stackDir) {
   let entries;
   try {
@@ -48,7 +99,8 @@ export async function listStacks(stackDir) {
       if (files.length < 2) continue; // one file is an image, not a stack
       const meta = await sharp(files[0]).metadata();
       const { width, height } = meta;
-      out.push({ id: STACK_PREFIX + e.name, name: e.name, slices: files.length, width, height });
+      const channels = await stackChannels(files);
+      out.push({ id: STACK_PREFIX + e.name, name: e.name, slices: files.length, width, height, channels });
     } catch {
       // A directory whose name or files we cannot serve is left out.
     }

@@ -68,6 +68,26 @@ describe('plotly-trace-builders', () => {
     expect([contour.x0, contour.y0]).toEqual([11, 21]);
   });
 
+  it('CONTOUR smooths the noise out of a large grid, and keeps its shape and level', () => {
+    // Noise of ±20 around 100, and a step to 200 in the right half.
+    let seed = 1;
+    const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 40;
+    const frame = Array.from({ length: 100 }, () =>
+      Array.from({ length: 120 }, (_, x) => (x < 60 ? 100 : 200) + noise()),
+    );
+    const spread = (m: number[][]) => {
+      const flat = m.flatMap((row) => row.slice(5, 50));
+      const mean = flat.reduce((s, v) => s + v, 0) / flat.length;
+      return { mean, sd: Math.sqrt(flat.reduce((s, v) => s + (v - mean) ** 2, 0) / flat.length) };
+    };
+    const input = grayInput({ frames: [frame], width: 120, height: 100 });
+    const z: number[][] = PLOTLY_PLOT_TYPE_IMPLS[PlotType.CONTOUR]!.buildTraces(input)[0].z;
+    expect([z.length, z[0].length]).toEqual([100, 120]);
+    expect(spread(z).mean).toBeCloseTo(spread(frame).mean, 0);
+    expect(spread(z).sd).toBeLessThan(spread(frame).sd / 3);
+    expect(z[50][110] - z[50][10]).toBeGreaterThan(80);
+  });
+
   it('SCATTER plots region centroids', () => {
     const regions = [
       { xpoints: [0, 10, 10, 0], ypoints: [0, 0, 10, 10] }, // centroid (5,5)

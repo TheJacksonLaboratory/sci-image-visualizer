@@ -173,6 +173,8 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
     channelStates: () => this.store.currentChannelStates(),
     invert: () => this.store.currentInvert(),
   });
+  /** The pending contour redraw for the channel display (requestAnimationFrame handle), if any. */
+  private contourFrame: number | null = null;
   /** The pending per-frame recolour (requestAnimationFrame handle), if any. */
   private recolorFrame: number | null = null;
   /** A recoloured slice is being encoded; `recolorAgain`: an edit came in meanwhile. */
@@ -1154,16 +1156,31 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
     this.channelSub = undefined;
     if (this.recolorFrame != null) cancelAnimationFrame(this.recolorFrame);
     this.recolorFrame = null;
+    if (this.contourFrame != null) cancelAnimationFrame(this.contourFrame);
+    this.contourFrame = null;
   }
 
   /** Live-apply the channel display window (zmin/zmax) + reverse/invert to the
    *  heatmap — or, for a colour image's `image` trace, recomposite it per channel
    *  (PlotlyImageRecolor). No-op when no Plotly plot is mounted (OSD owns the div). */
-  private applyChannelDisplay(channels: any[], rev: boolean, inv: boolean): void {
+  private applyChannelDisplay(channels: any[], rev: boolean, inv: boolean, now = false): void {
     const gd = this.liveGd();
     if (!gd) return;
     if (this.recolor.active) {
       this.scheduleRecolor();
+      return;
+    }
+    // Contours are traced again for a new window: once per frame, not per step of a slider drag.
+    if (this.plotType === PlotType.CONTOUR && !now) {
+      this.contourFrame ??= requestAnimationFrame(() => {
+        this.contourFrame = null;
+        this.applyChannelDisplay(
+          this.store.currentChannelStates(),
+          this.store.currentReverseScale(),
+          this.store.currentInvert(),
+          true,
+        );
+      });
       return;
     }
     void Plotly.restyle(
