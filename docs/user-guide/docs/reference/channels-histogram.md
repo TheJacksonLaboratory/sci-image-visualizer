@@ -54,7 +54,21 @@ logarithmic count axis, which makes small populations visible.
 
 For 8-bit images the histogram is sampled from the displayed tiles. For images deeper than 8 bits (16-bit
 microscopy), it comes from the server, and the axis and sliders use the image's own values over its
-observed range.
+observed range. The histogram follows the slice on screen; in a volume view it is the whole volume's.
+
+### Same scale for all slices
+
+Shown for a single-channel stack deeper than 8 bits in the WebGPU views. Such data is converted to 256 grey
+levels for display:
+
+| Switch | How | Use it to |
+| --- | --- | --- |
+| **On** (default in Volume, Isosurface and 3D scatter) | Every slice with one range, taken over the whole stack | Compare slices, and see a volume without bright or dark slabs |
+| **Off** (default in 2D) | Each slice from its own darkest to its own brightest value | See faint slices at full contrast |
+
+The volume and 2D views each remember their own choice, and Min and Max are kept per scale. Where a few
+voxels are far outside the rest, the shared range leaves them out: they are drawn black or at full colour. The
+image file is not changed.
 
 ## Brightness, contrast and gamma
 
@@ -63,7 +77,7 @@ observed range.
 | **Min** | 0–255 (8-bit) or the native range | 0 | Values at or below Min are drawn black (or transparent for a channel). |
 | **Max** | 0–255 (8-bit) or the native range | 255 | Values at or above Max are drawn at full colour. |
 | **Gamma** | 0.1–5 (step 0.01) | 1.00 | Below 1 brightens dim values; above 1 darkens them. |
-| **Auto** | — | — | Sets Min and Max to saturate 0.1% of pixels at each end. Runs on every channel when a grayscale or multichannel image opens. |
+| **Auto** | — | — | Sets Min and Max to saturate 0.1% of pixels at each end; in a volume whose slices share a scale, Min also goes above the background. Runs on every channel when a grayscale or multichannel image opens. |
 | **Reset** | — | — | Restores Min 0, Max 255, gamma 1 and the channel's default colour. |
 
 When a grayscale or multichannel image opens, every channel gets **Auto** once it is on screen, from

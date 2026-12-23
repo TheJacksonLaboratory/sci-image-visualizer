@@ -234,3 +234,21 @@ export function tintedComposite(
   });
   return out;
 }
+
+/** An 8-bit histogram of a volume with its bins in the native units its slices were converted from:
+ *  `native`'s window. Unchanged when `native` carries none (an older server, or no answer yet). */
+export function inNativeUnits(h: IHistogram, native: IHistogram | null): IHistogram {
+  if (native?.windowMin == null || native.windowMax == null) return h;
+  const { windowMin: lo, windowMax: hi } = native;
+  return {
+    ...h,
+    bins: h.bins.map((b) => lo + (b / 255) * (hi - lo)),
+    bitDepth: native.bitDepth,
+    rangeMin: lo,
+    rangeMax: hi,
+    observedMin: lo,
+    observedMax: hi,
+    windowMin: lo,
+    windowMax: hi,
+  };
+}

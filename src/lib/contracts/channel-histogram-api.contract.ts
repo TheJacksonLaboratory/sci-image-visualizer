@@ -76,6 +76,13 @@ export interface IHistogram {
   /** Actual min/max pixel observed (auto-contrast seed), native path only. */
   observedMin?: number;
   observedMax?: number;
+  /** The native range drawn as 0..255 when it is not the observed one: the whole stack's, while its
+   *  slices share one scale (see `IChannelHistogramApi.setStackWindow`). */
+  windowMin?: number;
+  windowMax?: number;
+  /** Of every slice of a stack drawn as a volume: Auto then puts Min above the background, which a
+   *  volume would show as haze (see `autoWindowFromHistogram`). */
+  volume?: boolean;
 }
 
 /**
@@ -111,6 +118,18 @@ export interface IChannelHistogramApi {
    *  histogram (from the server) for >8-bit images, else the 8-bit client
    *  histogram. The dialog uses this so 16-bit stacks get a true distribution. */
   getHistogram$(channelIndex: number, bins: number): Observable<IHistogram | null>;
+
+  /** Emits when what the histogram is of changed: another slice, plot type or scale. */
+  getHistogramChanges$?(): Observable<void>;
+
+  // ── one scale for a stack ─────────────────────────────────────────────
+  /** Whether every slice of the stack on screen is drawn with one scale; null where there is no
+   *  choice (8-bit, multichannel or single images, and backends without it). A stack above 8 bits
+   *  is otherwise converted slice by slice, each from its own min to its own max. */
+  getStackWindow$?(): Observable<boolean | null>;
+  /** Draw every slice with one scale, or each with its own. Kept apart for the volume views (on by
+   *  default) and the 2D views (off by default); redraws the image. */
+  setStackWindow?(on: boolean): void;
 
   // ── display options (moved out of the toolbar) ────────────────────────
   getColormap(): Observable<ColormapNode | null>;

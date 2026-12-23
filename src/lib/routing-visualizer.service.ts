@@ -1,6 +1,6 @@
 import { Inject, Injectable, NgZone, OnDestroy, Optional, inject } from '@angular/core';
 import { EMPTY, Observable, Subject, Subscription, combineLatest, merge, BehaviorSubject } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { distinctUntilChanged, map } from 'rxjs/operators';
 import { Image } from 'image-js';
 import { resolveColormap } from 'napari-js';
 
@@ -13,6 +13,7 @@ import {
   PlotType,
   PlotTypeDescriptor,
   isNapari3d,
+  isNapariSurface,
   isNapariScatter,
   isSpatialOmics,
   isSpatialOmics3d,
@@ -485,6 +486,10 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     const spatialOnOsd = isSpatialOmics(plotType) && next === this.osd;
     if (!spatialOnOsd || !inPlace) this.detachWebGlSpatial();
     const drawn = next.plot(plotDiv, imageLoaded, imageInfo, screenHeight, plotType, inPlace).then((ok) => {
+      if (ok && request === this.plotRequest) {
+        this.followScale(imageInfo?.fileName);
+        this.histogramChanges$.next();
+      }
       if (ok) this.autoWindowOnOpen(imageInfo?.fileName);
       if (ok && keptView && request === this.plotRequest && this.lastRendered === next)
         next.showImageRect?.(keptView);
@@ -643,6 +648,7 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     this.spatialViewChanged$.next();
     const slice = this.imageSlice(zIndex);
     this.renderer().setZIndex(slice);
+    this.histogramChanges$.next();
     this.webglSpatial?.setZ();
     if (this.datasetRegionSet?.planes) this.napari.setRegionPlane(zIndex);
     if (this.sliceMounted) {
@@ -1749,6 +1755,63 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   getHistogram$(channelIndex: number, bins: number): Observable<IHistogram | null> {
     return this.renderer().getHistogram$(channelIndex, bins);
   }
+  /** The slice, the plot type or the scale changed, and with it what the histogram is of. */
+  private readonly histogramChanges$ = new Subject<void>();
+  getHistogramChanges$(): Observable<void> {
+    return this.histogramChanges$.asObservable();
+  }
+
+  // ── one scale for a stack (IChannelHistogramApi) ──────────────────────
+  private readonly stackWindow$ = new BehaviorSubject<boolean | null>(null);
+  /** The channel windows of the image on screen for the scale it is not drawn with now. A window is
+   *  in display units (0..255), which mean other values under the other scale. */
+  private scaleWindows: { file?: string; shared: boolean; saved?: { min: number; max: number }[] } = {
+    shared: false,
+  };
+
+  getStackWindow$(): Observable<boolean | null> {
+    return this.stackWindow$.pipe(distinctUntilChanged());
+  }
+  /** Redraws the image where it is: the scale is in the tiles, which are fetched again. */
+  setStackWindow(on: boolean): void {
+    const backend = this.renderer();
+    const info = this.plottedInfo;
+    const now = backend.getStackWindow?.() ?? null;
+    if (now === null || now === on || !info) return;
+    const type = this.currentPlotType;
+    this.store.setStackWindow(isNapari3d(type) && !isNapariSurface(type) ? 'volume' : 'image', on);
+    this.stackWindow$.next(on);
+    const rect = backend.getVisibleImageRect?.() ?? null;
+    void backend
+      .load(info, this.imageSlice(this.currentZIndex))
+      .then(async (loaded) => {
+        const plotted = this.plot(this.plotDiv, loaded, info, this.plottedHeight, type, true);
+        const request = this.plotRequest;
+        if ((await plotted) && rect && request === this.plotRequest) backend.showImageRect?.(rect);
+      })
+      .catch((err) => console.warn('[visualizer] The image could not be redrawn with the other scale.', err));
+  }
+
+  /**
+   * After a plot: publish whether its slices share a scale, and when that differs from the last plot
+   * of the same image, give the channel the window it had under this scale, or Auto the first time.
+   */
+  private followScale(file: string | undefined): void {
+    const state = this.renderer().getStackWindow?.() ?? null;
+    this.stackWindow$.next(state);
+    const shared = state === true;
+    const last = this.scaleWindows;
+    if (file !== last.file) {
+      this.scaleWindows = { file, shared };
+      return;
+    }
+    if (shared === last.shared) return;
+    const states = this.store.currentChannelStates();
+    this.scaleWindows = { file, shared, saved: states.map(({ min, max }) => ({ min, max })) };
+    if (!last.saved) this.autoWindowImage = file ?? null;
+    this.store.setChannelStates(states.map((st, i) => ({ ...st, ...(last.saved?.[i] ?? { min: 0, max: 255 }) })));
+  }
+
   /** Export the underlying data (16-bit multi-band TIFF) via the active backend. */
   exportData(): void {
     this.renderer().exportData();

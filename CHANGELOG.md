@@ -22,6 +22,13 @@ file was added.
   2D and the napari-js image too; they were only in the Image view and the slice editor. A double-click now
   also closes a polygon in the Image view, as it already did in napari-js. New
   `ICoordinateTransform.dataToClient` (optional) and `VERTEX_CANVAS_TOOL_IDS`.
+- **Same scale for all slices**, a switch in **Channels & Histogram** for single-channel stacks above 8 bits in
+  the napari-js views (#158). On by default in the volume views, off by default in 2D. It needs a tile server that
+  knows `stackWindow=true` on `/tile` and `/histogram`; an older one ignores it. New optional members:
+  `IChannelHistogramApi.getStackWindow$`, `setStackWindow` and `getHistogramChanges$`,
+  `IViewerBackend.getStackWindow`, and `IHistogram.windowMin` / `windowMax` / `volume`.
+- Example tile server: serves 16-bit NIfTI volumes (`$STACK_DIR/<name>.nii`) with a `/histogram` endpoint, and
+  `npm run fetch-mouse-atlas` fetches the eMouseAtlas TS23 and TS25 embryos (#158).
 
 ### Changed
 
@@ -30,6 +37,12 @@ file was added.
 
 ### Fixed
 
+- **White slabs in the volume of a 16-bit stack** (#158). The server converts each slice from its own darkest to
+  its own brightest value, so one slice with extreme values had its background drawn nearly white. The volume
+  views now ask for one scale over the whole stack, and Auto puts Min above a volume's background.
+- **Channels & Histogram follows the slice** (#158). The histogram, the slider range and **Auto** kept working
+  with the slice the dialog was opened on until it was closed and opened again.
+- Browser example: the slices of a 16-bit TIFF stack share one scale too (#158).
 - **A selected polyline is no longer filled** (#153). The Image view filled the area between a selected
   polyline's ends, in both region looks; an open line or polyline is now only outlined.
 - Region Editor table: a polyline no longer shows an area (the shoelace of its open outline), and areas,

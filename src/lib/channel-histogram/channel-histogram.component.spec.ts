@@ -272,6 +272,103 @@ describe('ChannelHistogramComponent', () => {
     });
   });
 
+  describe('following the slice on screen', () => {
+    const native = (lo: number, hi: number): IHistogram => ({
+      bins: [lo, (lo + hi) / 2, hi],
+      counts: [1, 5, 1],
+      max: 5,
+      bitDepth: 16,
+      observedMin: lo,
+      observedMax: hi,
+    });
+    let changes: Subject<void>;
+    let c: ChannelHistogramComponent;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      changes = new Subject<void>();
+      api.getHistogramChanges$ = jest.fn(() => changes);
+      c = TestBed.createComponent(ChannelHistogramComponent).componentInstance;
+      c.visible = true;
+      c.ngOnInit();
+      c['hist'] = native(0, 1000);
+      api.getHistogram$.mockClear();
+      api.getHistogram$.mockReturnValue(of(native(0, 4000)));
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('reads the histogram and native range of the slice moved to, once per scrub', () => {
+      changes.next();
+      changes.next();
+      changes.next();
+      jest.advanceTimersByTime(200);
+      expect(api.getHistogram$).toHaveBeenCalledTimes(1);
+      expect(c['sliderMax']).toBe(4000);
+    });
+
+    it('runs an Auto pressed before that on the new slice, not the old one', () => {
+      const auto = jest.spyOn(c as any, 'toDisp');
+      changes.next();
+      c['auto']();
+      expect(api.setChannelState).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(200);
+      expect(api.setChannelState).toHaveBeenCalledTimes(1);
+      expect(auto.mock.calls.map((a) => a[0])).toContain(4000);
+    });
+
+    it('waits for an 8-bit slice whose samples are still loading', () => {
+      const h8: IHistogram = { bins: [0, 1], counts: [3, 7], max: 7 };
+      api.getHistogram$.mockReturnValueOnce(of(null)).mockReturnValue(of(h8));
+      changes.next();
+      c['auto']();
+      jest.advanceTimersByTime(200);
+      expect(api.autoContrast).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(500);
+      expect(api.autoContrast).toHaveBeenCalledWith([0], 0.001);
+    });
+
+    it('fetches nothing while closed', () => {
+      c.visible = false;
+      changes.next();
+      jest.advanceTimersByTime(1000);
+      expect(api.getHistogram$).not.toHaveBeenCalled();
+    });
+  });
+
+  it('labels the sliders with the range of the stack while its slices share one', () => {
+    component['hist'] = {
+      bins: [0],
+      counts: [1],
+      max: 1,
+      bitDepth: 16,
+      observedMin: -8000,
+      observedMax: 3000,
+      windowMin: -330,
+      windowMax: 3015,
+    };
+    expect([component['sliderMin'], component['sliderMax']]).toEqual([-330, 3015]);
+  });
+
+  it('shows the scale switch only where there is a choice, and passes it on', () => {
+    const state = new Subject<boolean | null>();
+    // Two channels: the single-channel colormap picker does not render in a shallow template.
+    api.getChannels$.mockReturnValue(of([channels[0], { ...channels[0], index: 1 }]));
+    api.getStackWindow$ = jest.fn(() => state);
+    api.setStackWindow = jest.fn();
+    const fx = TestBed.createComponent(ChannelHistogramComponent);
+    const shown = () => !!fx.nativeElement.querySelector('.ch-stack-window');
+    fx.detectChanges();
+    expect(shown()).toBe(false);
+    state.next(true);
+    fx.detectChanges();
+    expect(shown()).toBe(true);
+    fx.componentInstance['onStackWindow'](false);
+    expect(api.setStackWindow).toHaveBeenCalledWith(false);
+    state.next(null);
+    fx.detectChanges();
+    expect(shown()).toBe(false);
+  });
+
   describe('lifecycle (RT-33)', () => {
     it('gives each instance its own plot element id', () => {
       const other = TestBed.createComponent(ChannelHistogramComponent).componentInstance;

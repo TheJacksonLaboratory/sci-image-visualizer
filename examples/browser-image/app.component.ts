@@ -805,7 +805,7 @@ export class AppComponent implements OnDestroy {
       const res = await fetch(`${TILE_SERVER}stacks`);
       if (!res.ok) return;
       const { stacks } = (await res.json()) as {
-        stacks: { id: string; name: string; slices: number; width: number; height: number }[];
+        stacks: { id: string; name: string; slices: number; width: number; height: number; channels?: number }[];
       };
       this.tiledImages = [
         ...this.tiledImages,
@@ -817,6 +817,7 @@ export class AppComponent implements OnDestroy {
           mppX: null,
           mppY: null,
           slices: st.slices,
+          channels: st.channels,
         })),
       ];
     } catch {

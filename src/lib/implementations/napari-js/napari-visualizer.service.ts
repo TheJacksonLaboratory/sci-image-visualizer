@@ -1,6 +1,6 @@
 import { Inject, Injectable, NgZone, Optional, inject } from '@angular/core';
 import type { CellposeRunOptions, CropBox, ImageCrop } from '../../contracts/visualizer.contract';
-import { Observable, BehaviorSubject, Subject, of } from 'rxjs';
+import { Observable, BehaviorSubject, Subject, map, of } from 'rxjs';
 import { Image } from 'image-js';
 import { saveAs } from 'file-saver';
 import { Viewer } from 'napari-js';
@@ -47,7 +47,8 @@ import { SamToolService } from '../../toolbar/segmentation/sam-tool.service';
 import { SamPointToolService } from '../../toolbar/segmentation/sam-point-tool.service';
 import { CellSegmentToolService } from '../../toolbar/segmentation/cell-segment-tool.service';
 import { BaseStoreVisualizer } from '../base-store-visualizer';
-import { throwIfAborted } from '../tile-server';
+import { canShareStackWindow, throwIfAborted } from '../tile-server';
+import { inNativeUnits } from './napari-helpers';
 import { SimpleSliceAccessService } from '../simple-slice-access.service';
 import { ZOOM_BUTTON_STEP } from '../osd/osd-zoom';
 import { NAPARI_WHEEL_ZOOM_SPEED } from './napari-zoom';
@@ -140,6 +141,8 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   private lifetime = new AbortController();
   /** What {@link plot} mounted, while it is mounted. */
   private scene: NapariScene | null = null;
+  /** Whether the scene draws a whole stack at once (volume, isosurface, 3D scatter). */
+  private volumeType = false;
   /** Region reconstructions to show in a volume view, kept across re-plots of their image. */
   private regionMeshes: readonly RegionMesh3D[] = [];
   /** The image (file name) {@link regionMeshes} were built from. */
@@ -318,6 +321,8 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
     this.reset();
     // A new image: a stroke or SAM prompt in progress belonged to the old one.
     if (!inPlace) this.canvasTools.resetAll();
+    this.volumeType = isNapari3d(plotType) && !isNapariSurface(plotType);
+    this.tileClient.stackWindow = this.store.currentStackWindow(this.volumeType ? 'volume' : 'image');
     // This plot's scene. A newer plot resets into the next one while this one still awaits, and
     // a superseded plot must not go on to draw (or count image tiles) into the newer scene.
     const scene = this.lifetime.signal;
@@ -819,9 +824,24 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   }
   getHistogram(channelIndex: number, bins: number): IHistogram | null {
     if (!this.viewer) return null;
-    return this.scene?.histogram(channelIndex, bins) ?? null;
+    const h = this.scene?.histogram(channelIndex, bins) ?? null;
+    return h && this.volumeType && this.getStackWindow() ? { ...h, volume: true } : h;
+  }
+  getStackWindow(): boolean | null {
+    if (!this.scene || !canShareStackWindow(this.tileClient.currentDescriptor(this.loaded?.imageInfo)))
+      return null;
+    return this.tileClient.stackWindow;
   }
   getHistogram$(channelIndex: number, bins: number): Observable<IHistogram | null> {
+    const shared = this.getStackWindow();
+    if (this.volumeType && shared !== null) {
+      // The whole volume's voxels, not one slice's. In native units when its slices share a range;
+      // with a range each, no unit fits them all.
+      const h = this.getHistogram(channelIndex, bins);
+      const range =
+        h && shared ? this.tileClient.nativeHistogram$(this.loaded?.imageInfo, 0, channelIndex, bins) : null;
+      return range ? range.pipe(map((native) => inNativeUnits(h!, native))) : of(h);
+    }
     // >8-bit channels: the true native distribution from the server (the displayed pixels are
     // 8-bit, so the client histogram would be clipped). 8-bit channels use the client path.
     return (

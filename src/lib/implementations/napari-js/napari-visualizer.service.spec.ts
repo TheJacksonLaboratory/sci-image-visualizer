@@ -4960,6 +4960,41 @@ describe('NapariVisualizerService', () => {
         done();
       });
 
+      it("asks for one scale over a 16-bit stack's volume, and shows its range as the histogram's", async () => {
+        (globalThis.fetch as jest.Mock).mockImplementation((u: string) => {
+          const url = String(u);
+          if (url.includes('tiles/info')) {
+            const levels = [{ res: 0, width: 64, height: 48 }];
+            const channelInfo = [{ bitDepth: 16 }];
+            return answerJson({ width: 64, height: 48, tileSize: 512, z: 2, channels: 1, channelInfo, levels });
+          }
+          if (url.includes('histogram?')) {
+            return answerJson({
+              ...{ bitDepth: 16, rangeMin: 0, rangeMax: 2, observedMin: -8000, observedMax: 2, binWidth: 1 },
+              ...{ counts: [1, 2, 3], windowMin: -330, windowMax: 3015 },
+            });
+          }
+          return Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(new Blob()) });
+        });
+        const tiles = () => fetchedUrls().filter((u) => u.includes('/tile?') || u.includes('tile?info'));
+
+        const done2d = await plotInto(PlotType.NAPARI_IMAGE);
+        expect(service.getStackWindow()).toBe(false);
+        expect(tiles().some((u) => u.includes('stackWindow'))).toBe(false);
+        done2d();
+
+        (globalThis.fetch as jest.Mock).mockClear();
+        const done = await plotInto(PlotType.NAPARI_VOLUME);
+        expect(service.getStackWindow()).toBe(true);
+        const asked = tiles();
+        expect(asked.length).toBeGreaterThan(0);
+        expect(asked.every((u) => u.includes('stackWindow=true'))).toBe(true);
+        const h = await firstValueFrom(service.getHistogram$(0, 256));
+        expect(h).toMatchObject({ volume: true, windowMin: -330, windowMax: 3015, bitDepth: 16 });
+        expect(h!.bins[0]).toBe(-330);
+        done();
+      });
+
       function answerJson(body: unknown) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
       }

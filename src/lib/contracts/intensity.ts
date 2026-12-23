@@ -38,6 +38,9 @@ export function histogram256(counts: number[]): IHistogram {
  * Returns values from `h.bins` (native units for a native histogram), or `fallback` when
  * the histogram is empty or holds no counts — each caller keeps its own: the 8-bit store
  * falls back to the full byte range, the channel histogram to its slider bounds.
+ *
+ * For a volume's histogram (`h.volume`) `min` is also above the background
+ * ({@link backgroundTop}).
  */
 export function autoWindowFromHistogram(
   h: IHistogram,
@@ -71,5 +74,33 @@ export function autoWindowFromHistogram(
       break;
     }
   }
+  if (h.volume) {
+    const top = backgroundTop(h.counts);
+    if (top !== null && h.bins[top] > min && h.bins[top] < max) min = h.bins[top];
+  }
   return [min, max];
+}
+
+/** The least share of the voxels one bin must hold to be taken for the background. */
+const BACKGROUND_SHARE = 0.05;
+/** The share of the voxels below which the noise under the background is ignored. */
+const BACKGROUND_NOISE_TAIL = 0.005;
+
+/**
+ * The bin where a volume's background ends, or null when it has none above black. A signed volume's
+ * background (0, say) lies above its lowest values, so it is drawn grey, and a volume adds it up
+ * into haze. The background is the fullest bin; its noise reaches as far above it as below.
+ */
+function backgroundTop(counts: readonly number[]): number | null {
+  let total = 0;
+  let mode = 0;
+  counts.forEach((c, i) => {
+    total += c;
+    if (c > counts[mode]) mode = i;
+  });
+  if (mode === 0 || mode >= counts.length / 2 || counts[mode] < total * BACKGROUND_SHARE) return null;
+  let acc = 0;
+  let low = 0;
+  while (low < mode && (acc += counts[low]) <= total * BACKGROUND_NOISE_TAIL) low++;
+  return 2 * mode - low + 1;
 }
