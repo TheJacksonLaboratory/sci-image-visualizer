@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { SharedModule } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
+import { DialogFrontOnClickDirective } from '../../visualizer/dialog-front-on-click.directive';
 import { InputTextModule } from 'primeng/inputtext';
 import { ProgressBarModule } from 'primeng/progressbar';
 
@@ -14,7 +15,15 @@ import { ProgressBarModule } from 'primeng/progressbar';
  */
 @Component({
   selector: 'region-save-regions-dialog',
-  imports: [FormsModule, SharedModule, ButtonModule, DialogModule, InputTextModule, ProgressBarModule],
+  imports: [
+    FormsModule,
+    SharedModule,
+    ButtonModule,
+    DialogModule,
+    DialogFrontOnClickDirective,
+    InputTextModule,
+    ProgressBarModule,
+  ],
   templateUrl: './save-regions-dialog.component.html',
   // PrimeNG 18 dropped its .p-error utility; the same red as an invalid field's text.
   styles: ['.overwrite-warning { color: var(--p-form-field-invalid-placeholder-color, #d9362b); }'],

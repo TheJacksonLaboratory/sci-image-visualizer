@@ -45,6 +45,8 @@ file was added.
   it used to get the class "legend", which showed as an empty class in the Region Editor (#155).
 - Switching plot type between Image and Heatmap on the same image keeps the part of the image on screen, so
   regions drawn in one view are where you left them in the other. Each view used to open on its own view (#155).
+- Clicking an open dialog brings it in front of the others. Overlapping dialogs used to stay in the order they
+  were opened, so one opened earlier could not be brought back to the front (#155).
 
 ## [0.25.0] — 2026-12-22
 

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from 
 import { SharedModule } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
+import { DialogFrontOnClickDirective } from '../../visualizer/dialog-front-on-click.directive';
 
 import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker.component';
 
@@ -18,7 +19,7 @@ export interface ClassColorEdit {
  */
 @Component({
   selector: 'region-color-dialog',
-  imports: [SharedModule, ButtonModule, DialogModule, HexColorPickerComponent],
+  imports: [SharedModule, ButtonModule, DialogModule, DialogFrontOnClickDirective, HexColorPickerComponent],
   templateUrl: './region-color-dialog.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
