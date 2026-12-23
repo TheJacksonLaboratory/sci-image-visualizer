@@ -22,11 +22,21 @@ file was added.
   2D and the napari-js image too; they were only in the Image view and the slice editor. A double-click now
   also closes a polygon in the Image view, as it already did in napari-js. New
   `ICoordinateTransform.dataToClient` (optional) and `VERTEX_CANVAS_TOOL_IDS`.
+- The **brush** shows its diameter as a red circle around the pointer, following the size and the zoom
+  (#148).
 
 ### Changed
 
 - Shortcuts: **P** is now **Draw a polyline** (was **L**), **L** **Draw a line**, and **H** **Pan** (was **P**)
   (#153).
+- The **brush** extends and merges regions only from a selected region: a stroke that starts inside a
+  selected region extends it and merges the regions it paints over (a region that only overlapped the
+  selected one is kept). Any other stroke, including one started on a
+  region that isn't selected, is a new region of its own that may overlap others, and the regions it crosses
+  are left as they are. The region being painted stays active until another tool is picked, so the next
+  stroke started inside it continues it. Shift-erasing works on any region under the pointer. Painting a
+  pixel-classification class keeps the earlier behaviour: its strokes extend and merge the class's scribbles
+  without a selection (#148).
 
 ### Fixed
 
@@ -48,6 +58,10 @@ file was added.
   regions drawn in one view are where you left them in the other. Each view used to open on its own view (#155).
 - Clicking an open dialog brings it in front of the others. Overlapping dialogs used to stay in the order they
   were opened, so one opened earlier could not be brought back to the front (#155).
+- Regions drawn or painted past the image's edge stop at it, in the Image, Heatmap and Contour views: a
+  rectangle, line, polyline, freeform or polygon is cut at the edge (one region per part on the image), a
+  brush or wand stroke is cleared off the image, and a shape wholly off the image draws nothing (#148). New
+  `RegionStore.setDrawExtent` / `addDrawnRegion` and `CanvasToolHost.getDrawExtent`.
 
 ## [0.25.0] — 2026-12-22
 

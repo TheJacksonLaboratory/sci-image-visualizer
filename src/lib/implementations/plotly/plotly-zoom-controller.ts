@@ -64,6 +64,9 @@ export class PlotlyZoomController {
   private cropToken = 0;
   private cropRequest: Subscription | null = null;
   private pendingCrop = false;
+  /** The crop holds the loading spinner: from its request until its render settles, so a
+   *  cancel during the render still clears it. */
+  private cropLoading = false;
 
   constructor(
     private readonly host: PlotlyZoomHost,
@@ -105,8 +108,9 @@ export class PlotlyZoomController {
     this.cropToken++;
     this.cropRequest?.unsubscribe();
     this.cropRequest = null;
-    if (!this.pendingCrop) return;
     this.pendingCrop = false;
+    if (!this.cropLoading) return;
+    this.cropLoading = false;
     this.state.setImageLoading(false);
   }
 
@@ -260,6 +264,7 @@ export class PlotlyZoomController {
     const token = this.cropToken;
     const live = () => token === this.cropToken;
     this.pendingCrop = true;
+    this.cropLoading = true;
     this.state.setImageLoading(true);
     this.state.setZoom(true);
     const request = this.tiles.zoomOnRegion(rect, screen, this.host.zIndex()).subscribe({
@@ -269,7 +274,8 @@ export class PlotlyZoomController {
           const ratios = [rect.width / image.width, rect.height / image.height];
           const current = live() && this.host.fileName() === reqName && this.host.isCurrentRender(gen);
           if (!current || !this.gd()?._fullLayout) {
-            if (live()) this.pendingCrop = false;
+            // Another file or render took over the plot (and its loading state).
+            if (live()) this.pendingCrop = this.cropLoading = false;
             return;
           }
           this.pendingCrop = false;
@@ -288,8 +294,10 @@ export class PlotlyZoomController {
           );
           rendered.then(() => {
             image = null;
-            // Fit to view during the render: it re-plots the whole image; leave its range alone.
+            // Cancelled during the render (Fit to view, reset, a newer crop): cancelCrop already
+            // cleared the loading this crop held, and a newer crop now holds it; leave both alone.
             if (!live()) return;
+            this.cropLoading = false;
             this.state.setImageCached(true);
             this.state.setImageLoading(false);
             if (reapplyRange) this.relayout(imageSize);
@@ -298,7 +306,7 @@ export class PlotlyZoomController {
       },
       error: (err) => {
         if (!live()) return;
-        this.pendingCrop = false;
+        this.pendingCrop = this.cropLoading = false;
         const msg = err?.error?.message || err?.message || err?.statusText || String(err);
         console.error('Error occured when zooming', err);
         this.messages.add({

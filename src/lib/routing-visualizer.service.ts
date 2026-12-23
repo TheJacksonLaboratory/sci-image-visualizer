@@ -7,7 +7,7 @@ import { resolveColormap } from 'napari-js';
 import { IImageInfo, IImageMetadata } from './contracts/image.contract';
 import { Polygon, Region } from './models/region';
 import { ClassPreset, PresetSet } from './models/class-preset';
-import { PlotlyService } from './implementations/plotly/plotly.service';
+import { PlotlyService, isPlotlyImageAligned } from './implementations/plotly/plotly.service';
 import { OpenSeadragonVisualizerService } from './implementations/osd/openseadragon-visualizer.service';
 import {
   PlotType,
@@ -311,6 +311,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     return t === PlotType.IMAGE;
   }
 
+  /** Whether regions drawn in `t` are in the image's pixels: the Image views and Plotly's
+   *  image-aligned 2D types (Heatmap, Contour, …). */
+  private drawsInImagePixels(t: PlotType): boolean {
+    return t === PlotType.IMAGE || t === PlotType.NAPARI_IMAGE || isPlotlyImageAligned(t);
+  }
+
   /** The 2D napari types (image, region-centroid scatter, spatial omics) — a 2D fallback chain
    *  (OSD, then Plotly).
    *
@@ -464,6 +470,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     // this inside its own plot(), but OSD doesn't, so drive it here. Idempotent
     // for the same image, so it's safe to call on every (re)plot.
     this.plotly.setActiveImage(imageInfo);
+    // Regions drawn past the image's edge stop there (#148): in the 2D views whose coordinates
+    // are the image's pixels; elsewhere (spatial omics, 3D) nothing is clipped.
+    const [w, h] = imageInfo?.trueImageSize ?? [];
+    this.regionStore.setDrawExtent(
+      w > 0 && h > 0 && this.drawsInImagePixels(plotType) ? { x0: 0, y0: 0, x1: w, y1: h } : null,
+    );
     const next = this.imageBackend();
     // Switching backend on the same image (Image ↔ Heatmap, say) keeps the part of the
     // image on screen, so regions drawn in one view are where the user left them in the

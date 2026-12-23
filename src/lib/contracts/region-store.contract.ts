@@ -24,6 +24,11 @@ export interface IRegionEditApi {
    *  Returns the assigned id. */
   addRegion(region: Region): number;
 
+  /** Add a region a drawing tool made, clipped to the image's extent: one region per part on the
+   *  image, none when it is wholly off it (sci-image-visualizer#148). One undo step; the new
+   *  regions are selected. Returns their ids. */
+  addDrawnRegion(region: Region): number[];
+
   /** Remove the region with this id (and drop it from the selection). */
   removeRegion(id: number): void;
 

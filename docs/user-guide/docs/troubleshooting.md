@@ -118,7 +118,7 @@ class.
 ### The brush or eraser seems larger when zoomed out
 
 The size sliders are applied to the pixels being displayed. Zoom to the scale you want to work at before
-painting.
+painting; the brush's and the eraser's red circle shows their size at the current zoom.
 
 ### Undo does not go back far enough
 
