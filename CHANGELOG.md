@@ -44,6 +44,9 @@ file was added.
   stroke started inside it continues it. Shift-erasing works on any region under the pointer. Painting a
   pixel-classification class keeps the earlier behaviour: its strokes extend and merge the class's scribbles
   without a selection (#148).
+- The browser segmentation tools (SAM, µSAM2, micro-sam, patho-sam) log only onnxruntime-web's errors to the
+  browser console. Its warnings were notes, such as "Some nodes were not assigned to the preferred execution
+  providers" for every model loaded on WebGPU, where it runs shape calculations on the CPU on purpose.
 
 ### Fixed
 

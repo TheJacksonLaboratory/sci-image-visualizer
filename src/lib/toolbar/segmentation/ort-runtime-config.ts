@@ -30,3 +30,14 @@ export function setOrtWasmBase(base: string): void {
 export function getOrtWasmBase(): string {
   return ortWasmBase;
 }
+
+/**
+ * onnxruntime-web logs only errors. Its warnings are notes, not problems: on WebGPU every session
+ * logs that some nodes run on the CPU (ORT puts shape calculations there on purpose). The runtime
+ * level (`ort.env.logLevel`, {@link ORT_LOG_LEVEL}) does not reach a session's own logger, which
+ * defaults to warnings, so every session is created with {@link ORT_SESSION_LOG} as well.
+ */
+export const ORT_LOG_LEVEL = 'error' as const;
+
+/** Session options for errors-only logging (severity 3); spread into each session's options. */
+export const ORT_SESSION_LOG = { logSeverityLevel: 3 } as const;

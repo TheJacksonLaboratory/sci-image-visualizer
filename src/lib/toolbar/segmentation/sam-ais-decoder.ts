@@ -2,6 +2,7 @@ import * as ort from 'onnxruntime-web';
 
 import type { SamDecoderSegmentParams } from '../../contracts/sam.contract';
 import { decoderInstanceSegmentation } from '../micro-sam/decoder-postprocess';
+import { ORT_SESSION_LOG } from './ort-runtime-config';
 import { fetchModel, sam1FeatureMap, type CoreEmbedding } from './sam-onnx-core';
 import { planeToImage } from './sam2-onnx-core';
 
@@ -28,7 +29,9 @@ export class AisDecoderLoader {
   get(onProgress?: (fraction: number) => void): Promise<ort.InferenceSession> {
     if (!this.session) {
       this.session = fetchModel(this.url, onProgress, this.revision)
-        .then((buf) => ort.InferenceSession.create(buf, { executionProviders: this.providers }))
+        .then((buf) =>
+          ort.InferenceSession.create(buf, { executionProviders: this.providers, ...ORT_SESSION_LOG }),
+        )
         .catch((err) => {
           this.session = null; // a failed download is tried again next time
           throw err;

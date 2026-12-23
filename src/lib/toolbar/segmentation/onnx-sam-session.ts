@@ -23,7 +23,7 @@ import { AisDecoderLoader, segmentWithAisDecoder } from './sam-ais-decoder';
 import { fetchModel, runEncoder, runDecoder, sam1FeatureMap, type CoreEmbedding } from './sam-onnx-core';
 import type { Sam2Checkpoint, Sam2Engine } from './sam2-engine';
 import { sam2Request } from './sam-model-registry';
-import { getOrtWasmBase } from './ort-runtime-config';
+import { getOrtWasmBase, ORT_LOG_LEVEL, ORT_SESSION_LOG } from './ort-runtime-config';
 import { PendingCalls, WorkerReply, abortError } from './pending-calls';
 
 /**
@@ -81,6 +81,7 @@ export class OnnxSamSession implements ISamStackSession, ISamDecoderSession {
 
     if (this.mode === 'inproc') {
       ort.env.wasm.wasmPaths = getOrtWasmBase();
+      ort.env.logLevel = ORT_LOG_LEVEL;
       if (sam2) {
         const { Sam2Engine } = await import('./sam2-engine');
         this.sam2 = await Sam2Engine.load({ ...sam2, encoderProviders: eps }, onProgress);
@@ -89,8 +90,11 @@ export class OnnxSamSession implements ISamStackSession, ISamDecoderSession {
       } else {
         const encBuf = await fetchModel(model.encoderUrl, onProgress, model.revision);
         const decBuf = await fetchModel(model.decoderUrl, undefined, model.revision);
-        this.encoder = await ort.InferenceSession.create(encBuf, { executionProviders: eps });
-        this.decoder = await ort.InferenceSession.create(decBuf, { executionProviders: ['wasm'] });
+        this.encoder = await ort.InferenceSession.create(encBuf, { executionProviders: eps, ...ORT_SESSION_LOG });
+        this.decoder = await ort.InferenceSession.create(decBuf, {
+          executionProviders: ['wasm'],
+          ...ORT_SESSION_LOG,
+        });
         this.instanceDecoder = model.aisDecoderUrl
           ? new AisDecoderLoader(model.aisDecoderUrl, model.revision, ['wasm'])
           : null;

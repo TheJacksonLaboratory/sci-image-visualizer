@@ -3,6 +3,7 @@ import { LruCache } from 'napari-js';
 import * as ort from 'onnxruntime-web';
 
 import { AisDecoderLoader, segmentWithAisDecoder } from './sam-ais-decoder';
+import { ORT_LOG_LEVEL, ORT_SESSION_LOG } from './ort-runtime-config';
 import { fetchModel, runEncoder, runDecoder, sam1FeatureMap, type CoreEmbedding } from './sam-onnx-core';
 import { Sam2Engine, type Sam2Checkpoint } from './sam2-engine';
 
@@ -57,6 +58,7 @@ function post(msg: any, transfer: Transferable[] = []): void {
 
 async function onLoad(msg: any): Promise<void> {
   ort.env.wasm.wasmPaths = msg.wasmPaths;
+  ort.env.logLevel = ORT_LOG_LEVEL;
   inputSize = msg.inputSize || 1024;
   const hasGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
   const eps: string[] =
@@ -73,8 +75,8 @@ async function onLoad(msg: any): Promise<void> {
   }
   const encBuf = await fetchModel(msg.encoderUrl, progress, msg.revision);
   const decBuf = await fetchModel(msg.decoderUrl, undefined, msg.revision);
-  encoder = await ort.InferenceSession.create(encBuf, { executionProviders: eps });
-  decoder = await ort.InferenceSession.create(decBuf, { executionProviders: ['wasm'] });
+  encoder = await ort.InferenceSession.create(encBuf, { executionProviders: eps, ...ORT_SESSION_LOG });
+  decoder = await ort.InferenceSession.create(decBuf, { executionProviders: ['wasm'], ...ORT_SESSION_LOG });
   // The instance decoder runs on the GPU when there is one, whatever the encoder's providers.
   aisDecoder = msg.aisDecoderUrl
     ? new AisDecoderLoader(msg.aisDecoderUrl, msg.revision, hasGpu ? ['webgpu', 'wasm'] : ['wasm'])

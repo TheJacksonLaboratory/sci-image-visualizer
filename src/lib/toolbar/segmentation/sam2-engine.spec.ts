@@ -46,19 +46,20 @@ describe('Sam2Engine.load', () => {
     expect(optionsOf('vision_encoder')).toEqual({
       executionProviders: ['webgpu', 'wasm'],
       graphOptimizationLevel: 'disabled',
+      logSeverityLevel: 3, // errors only: no note about CPU nodes per session
     });
-    const gpu = { executionProviders: ['webgpu', 'wasm'] };
+    const gpu = { executionProviders: ['webgpu', 'wasm'], logSeverityLevel: 3 };
     expect(optionsOf('mask_decoder')).toEqual(gpu);
     expect(optionsOf('memory_attention')).toEqual(gpu);
     expect(optionsOf('memory_encoder')).toEqual(gpu);
     expect(optionsOf('unisam2_decoder')).toEqual(gpu);
-    expect(optionsOf('single_mask_decoder')).toEqual({ executionProviders: ['wasm'] });
+    expect(optionsOf('single_mask_decoder')).toEqual({ executionProviders: ['wasm'], logSeverityLevel: 3 });
   });
 
   it('runs the propagation graphs on graphProviders when given', async () => {
     await Sam2Engine.load({ ...files, encoderProviders: ['webgpu', 'wasm'], graphProviders: ['wasm'] });
-    expect(optionsOf('memory_attention')).toEqual({ executionProviders: ['wasm'] });
-    expect(optionsOf('mask_decoder')).toEqual({ executionProviders: ['wasm'] });
+    expect(optionsOf('memory_attention')).toEqual({ executionProviders: ['wasm'], logSeverityLevel: 3 });
+    expect(optionsOf('mask_decoder')).toEqual({ executionProviders: ['wasm'], logSeverityLevel: 3 });
     expect(optionsOf('vision_encoder')?.executionProviders).toEqual(['webgpu', 'wasm']);
   });
 });
@@ -84,7 +85,10 @@ describe('Sam2Graph', () => {
     const g = await Sam2Graph.create('head', new ArrayBuffer(4), ['webgpu', 'wasm']);
     expect(g.onGpu).toBe(true);
     await expect(g.run({})).resolves.toEqual({ y: 'ok' });
-    expect(create).toHaveBeenLastCalledWith(expect.anything(), { executionProviders: ['wasm'] });
+    expect(create).toHaveBeenLastCalledWith(expect.anything(), {
+      executionProviders: ['wasm'],
+      logSeverityLevel: 3,
+    });
     expect(g.onGpu).toBe(false);
     await g.run({});
     expect(gpu.run).toHaveBeenCalledTimes(1);
