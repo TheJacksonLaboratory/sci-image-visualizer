@@ -1,4 +1,5 @@
 import { IViewportHost, IRegionDataHost } from '../../contracts/coordinate-transform.contract';
+import type { ClipRect } from '../../geometry/clip-to-rect';
 import type { CanvasToolId } from '../../contracts/display-types';
 import type { CachedFrame } from './frame-pixels';
 
@@ -54,6 +55,8 @@ export interface CanvasToolHost extends IViewportHost, IRegionDataHost {
   getFileName(): string | undefined;
   /** Default stroke colour for new shapes. */
   getShapeColor(): string;
+  /** The image's extent (data coords) painted regions are clipped to; null: not clipped (#148). */
+  getDrawExtent?(): ClipRect | null;
   /**
    * Zoom-to-box: an overlay-pixel point (relative to the overlay container's
    * top-left) in the backend's data coordinates.

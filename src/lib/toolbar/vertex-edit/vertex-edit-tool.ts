@@ -13,7 +13,7 @@ export interface VertexEditTarget {
   getRegions(): Region[];
   getSelectedShapeIndices(): number[];
   getShapeColor(): string;
-  addRegion(region: Region): number;
+  addDrawnRegion(region: Region): number[];
   addVertex(id: number, segIndex: number, x: number, y: number): void;
   addHoleVertex(id: number, holeIndex: number, segIndex: number, x: number, y: number): void;
   deleteVertex(id: number, index: number): void;
@@ -168,7 +168,7 @@ export class VertexEditTool implements ICanvasTool {
     region.color = this.target.getShapeColor();
     region.label = 'Region';
     region.filename = this.host.getFileName();
-    this.target.addRegion(region);
+    this.target.addDrawnRegion(region); // clipped to the image (#148)
   }
 
   /** addpoint: insert a vertex on the selected polygon's edge nearest the click. */

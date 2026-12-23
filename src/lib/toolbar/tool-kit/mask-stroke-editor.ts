@@ -1,4 +1,5 @@
 import { BBoxMask, MAX_RASTER_PIXELS, masksOverlap, rasterizePolygon, unionMasks } from '../../geometry/raster';
+import type { ClipRect } from '../../geometry/clip-to-rect';
 import { pointInPolygonWithHoles, ringBounds } from '../../geometry/ring';
 import { maskToPolygons } from '../../geometry/contour';
 import { IRegionDataHost } from '../../contracts/coordinate-transform.contract';
@@ -36,6 +37,9 @@ export interface StrokeCommitOptions {
   editPatch?: Partial<Region>;
   /** Class label given to an edited region that has none, so tool output is never unlabeled. */
   defaultLabel: string;
+  /** The image's extent (data coords): the stroke is cleared outside it first, so a region
+   *  painted past the image's edge stops there (#148). Null / absent: not clipped. */
+  extent?: ClipRect | null;
 }
 
 /**
@@ -118,6 +122,28 @@ export class MaskStrokeEditor {
   syncFrame(frame: MatrixFrame): void {
     if (this.stroke && this.frameSig !== frame.sig) this.reset();
     this.frameSig = frame.sig;
+  }
+
+  /** Clear the stroke's pixels whose centre lies outside `extent` (data coords). */
+  clearOutside(extent: ClipRect, frame: MatrixFrame): void {
+    const s = this.stroke;
+    if (!s) return;
+    const [ax, bx] = [frame.toMatrixX(extent.x0), frame.toMatrixX(extent.x1)];
+    const [ay, by] = [frame.toMatrixY(extent.y0), frame.toMatrixY(extent.y1)];
+    const mx0 = Math.min(ax, bx);
+    const mx1 = Math.max(ax, bx);
+    const my0 = Math.min(ay, by);
+    const my1 = Math.max(ay, by);
+    // Nothing to clear when the stroke's box is inside the extent.
+    if (s.bx >= mx0 && s.bx + s.bw <= mx1 && s.by >= my0 && s.by + s.bh <= my1) return;
+    for (let y = 0; y < s.bh; y++) {
+      const cy = s.by + y + 0.5;
+      const rowOut = cy < my0 || cy > my1;
+      for (let x = 0; x < s.bw; x++) {
+        const cx = s.bx + x + 0.5;
+        if (rowOut || cx < mx0 || cx > mx1) s.mask[y * s.bw + x] = 0;
+      }
+    }
   }
 
   /** True if matrix point (mx, my) is painted in the stroke. */
@@ -237,6 +263,7 @@ export class MaskStrokeEditor {
   commit(regions: Region[], frame: MatrixFrame, host: IRegionDataHost, opts: StrokeCommitOptions): void {
     const s = this.stroke;
     if (!s) return;
+    if (opts.extent) this.clearOutside(opts.extent, frame);
     const pieces = maskToPolygons(s.mask, s.bw, s.bh, s.bx, s.by)
       .filter((p) => p.xpoints.length >= 3)
       .map((p) => {

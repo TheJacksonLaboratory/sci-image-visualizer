@@ -871,7 +871,8 @@ export class OsdRegionOverlay implements IRegionOverlay {
     // Default class/annotation name, matching the Plotly backend and the Region
     // Editor's "Add" actions so a freshly drawn region isn't unlabeled.
     if (region.label == null) region.label = 'Region';
-    this.store.addRegion(region);
+    // Clipped to the image: a shape drawn past its edge stops there (#148).
+    this.store.addDrawnRegion(region);
     this.redraw();
   }
 

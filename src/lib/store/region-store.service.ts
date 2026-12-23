@@ -4,6 +4,7 @@ import { distinctUntilChanged, map } from 'rxjs/operators';
 
 import { IImageInfo } from '../contracts/image.contract';
 import { Region, Rectangle, Polygon, MultiPolygon, hydrateBounds } from '../models/region';
+import type { ClipRect } from '../geometry/clip-to-rect';
 import {
   GeoJsonFeature,
   downloadGeoJson,
@@ -17,6 +18,7 @@ import { IRegionStore, RegionPolygons, RegionPolygonsOptions } from '../contract
 import { IRegionEditApi, IRegionSourceApi } from '../contracts/region-store.contract';
 import { applyPresetColors, colorForLabel, presetKey } from './class-color.util';
 import {
+  clipBoundsToRect,
   cloneBounds,
   makePolygon,
   rectToRing,
@@ -616,6 +618,9 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
    * snapshot is the array itself: every operation replaces `regions` (and any
    * region it edits) rather than changing them, so it never changes after this.
    */
+  /** See {@link setDrawExtent}. */
+  private drawExtent: ClipRect | null = null;
+
   private recordUndoSnapshot(): void {
     this.history.record(this.snapshot());
   }
@@ -650,22 +655,59 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
   // ── IRegionEditApi: structural edits ───────────────────────────────────
 
   addRegion(region: Region): number {
+    return this.addRegionsAsOneStep([region])[0];
+  }
+
+  /**
+   * The extent drawn regions are clipped to (level-0 image px), set from the plotted image, or
+   * null where the view's coordinates are not the image's pixels (spatial omics, 3D) (#148).
+   */
+  setDrawExtent(extent: ClipRect | null): void {
+    this.drawExtent = extent;
+  }
+
+  getDrawExtent(): ClipRect | null {
+    return this.drawExtent;
+  }
+
+  /**
+   * Add a region a drawing tool made, clipped to the {@link setDrawExtent | draw extent}: the
+   * part on the image, one region per part when it leaves the image and comes back, nothing when
+   * it is wholly off it (#148). One undo step; the new regions are selected. Their ids, [] when
+   * none was on the image.
+   */
+  addDrawnRegion(region: Region): number[] {
+    const parts = this.drawExtent ? clipBoundsToRect(region.bounds, this.drawExtent) : [region.bounds];
+    if (!parts.length) return [];
+    const regions = parts.map((bounds, i) => {
+      // The first part is the caller's instance; the others copy its class, colour and file.
+      const r = i === 0 ? region : Object.assign(new Region(), region, { id: undefined, name: undefined });
+      r.bounds = bounds;
+      return r;
+    });
+    return this.addRegionsAsOneStep(regions);
+  }
+
+  /** Add `regions` as one undo step, minting ids and names, and select them. */
+  private addRegionsAsOneStep(regions: Region[]): number[] {
     this.recordUndoSnapshot();
-    if (region.id == null) region.id = this.nextId++;
-    if (region.name == null) region.name = `shape${region.id}`;
-    region.bounds = hydrateBounds(region.bounds); // jit-ui#124
-    // A region drawn on a stack belongs to the slice currently displayed, so
-    // it saves/reloads on that slice (jit-ui#93). No-op for single-plane images
-    // (the display slice stays 0).
-    if (this.scope.stackMode) region.z = this.scope.displaySlice;
-    // The caller's instance becomes the stored one (completed in place).
-    const [stored] = this.withClassificationColors([region], () => true);
-    this.regions = [...this.regions, stored];
-    this.selection.replace([stored.id]);
+    const stored = regions.map((region) => {
+      if (region.id == null) region.id = this.nextId++;
+      if (region.name == null) region.name = `shape${region.id}`;
+      region.bounds = hydrateBounds(region.bounds); // jit-ui#124
+      // A region drawn on a stack belongs to the slice currently displayed, so
+      // it saves/reloads on that slice (jit-ui#93). No-op for single-plane images
+      // (the display slice stays 0).
+      if (this.scope.stackMode) region.z = this.scope.displaySlice;
+      // The caller's instance becomes the stored one (completed in place).
+      return this.withClassificationColors([region], () => true)[0];
+    });
+    this.regions = [...this.regions, ...stored];
+    this.selection.replace(stored.map((r) => r.id));
     this.syncCache();
     this.emitSelection();
     this.emit();
-    return stored.id;
+    return stored.map((r) => r.id);
   }
 
   removeRegion(id: number): void {

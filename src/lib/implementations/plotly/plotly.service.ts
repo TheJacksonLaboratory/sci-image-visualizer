@@ -91,6 +91,13 @@ interface FramePlot {
   inPlace?: boolean;
 }
 
+/** Whether Plotly lays plot type `type` out on image-aligned 2D axes (Heatmap, Contour, …). */
+export function isPlotlyImageAligned(type: PlotType | null | undefined): boolean {
+  if (!type) return false;
+  const impl = PLOTLY_PLOT_TYPE_IMPLS[type];
+  return impl ? impl.layoutKind === '2d-image' : type === PlotType.HEATMAP;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -270,6 +277,7 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
       getRegions: () => this.regionStore.getRegions(),
       setRegions: (regions) => this.setRegions(regions),
       getCachedImageData: () => this.getCachedImageData(),
+      getDrawExtent: () => this.regionStore.getDrawExtent(),
       getActiveFrameIndex: () => this.activeFrameIndex(),
       getOverlayContainer: () => this.getOverlayContainer(),
       getCoordinateTransform: () => this.getCoordinateTransform(),
@@ -684,9 +692,7 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
 
   /** Whether `type` (default: the selected one) lays the image out on image-aligned 2D axes. */
   private isImageAligned(type: PlotType | null = this.plotType): boolean {
-    if (!type) return false;
-    const impl = PLOTLY_PLOT_TYPE_IMPLS[type];
-    return impl ? impl.layoutKind === '2d-image' : type === PlotType.HEATMAP;
+    return isPlotlyImageAligned(type);
   }
 
   /** The image area on screen (level-0 px, clamped to the image), from the axis ranges;

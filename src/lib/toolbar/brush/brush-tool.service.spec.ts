@@ -392,6 +392,107 @@ function bbox(r: Region): { x0: number; y0: number; x1: number; y1: number } {
 
 /** The brush twin of the wand's RT-2 specs: a stroke kept across mouseup must not
  *  re-commit a region that was undone, deleted or replaced outside the tool. */
+describe('BrushTool — merging, clipping and the size circle (#148)', () => {
+  let tool: BrushTool;
+
+  beforeEach(() => (tool = new BrushTool()));
+
+  afterEach(() => {
+    tool.deactivate();
+    document.body.innerHTML = '';
+    jest.restoreAllMocks();
+  });
+
+  it('a stroke started off any region crosses two regions without merging them: a third region', () => {
+    const a = boxRegion(15, 5, 22, 55, 7);
+    const b = boxRegion(38, 5, 45, 55, 8);
+    const { host, container, state } = makeHost({ regions: [a, b] });
+    tool.activate(host, { size: 6 });
+    const canvas = cv(container);
+
+    canvas.dispatchEvent(mouse('pointerdown', 5, 30));
+    canvas.dispatchEvent(mouse('pointermove', 55, 30));
+
+    expect(state.regions).toHaveLength(3);
+    expect(state.regions.find((r) => r.id === 7)?.bounds).toBe(a.bounds);
+    expect(state.regions.find((r) => r.id === 8)?.bounds).toBe(b.bounds);
+    const stroke = state.regions.find((r) => r.id !== 7 && r.id !== 8)!;
+    const xs = (stroke.bounds as Polygon).xpoints;
+    expect(Math.min(...xs)).toBeLessThan(10);
+    expect(Math.max(...xs)).toBeGreaterThan(50); // across both regions
+  });
+
+  it('extending that new region later still merges nothing', () => {
+    const b = boxRegion(38, 5, 45, 55, 8);
+    const { host, container, state } = makeHost({ regions: [b] });
+    tool.activate(host, { size: 6 });
+    const canvas = cv(container);
+    canvas.dispatchEvent(mouse('pointerdown', 5, 30));
+    canvas.dispatchEvent(mouse('pointerup', 20, 30));
+    canvas.dispatchEvent(mouse('pointerdown', 6, 30)); // inside the new stroke: extends it
+    canvas.dispatchEvent(mouse('pointermove', 55, 30));
+
+    expect(state.regions).toHaveLength(2);
+    expect(state.regions.find((r) => r.id === 8)?.bounds).toBe(b.bounds);
+  });
+
+  it('a stroke started inside a region extends it and still folds in the regions it reaches', () => {
+    const a = boxRegion(15, 5, 22, 55, 7);
+    const b = boxRegion(38, 5, 45, 55, 8);
+    const { host, container, state } = makeHost({ regions: [a, b] });
+    tool.activate(host, { size: 6 });
+    const canvas = cv(container);
+
+    canvas.dispatchEvent(mouse('pointerdown', 18, 30)); // inside A: A is the active region
+    canvas.dispatchEvent(mouse('pointermove', 55, 30));
+
+    expect(state.regions).toHaveLength(1);
+    expect(state.regions[0].id).toBe(7);
+  });
+
+  it('a stroke painted past the image edge stops at it', () => {
+    const { host, container, state } = makeHost({ cached: cached(60, 60) });
+    host.getDrawExtent = () => ({ x0: 0, y0: 0, x1: 40, y1: 40 });
+    tool.activate(host, { size: 6 });
+    const canvas = cv(container);
+
+    canvas.dispatchEvent(mouse('pointerdown', 30, 30));
+    canvas.dispatchEvent(mouse('pointermove', 55, 30));
+
+    const p = state.regions[0].bounds as Polygon;
+    expect(Math.max(...p.xpoints)).toBeLessThanOrEqual(40);
+    expect(Math.max(...p.xpoints)).toBeGreaterThanOrEqual(39);
+  });
+
+  it('draws its diameter as a red circle around the pointer, and hides it when the pointer leaves', () => {
+    const ctx = {
+      clearRect: jest.fn(),
+      save: jest.fn(),
+      restore: jest.fn(),
+      setTransform: jest.fn(),
+      beginPath: jest.fn(),
+      arc: jest.fn(),
+      stroke: jest.fn(),
+      setLineDash: jest.fn(),
+    } as Record<string, jest.Mock>;
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);
+    const { host, container } = makeHost();
+    tool.activate(host, { size: 12 });
+    const canvas = cv(container);
+
+    canvas.dispatchEvent(mouse('pointermove', 30, 20, { buttons: 0 })); // hover, no paint
+    expect(ctx['arc']).toHaveBeenLastCalledWith(30, 20, 6, 0, Math.PI * 2); // radius = size / 2
+
+    tool.setSize(20);
+    expect(ctx['arc']).toHaveBeenLastCalledWith(30, 20, 10, 0, Math.PI * 2);
+
+    ctx['arc'].mockClear();
+    canvas.dispatchEvent(new MouseEvent('pointerleave', { clientX: 70, clientY: 20 }));
+    expect(ctx['clearRect']).toHaveBeenCalled();
+    expect(ctx['arc']).not.toHaveBeenCalled();
+  });
+});
+
 describe('BrushTool — a stale stroke never resurrects a region (RT-2)', () => {
   let tool: BrushTool;
 

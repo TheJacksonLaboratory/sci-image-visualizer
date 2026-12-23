@@ -22,11 +22,16 @@ file was added.
   2D and the napari-js image too; they were only in the Image view and the slice editor. A double-click now
   also closes a polygon in the Image view, as it already did in napari-js. New
   `ICoordinateTransform.dataToClient` (optional) and `VERTEX_CANVAS_TOOL_IDS`.
+- The **brush** shows its diameter as a red circle around the pointer, following the size and the zoom
+  (#148).
 
 ### Changed
 
 - Shortcuts: **P** is now **Draw a polyline** (was **L**), **L** **Draw a line**, and **H** **Pan** (was **P**)
   (#153).
+- The **brush** no longer merges regions when no region is active: a stroke that starts away from any region
+  is a new region of its own, and the regions it crosses are left as they are. A stroke that starts inside a
+  region still extends it and merges what it grows into (#148).
 
 ### Fixed
 
@@ -48,6 +53,10 @@ file was added.
   regions drawn in one view are where you left them in the other. Each view used to open on its own view (#155).
 - Clicking an open dialog brings it in front of the others. Overlapping dialogs used to stay in the order they
   were opened, so one opened earlier could not be brought back to the front (#155).
+- Regions drawn or painted past the image's edge stop at it, in the Image, Heatmap and Contour views: a
+  rectangle, line, polyline, freeform or polygon is cut at the edge (one region per part on the image), a
+  brush or wand stroke is cleared off the image, and a shape wholly off the image draws nothing (#148). New
+  `RegionStore.setDrawExtent` / `addDrawnRegion` and `CanvasToolHost.getDrawExtent`.
 
 ## [0.25.0] — 2026-12-22
 

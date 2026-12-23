@@ -6,7 +6,7 @@ import { VIZ_PORT_STUBS } from '../../testing/viz-port-stubs';
 import { InjectionToken } from '@angular/core';
 import { MessageService } from 'primeng/api';
 import { IImageInfo } from '../../contracts/image.contract';
-import { Region, Rectangle } from '../../models/region';
+import { Region, Rectangle, Polygon } from '../../models/region';
 import { Image } from 'image-js';
 import * as Plotly from 'plotly.js-dist-min';
 import * as path from 'path';
@@ -373,6 +373,39 @@ describe('PlotlyService region glue (Plotly-specific)', () => {
     const drawn = { x0: 0, x1: 50, y0: 0, y1: 50, type: 'rect', legend: 'legend' };
     (service as any).relayoutEventHandler({ shapes: [drawn] }, {} as any, service, {} as any);
     expect(service.getRegions()[0].label).toBe('Region');
+  });
+
+  describe('a shape drawn past the image edge stops at it (#148)', () => {
+    const draw = (shape: Record<string, unknown>) => {
+      const a = makeImageInfo('s3://bkt/img.tif', 'img.tif');
+      service.setActiveImage(a);
+      (service as any).imageInfo = a;
+      TestBed.inject(RegionStore).setDrawExtent({ x0: 0, y0: 0, x1: 100, y1: 80 });
+      (service as any).relayoutEventHandler({ shapes: [shape] }, {} as any, service, {} as any);
+      return service.getRegions();
+    };
+
+    it('a rectangle', () => {
+      const [r] = draw({ x0: 60, x1: 150, y0: 50, y1: 120, type: 'rect' });
+      const b = r.bounds as Rectangle;
+      expect([b.x, b.y, b.width, b.height]).toEqual([60, 50, 40, 30]);
+    });
+
+    it('a line', () => {
+      const [r] = draw({ x0: 50, x1: 150, y0: 40, y1: 40, type: 'line' });
+      expect((r.bounds as Polygon).xpoints).toEqual([50, 100]);
+    });
+
+    it('a closed path', () => {
+      const [r] = draw({ type: 'path', path: 'M50,10L150,10L150,30L50,30Z' });
+      const p = r.bounds as Polygon;
+      expect(Math.max(...p.xpoints)).toBe(100);
+      expect(p.closed).toBe(true);
+    });
+
+    it('nothing for a shape wholly off the image', () => {
+      expect(draw({ x0: 120, x1: 150, y0: 10, y1: 20, type: 'rect' })).toEqual([]);
+    });
   });
 
   // ── Plotly follows the store (IVisualizer split (d)): it is not on the write path ──

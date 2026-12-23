@@ -127,6 +127,7 @@ export class NapariToolBridge {
       getRegions: () => regionStore.getRegions(),
       setRegions: (r) => regionStore.setRegions(r),
       getCachedImageData: () => this.cachedImageData(),
+      getDrawExtent: () => regionStore.getDrawExtent(),
       getActiveFrameIndex: () => host.frameIndex(),
       getOverlayContainer: () => host.host(),
       getCoordinateTransform: () => this.coordTransform as ICoordinateTransform,

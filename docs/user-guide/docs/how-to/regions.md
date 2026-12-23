@@ -62,12 +62,15 @@ Variations:
 2. Set **Size** (5 to 300, default 40).
 3. Drag to paint. The painted area is the region.
 
-- Start painting on an existing region to extend it.
-- Painting across another region merges the two.
+- Start painting on an existing region to extend it. A stroke that extends a region merges any region it
+  grows into.
+- A stroke that starts away from any region is a new region: painting across other regions leaves them
+  unchanged.
 - Hold ++shift++ while painting to erase.
 - A drag that starts away from the current stroke starts a new region.
+- Painting past the image's edge stops at the edge.
 
-The brush has no shortcut key and no cursor outline; the stroke shows its width as you paint.
+A red circle around the pointer shows the brush's size. The brush has no shortcut key.
 
 ## Make a region with a hole (a donut)
 

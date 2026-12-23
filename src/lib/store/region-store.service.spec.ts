@@ -42,6 +42,61 @@ describe('RegionStore', () => {
     store = TestBed.inject(RegionStore);
   });
 
+  describe('addDrawnRegion (clipped to the image, #148)', () => {
+    const extent = { x0: 0, y0: 0, x1: 100, y1: 100 };
+
+    it('without an extent adds the region as drawn', () => {
+      const r = rectRegion(90, 90, 30, 30);
+      const ids = store.addDrawnRegion(r);
+      expect(ids).toHaveLength(1);
+      expect(store.getRegions()[0].bounds).toEqual(
+        Object.assign(new Rectangle(), { x: 90, y: 90, width: 30, height: 30 }),
+      );
+    });
+
+    it('cuts a rectangle drawn past the edge at the edge', () => {
+      store.setDrawExtent(extent);
+      store.addDrawnRegion(rectRegion(90, 80, 30, 30));
+      const b = store.getRegions()[0].bounds as Rectangle;
+      expect([b.x, b.y, b.width, b.height]).toEqual([90, 80, 10, 20]);
+    });
+
+    it('adds nothing for a shape wholly off the image', () => {
+      store.setDrawExtent(extent);
+      expect(store.addDrawnRegion(rectRegion(110, 10, 5, 5))).toEqual([]);
+      expect(store.getRegions()).toEqual([]);
+    });
+
+    it('keeps a shape on the image unchanged (the same bounds)', () => {
+      store.setDrawExtent(extent);
+      const r = polyRegion([10, 20, 20], [10, 10, 20]);
+      const bounds = r.bounds;
+      store.addDrawnRegion(r);
+      expect(store.getRegions()[0].bounds).toBe(bounds);
+    });
+
+    it('adds one region per part on the image, selected, as one undo step', () => {
+      store.setDrawExtent(extent);
+      // An upside-down U whose base is below the image: its two arms are apart on it.
+      const u = polyRegion([10, 10, 30, 30, 70, 70, 90, 90], [150, 50, 50, 130, 130, 50, 50, 150]);
+      u.label = 'Cells';
+      const ids = store.addDrawnRegion(u);
+      expect(ids).toHaveLength(2);
+      expect(new Set(ids).size).toBe(2);
+      expect(store.getRegions().map((r) => r.label)).toEqual(['Cells', 'Cells']);
+      expect(store.getSelectedShapeIndices()).toEqual([0, 1]);
+      store.undo();
+      expect(store.getRegions()).toEqual([]);
+    });
+
+    it('cuts an open line at the edge', () => {
+      store.setDrawExtent(extent);
+      store.addDrawnRegion(polyRegion([50, 150], [50, 50], false));
+      const p = store.getRegions()[0].bounds as Polygon;
+      expect([p.xpoints, p.ypoints, p.closed]).toEqual([[50, 100], [50, 50], false]);
+    });
+  });
+
   describe('addRegion', () => {
     it('mints an id, selects the new region, and emits the full list', () => {
       const emitted: Region[][] = [];

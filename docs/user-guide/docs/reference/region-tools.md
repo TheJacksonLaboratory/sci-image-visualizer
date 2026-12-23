@@ -15,6 +15,10 @@ painted areas. They can be classified, measured, exported and used to select spa
   them to keep them after a reload.
 - Every action can be undone (up to 10 steps).
 - Switching plot type turns the active tool off.
+- **Regions stop at the image's edge.** A shape drawn or painted past the edge is cut there; one that
+  leaves the image and comes back gives one region per part on the image, and one wholly off the image
+  draws nothing. This applies in the Image, Heatmap and Contour views, not in spatial omics, 3D or the
+  volume slice editor.
 
 ### Where each tool is available
 
@@ -71,7 +75,10 @@ stroke is the region.
 | --- | --- | --- |
 | **Size** (brush diameter) | 5–300, step 5 | 40 |
 
-- Paint over an existing region to extend it. Painting across two regions merges them.
+- A red circle around the pointer shows the brush's diameter at the current zoom.
+- Start a stroke on an existing region to extend it; the stroke then merges any region it grows into.
+- A stroke that starts away from any region is a new region of its own: painting across other regions
+  leaves them as they are, and the stroke overlaps them.
 - Hold ++shift++ while painting to **erase** from a region.
 - A stroke that encloses an unpainted area, or erasing a pocket inside a region, leaves a **hole**: the
   region becomes a donut.

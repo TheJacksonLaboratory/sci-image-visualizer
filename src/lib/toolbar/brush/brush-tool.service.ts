@@ -1,6 +1,8 @@
 import { MaskStrokeEditor } from '../tool-kit/mask-stroke-editor';
 import { UndoGesture, UndoGestureTarget } from '../tool-kit/undo-gesture';
 import { ToolOverlayCanvas } from '../tool-kit/tool-overlay';
+import { drawRadiusCursor } from '../tool-kit/radius-cursor';
+import { MatrixFrame } from '../tool-kit/matrix-frame';
 import { CachedImageData, CanvasToolHost, ICanvasTool } from '../tool-kit/canvas-tool';
 import { Region } from '../../models/region';
 
@@ -29,12 +31,16 @@ export type BrushToolHost = CanvasToolHost;
  * QuPath-style brush tool. Painting a stroke unions a disc of the configured
  * size into the active region as the cursor drags; holding <kbd>Shift</kbd>
  * subtracts instead (eraser brush), matching the wand's modifier. The stroke is
- * accumulated as a bbox-relative mask (exactly like {@link WandToolService}) so
- * the brush inherits the wand's adopt-existing-region and merge-on-touch
- * behaviour, then the union boundary is traced back into a polygon Region.
+ * accumulated as a bbox-relative mask (exactly like {@link WandToolService}),
+ * then the union boundary is traced back into a polygon Region.
  *
- * No pixel sampling and no cursor indicator: the painted stroke itself shows the
- * brush size. The overlay canvas only captures the pointer.
+ * A stroke that starts inside a region extends it (adopt), and folds in the
+ * regions it grows into (merge-on-touch). A stroke that starts with no region
+ * under it is a new region of its own: it crosses other regions without merging
+ * them (sci-image-visualizer#148).
+ *
+ * No pixel sampling. The overlay draws the brush's diameter around the pointer
+ * (a red circle), and captures the pointer.
  *
  * Lifecycle mirrors the wand: a plain class, one instance per backend's
  * `CanvasToolManager`, armed with `activate(host, options)` / `deactivate()`.
@@ -62,6 +68,11 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
   private lastMatrix: { x: number; y: number } | null = null;
   private dragging = false;
   private size = DEFAULT_BRUSH_SIZE;
+  /** Whether the stroke extends a region it started in (so it merges what it touches), rather
+   *  than being a new region of its own. */
+  private extendsRegion = false;
+  /** The pointer on the overlay (local CSS px), for the size circle; null when it is off it. */
+  private cursor: { x: number; y: number } | null = null;
   /** The class being painted ({@link BrushOptions.label} / `color`); null = plain brush. */
   private paintClass: { label?: string; color?: string } | null = null;
 
@@ -88,6 +99,7 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
     this.overlay.detach();
     this.resetStroke();
     this.paintClass = null;
+    this.cursor = null;
   }
 
   /** Drop the active brush region so the next stroke starts a new one. */
@@ -116,6 +128,7 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
   setSize(size: number) {
     if (!Number.isFinite(size) || size <= 0) return;
     this.size = size;
+    this.drawCursor();
   }
 
   // ── Overlay lifecycle ───────────────────────────────────────────────
@@ -127,10 +140,34 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
       down: (e) => this.onPointerDown(e),
       move: (e) => this.onPointerMove(e),
       up: () => this.onPointerUp(),
+      leave: () => this.hideCursor(),
+      resize: () => this.drawCursor(), // a resize clears the canvas
     });
   }
 
+  /** The brush's diameter as a red circle around the pointer (#148). */
+  private drawCursor() {
+    if (!this.host || !this.overlay.attached) return;
+    const transform = this.host.getCoordinateTransform();
+    const ready = this.cursor && transform.isReady();
+    // The size is in matrix (readback) pixels: to data, then to screen.
+    const rx = ready ? MatrixFrame.from(this.host.getCachedImageData() ?? { ratios: [1] }).rx : 0;
+    const screenRadius = ready ? transform.dataLengthToScreen((this.size / 2) * rx) : 0;
+    drawRadiusCursor(this.overlay, this.cursor, screenRadius);
+  }
+
+  private moveCursor(e: PointerEvent) {
+    this.cursor = this.overlay.attached ? this.overlay.toLocal(e) : null;
+    this.drawCursor();
+  }
+
+  private hideCursor() {
+    this.cursor = null;
+    this.drawCursor();
+  }
+
   private onPointerDown(e: PointerEvent) {
+    this.moveCursor(e);
     this.dragging = true;
     this.gesture.begin();
     this.lastMatrix = null; // first stamp of this drag is a single dab
@@ -138,6 +175,7 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
   }
 
   private onPointerMove(e: PointerEvent) {
+    this.moveCursor(e);
     if (!this.dragging) return;
     if ((e.buttons & 1) === 0) {
       this.dragging = false;
@@ -188,7 +226,7 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
     // If there's no active region, adopt an existing shape under the cursor so
     // the stroke extends (or erases from) it instead of creating a new region.
     const accept = (r: Region) => this.paintsInto(r);
-    if (!editor.stroke) editor.adoptAt(regions, matrixX, matrixY, frame, cached, accept);
+    if (!editor.stroke) this.extendsRegion = editor.adoptAt(regions, matrixX, matrixY, frame, cached, accept);
 
     // Erasing requires an existing region — shift on empty space is a no-op.
     if (erase && !editor.stroke) {
@@ -214,14 +252,16 @@ export class BrushTool implements ICanvasTool<BrushOptions> {
 
     if (!editor.stroke) return;
 
-    // Growing into another shape folds it into this stroke (merge-on-touch).
-    if (!erase) editor.mergeTouching(regions, frame, cached, accept);
+    // Extending a region: growing into another shape folds it in (merge-on-touch). A new
+    // region (no region was active) is its own: it crosses others untouched (#148).
+    if (!erase && this.extendsRegion) editor.mergeTouching(regions, frame, cached, accept);
 
     // Every connected piece is committed: an erase that cuts through the region
     // splits it in two and both survive (the larger keeps the region identity),
     // and enclosed unpainted areas stay holes (jit-ui#85).
     const paint = this.paintClass;
     editor.commit(regions, frame, this.host, {
+      extent: this.host.getDrawExtent?.() ?? null,
       erase,
       defaultLabel: paint?.label ?? 'Region',
       // An explicit class colour must survive a preset (re)apply, like a colour
