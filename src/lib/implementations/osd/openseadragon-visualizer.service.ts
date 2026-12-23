@@ -156,7 +156,8 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
     },
   });
   /** The image area the view opened on (kept from another backend), held so the
-   *  open-time refits fit it rather than the whole image; cleared on reset. */
+   *  open-time refits fit it rather than the whole image; cleared on reset and on an explicit
+   *  Fit to view / reset of the axes. */
   private initialView: PlotModeRect | null = null;
 
   /** Overall deadline for the /tiles/info poll loop. An uncached whole-slide
@@ -615,10 +616,14 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
   relayout(_trueImageSize?: number[]): void {
     this.viewport.keepViewAcrossResize();
   }
+  /** Back to the whole image. An explicit fit forgets the view kept from another backend, so the
+   *  open-time refits still pending (OsdNavigatorChrome) fit the whole image rather than bring it back. */
   resetAxes(): void {
+    this.initialView = null;
     this.viewport.goHome();
   }
   autoscale(): void {
+    this.initialView = null;
     this.viewport.goHome();
   }
   /** The image area on screen (level-0 px), kept when the view switches to Plotly. */

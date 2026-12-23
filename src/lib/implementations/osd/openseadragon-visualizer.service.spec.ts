@@ -303,6 +303,34 @@ describe('OpenSeadragonVisualizerService (characterization, unmounted)', () => {
     decode.mockRestore();
   });
 
+  it.each(['autoscale', 'resetAxes'] as const)(
+    '%s forgets the view kept from Heatmap: a later layout refit fits the whole image (#155)',
+    (fit) => {
+      jest.useFakeTimers();
+      try {
+        type Internals = {
+          viewer: unknown;
+          viewport: { applyZoomToBox(box: number[], immediately?: boolean): void; goHome(): void };
+          chrome: { attach(viewer: unknown, plotDiv: string): void };
+        };
+        const s = service as unknown as Internals;
+        const viewer = { addHandler: jest.fn(), destroy: jest.fn(), viewport: { goHome: jest.fn() } };
+        s.viewer = viewer;
+        const box = jest.spyOn(s.viewport, 'applyZoomToBox').mockImplementation(() => undefined);
+        jest.spyOn(s.viewport, 'goHome').mockImplementation(() => undefined);
+        service.showImageRect({ x: 10, y: 20, width: 30, height: 40 }); // the area Heatmap showed
+        s.chrome.attach(viewer, 'none'); // the open-time refits: next frame, 150 ms, 400 ms
+        service[fit](); // Fit before they run
+        box.mockClear();
+        jest.advanceTimersByTime(500);
+        expect(box).not.toHaveBeenCalled(); // the kept area is not re-applied
+        expect(viewer.viewport.goHome).toHaveBeenCalled(); // the whole image
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   /**
    * Regression: the initial fit-to-home must not depend on WHEN the render
    * started. If the container is still zero-size (diagram view mid-switch from

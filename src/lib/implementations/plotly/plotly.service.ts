@@ -670,6 +670,8 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
    * the crop alone kept the view on it.
    */
   public autoscale() {
+    // A crop still in flight must not land after the fit (it would zoom back in).
+    this.zoom.cancelCrop();
     const full = this.fullImage;
     if (this.zoomCropShown && full && this.plotDiv) {
       void this.plot(this.plotDiv, full.loaded, full.info, this.screenHeight, this.plotType, true).then(() =>
