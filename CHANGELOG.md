@@ -50,10 +50,17 @@ file was added.
 
 ### Fixed
 
-- **Deleting a region in a volume view left its volume in 3D.** The Region Editor's table deleted the region on the
-  slice shown only, so the surface was rebuilt from the other slices. When the region's class is on other slices
-  too, deleting it now asks whether to delete the whole volume or only this slice's, and **Delete all regions** asks
-  the same. Undo brings every slice back.
+- **Deleting a region in a volume view left its volume in 3D.** A row of the Region Editor's table is then the
+  volume of its class, but only its region on the slice shown was deleted, and the surface was rebuilt from the
+  others. The row's bin, **Delete selected**, **Delete all regions**, the toolbar's bin and the Delete key now delete
+  the volume. With the slice pane open, the toolbar's bin and the Delete key still delete from the slice alone.
+- **Undo and redo reach every region edit on a stack.** Showing another slice, or a segmentation or object
+  classification through the stack, emptied the undo history. It now holds every slice, a run through the stack is
+  one step, and undoing an edit made on another slice shows that slice. Deleting, recolouring or renaming a class,
+  and labelling or classifying objects, are undone too: the class list, or the objects' classes, used to stay changed.
+- **Labelling a nucleus inside its cell labelled the cell** in Object classification when the cell was segmented
+  after the nucleus, and labelling a cell removed the dot of a nucleus inside it. A click now labels the smallest
+  object under it.
 - **micro-sam2 propagation** through z and t follows micro-sam's memory handling: the prompted slice's mask enters
   memory unbinarised, and the pass towards slice 0 forgets only the tracked slices within 7 of the prompt instead
   of all of them. Masks away from the prompted slice can change slightly.

@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import type { PresetSet } from '../models/class-preset';
 import { BehaviorSubject, Observable, Subject, combineLatest } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 
@@ -112,15 +113,17 @@ interface SourceVolume {
 interface RegionSnapshot {
   regions: Region[];
   taken: ReadonlySet<string>;
-  /** On a stack, every slice's: an edit through the stack changes them (see deleteThroughStack). */
+  /** On a stack, every slice's: a step can change any of them, and be undone from another one. */
   stack?: {
-    /** Which edit through the stack this is as of (see {@link RegionStore.getStackEdit}). */
-    edit: number;
+    /** The slice `regions` and `taken` above are of. */
+    slice: number;
     slices: ReadonlyMap<number, Region[]>;
     taken: ReadonlyMap<number, ReadonlySet<string>>;
     /** The sources `taken` is from: another one's ids mean nothing to it. */
     sources: number;
   };
+  /** The class list, for a step that changed it (see {@link RegionStore.recordClassStep}). */
+  presets?: PresetSet;
 }
 
 /**
@@ -361,7 +364,8 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
     this.regions = next;
     this.selection.replace([]);
     this.syncCache();
-    this.resetUndoHistory();
+    // An edit on this slice is a step of its own, however soon after one on the last.
+    this.history.closeStep();
     this.emitSelection();
     this.emit();
     this.refreshSourceView();
@@ -370,7 +374,7 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
   /**
    * Show a different slice: capture the current slice's (possibly edited)
    * regions back into the per-slice store, then load the target slice's regions
-   * as the live set and emit. Undo never crosses a slice. Outside stack mode
+   * as the live set and emit. The undo history goes on across slices. Outside stack mode
    * this only records the requested slice index (a no-op otherwise: single-plane
    * regions stay on the default plane — addRegion tags Region.z only in stack
    * mode, so the recorded index is unused until a stack is entered). (jit-ui#93)
@@ -587,7 +591,7 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
    * nothing is left to undo.
    */
   undo(): void {
-    const snapshot = this.history.undo(this.snapshot());
+    const snapshot = this.history.undo(this.snapshot(!!this.history.nextUndo?.presets));
     if (snapshot) this.restoreSnapshot(snapshot);
     this.regionSetReplaced$.next();
   }
@@ -599,7 +603,7 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
    * fresh region action).
    */
   redo(): void {
-    const snapshot = this.history.redo(this.snapshot());
+    const snapshot = this.history.redo(this.snapshot(!!this.history.nextRedo?.presets));
     if (snapshot) this.restoreSnapshot(snapshot);
     this.regionSetReplaced$.next();
   }
@@ -614,9 +618,14 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
    *  {@link undo} and {@link redo}; nothing records history while it runs. */
   private restoreSnapshot(snapshot: RegionSnapshot): void {
     this.history.restore(() => {
-      this.regions = snapshot.regions.slice();
-      this.restoreStack(snapshot);
-      this.setTaken(snapshot.taken);
+      if (snapshot.presets && snapshot.presets !== this.store.getPresetSet()) {
+        this.store.setPresetSet(snapshot.presets);
+      }
+      if (snapshot.stack) this.restoreStack(snapshot, snapshot.stack);
+      else {
+        this.regions = snapshot.regions.slice();
+        this.setTaken(snapshot.taken);
+      }
       this.syncCache();
       // Drops any selected ids the restored set no longer contains.
       this.emitSelection();
@@ -640,14 +649,15 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
     this.history.record(this.snapshot());
   }
 
-  /** The state an undo step restores. */
-  private snapshot(): RegionSnapshot {
-    const base = { regions: this.regions, taken: this.currentTaken() };
+  /** The state an undo step restores, with the class list when the step changes it. */
+  private snapshot(withPresets = false): RegionSnapshot {
+    const base: RegionSnapshot = { regions: this.regions, taken: this.currentTaken() };
+    if (withPresets) base.presets = this.store.getPresetSet();
     if (!this.scope.stackMode && !this.sources.hasPlanesSource(this.scope.activeImage)) return base;
     return {
       ...base,
       stack: {
-        edit: this.stackEdit,
+        slice: this.sourceSlice,
         slices: this.scope.slices(),
         taken: this.sources.takenBySlice(this.scope.activeImage),
         sources: this.sourcesVersion,
@@ -655,26 +665,78 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
     };
   }
 
-  /** Put the other slices back as in `snapshot`, when an edit through the stack is between them. */
-  private restoreStack({ stack }: RegionSnapshot): void {
-    if (!stack || stack.edit === this.stackEdit) return;
-    this.stackEdit = stack.edit;
-    this.scope.replaceSlices(stack.slices);
-    if (stack.sources !== this.sourcesVersion) return;
-    const image = this.scope.activeImage;
-    for (const z of new Set([...this.sources.slicesWithTaken(image), ...stack.taken.keys()])) {
-      // The slice shown is the snapshot's own `taken` (it tells the source layers too).
-      if (z !== this.sourceSlice) this.sources.setTaken(image, z, stack.taken.get(z) ?? new Set());
+  /** Put every slice back as in `snapshot`, whichever slice it was taken on or is shown now. */
+  private restoreStack(snapshot: RegionSnapshot, stack: NonNullable<RegionSnapshot['stack']>): void {
+    const shown = this.sourceSlice;
+    const before = new Map(this.scope.slices()).set(shown, this.regions);
+    const after = new Map(stack.slices).set(stack.slice, snapshot.regions);
+    const changed = new Set(
+      [...before.keys(), ...after.keys()].filter((z) => !sameItems(before.get(z), after.get(z))),
+    );
+    this.scope.replaceSlices(after);
+    this.regions = (this.scope.stackMode ? (after.get(shown) ?? []) : snapshot.regions).slice();
+
+    if (stack.sources === this.sourcesVersion) {
+      const image = this.scope.activeImage;
+      const taken = new Map(stack.taken).set(stack.slice, snapshot.taken);
+      for (const z of new Set([...this.sources.slicesWithTaken(image), ...taken.keys()])) {
+        const ids = taken.get(z) ?? new Set<string>();
+        if (!sameItems([...ids], [...this.sources.taken(image, z)])) changed.add(z);
+        if (z === shown) this.setTaken(ids);
+        else this.sources.setTaken(image, z, ids);
+      }
     }
+    this.restoredSlice = changed.has(shown) ? null : nearest(changed, shown);
+    if ([...changed].some((z) => z !== shown)) this.stackEdit++;
   }
 
-  /** The state of the slices not shown: a number per edit through the stack (see deleteThroughStack). */
-  private stackEdit = 0;
-  private lastStackEdit = 0;
+  /** See {@link getRestoredSlice}. */
+  private restoredSlice: number | null = null;
 
-  /** Changes when an edit changed other slices than the one shown, or that is undone. */
+  /**
+   * The slice (the nearest one) the last undo or redo changed when it changed nothing on the slice
+   * shown, for a 2D view to show it; null when the slice shown changed, or no slice did.
+   */
+  getRestoredSlice(): number | null {
+    return this.restoredSlice;
+  }
+
+  /**
+   * Start a step that changes the class list too (a class deleted, recoloured, renamed), before the
+   * change: undoing it brings the classes back with the regions. Changes in quick succession (a
+   * colour being dragged) are one step.
+   */
+  recordClassStep(): void {
+    // An earlier step without the class list must not absorb this one.
+    if (!this.history.nextUndo?.presets) this.history.closeStep();
+    this.history.record(this.snapshot(true));
+  }
+
+  /** Counts the edits that changed slices other than the one shown, undone or redone ones too. */
+  private stackEdit = 0;
+
   getStackEdit(): number {
     return this.stackEdit;
+  }
+
+  /**
+   * Replace every slice's regions as one undo step, on a stack (a segmentation's result through z,
+   * say). The slice shown and how the stack saves stay; the selection is cleared.
+   */
+  setStackRegions(slices: ReadonlyMap<number, Region[]>): void {
+    if (!this.scope.stackMode) return;
+    const shown = this.sourceSlice;
+    const admitted = new Map<number, Region[]>();
+    for (const [z, regions] of slices) admitted.set(z, this.normalizeSlice(regions, z));
+    this.history.closeStep(); // a run's result is a step of its own
+    this.recordUndoSnapshot();
+    this.stackEdit++;
+    this.scope.replaceSlices(admitted);
+    this.regions = (admitted.get(shown) ?? []).slice();
+    this.selection.replace([]);
+    this.syncCache();
+    this.emitSelection();
+    this.emit();
   }
 
   // ── IRegionStore: GeoJSON I/O (models/region-geojson) ──────────────────
@@ -1367,7 +1429,7 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
   /**
    * Delete every region of these classes (null: every region) on every slice of the stack, the
    * region sources' features too, as one undo step: their volumes. Profile lines are kept. Outside
-   * a stack, the slice's. Undo is for the slice shown, as every edit's: it ends when another comes up.
+   * a stack, the slice's.
    */
   async deleteThroughStack(classes: readonly string[] | null): Promise<void> {
     const image = this.scope.activeImage;
@@ -1387,8 +1449,9 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
     const wanted = classes && new Set(classes);
     const kept = (r: Region) => !!r.isProfile?.() || !(wanted ? r.label && wanted.has(r.label) : true);
 
+    this.history.closeStep(); // a deletion is a step of its own
     this.recordUndoSnapshot();
-    this.stackEdit = ++this.lastStackEdit;
+    this.stackEdit++;
     this.scope.replaceSlices(new Map([...this.scope.slices()].map(([z, regions]) => [z, regions.filter(kept)])));
     this.regions = this.regions.filter(kept);
     for (const [z, ids] of fromSources) {
@@ -1758,4 +1821,16 @@ function onPlane(features: GeoFeature[], z: number): GeoFeature[] {
 interface GeoFeature {
   geometry?: { plane?: { z?: number }; [key: string]: unknown };
   [key: string]: unknown;
+}
+
+/** Whether two lists hold the same items in the same order (a missing one: empty). */
+function sameItems<T>(a: readonly T[] = [], b: readonly T[] = []): boolean {
+  return a === b || (a.length === b.length && a.every((x, i) => x === b[i]));
+}
+
+/** The item of `slices` nearest to `z`; null when there is none. */
+function nearest(slices: Iterable<number>, z: number): number | null {
+  let best: number | null = null;
+  for (const s of slices) if (best === null || Math.abs(s - z) < Math.abs(best - z)) best = s;
+  return best;
 }

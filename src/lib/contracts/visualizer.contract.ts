@@ -311,6 +311,12 @@ export interface IRegionStore {
     initialZ?: number,
     saveLayout?: 'combined' | 'per-slice-file',
   ): void;
+  /** Replace every slice's regions as one undo step, during a per-slice session (a segmentation's
+   *  result through the stack, say): the slice shown and the save layout stay. */
+  setStackRegions?(slices: ReadonlyMap<number, Region[]>): void;
+  /** The nearest slice the last undo or redo changed when it changed nothing on the slice shown
+   *  (a 2D view then shows it); null otherwise. */
+  getRestoredSlice?(): number | null;
   /** End the per-slice session (single-plane image, or the stack was closed). */
   exitStackMode(): void;
   /** True while a per-slice z-stack session is active. */

@@ -28,7 +28,7 @@ import { Rectangle, Region } from '../models/region';
 import { withRegionPatch } from '../models/region-clone';
 import { PresetSet, ClassPreset, defaultPresetSet, parsePresetSet } from '../models/class-preset';
 import { colorForLabel, presetKey } from '../store/class-color.util';
-import { ConfirmEventType, ConfirmationService, MessageService, SharedModule } from 'primeng/api';
+import { ConfirmationService, MessageService, SharedModule } from 'primeng/api';
 import { IRegionEditorApi, REGION_EDITOR_API } from '../contracts/region-editor-api.contract';
 import { VIZ_TOAST_KEY } from '../toast-outlets';
 import { HttpClient } from '@angular/common/http';
@@ -656,8 +656,11 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     const next = new Map(this.shown3d);
     for (const name of before) if (!now.has(name)) next.delete(name);
     for (const name of now) if (!next.has(name)) next.set(name, [name]);
-    if (next.size !== this.shown3d.size || [...next.keys()].some((k) => !this.shown3d.has(k)))
+    if (next.size !== this.shown3d.size || [...next.keys()].some((k) => !this.shown3d.has(k))) {
       this.setShown3d(next);
+      // Showing none turns them off (see ngOnInit), but an undo can bring the last one back.
+      this.objects3d = true;
+    }
   }
 
   private setShown3d(next: Map<string, string[]>): void {
@@ -963,25 +966,19 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Delete these rows. In a volume view a row's class can be a volume, on other slices too: ask
-   * whether to delete that volume, or the rows on this slice only (its surface then stays).
+   * Delete these rows. In a volume view a row is a volume, its class's through the whole stack:
+   * that is what goes (rows of no class have no volume, only their region).
    */
   private deleteRows(rows: Region[]): void {
     const classes = [...new Set(rows.flatMap((r) => (r.label ? [r.label] : [])))];
-    if (!this.volumeView || !classes.length || !this.regionApi.deleteRegionsThroughStack) {
+    if (this.volumeView && classes.length && this.regionApi.deleteRegionsThroughStack) {
+      void this.deleteThroughStack(
+        classes,
+        rows.filter((r) => !r.label),
+      );
+    } else {
       this.deleteRowsOnSlice(rows);
-      return;
     }
-    this.askThroughStack(
-      classes,
-      classes.length === 1
-        ? `"${classes[0]}" is on other slices too. Delete its whole volume, or only what you chose on this slice?`
-        : 'These classes are on other slices too. Delete their whole volumes, or only what you chose on this slice?',
-      classes.length === 1 ? 'Whole volume' : 'Whole volumes',
-      () => this.deleteRowsOnSlice(rows),
-      // Rows of no class have no volume: they go with the rest.
-      rows.filter((r) => !r.label),
-    );
   }
 
   private deleteRowsOnSlice(rows: readonly Region[]): void {
@@ -998,51 +995,10 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     this.onSelectionChanged();
   }
 
-  /**
-   * When these classes (null: any region) are on other slices, ask whether to delete them through
-   * the stack or run `sliceOnly`; when they are not, run `sliceOnly` at once.
-   */
-  private askThroughStack(
+  private async deleteThroughStack(
     classes: readonly string[] | null,
-    message: string,
-    acceptLabel: string,
-    sliceOnly: (asked: boolean) => void,
     alsoHere: readonly Region[] = [],
-  ): void {
-    this.onOtherSlices(classes).then(
-      (elsewhere) => {
-        if (!elsewhere) return sliceOnly(false);
-        this.confirmLabels = { accept: acceptLabel, reject: 'This slice only' };
-        this.confirmationService.confirm({
-          key: this.confirmKey,
-          message,
-          accept: () => void this.deleteThroughStack(classes, alsoHere),
-          // Closing the dialog (CANCEL) deletes nothing.
-          reject: (type: ConfirmEventType) => {
-            if (type === ConfirmEventType.REJECT) sliceOnly(true);
-          },
-        });
-        this.changed();
-      },
-      (err) => this.toast('error', 'Could not delete the regions', `${(err as Error)?.message ?? err}`),
-    );
-  }
-
-  /** The confirm dialog's buttons. */
-  protected confirmLabels = { accept: 'Yes', reject: 'No' };
-
-  /** Whether slices other than the one shown have regions of these classes (null: any), drawn or a source's. */
-  private async onOtherSlices(classes: readonly string[] | null): Promise<boolean> {
-    const wanted = (label: string | null | undefined) => !classes || (!!label && classes.includes(label));
-    const here = new Set(this.regions.map((r) => r.id));
-    if (this.regionApi.getSliceAnnotationRegions().some((r) => wanted(r.label) && !here.has(r.id))) return true;
-    const counts = this.regionApi.getRegionSourceClassCounts?.bind(this.regionApi);
-    if (!counts) return false;
-    const [stack, slice] = await Promise.all([counts(true), counts(false)]);
-    return Object.entries(stack ?? {}).some(([label, n]) => wanted(label) && n > (slice?.[label] ?? 0));
-  }
-
-  private async deleteThroughStack(classes: readonly string[] | null, alsoHere: readonly Region[]): Promise<void> {
+  ): Promise<void> {
     try {
       await this.regionApi.deleteRegionsThroughStack?.(classes);
     } catch (err) {
@@ -1055,28 +1011,16 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     this.onSelectionChanged();
   }
 
+  /** Delete every region: of the slice, or in a volume view of the whole stack. */
   protected clearAllRegions() {
-    if (this.volumeView && this.regionApi.deleteRegionsThroughStack) {
-      this.askThroughStack(
-        null,
-        'Delete the regions of every slice of the stack, or only those on this slice?',
-        'Every slice',
-        // Asked already when the dialog above was shown; with nothing elsewhere it was not.
-        (asked) => (asked ? this.clearSlice() : this.confirmClearSlice()),
-      );
-      return;
-    }
-    this.confirmClearSlice();
-  }
-
-  private confirmClearSlice(): void {
-    this.confirmLabels = { accept: 'Yes', reject: 'No' };
     this.confirmationService.confirm({
       key: this.confirmKey,
       message: 'Are you sure you want to delete all regions?',
-      accept: () => this.clearSlice(),
+      accept: () => {
+        if (this.volumeView && this.regionApi.deleteRegionsThroughStack) void this.deleteThroughStack(null);
+        else this.clearSlice();
+      },
     });
-    this.changed();
   }
 
   private clearSlice(): void {
@@ -1294,6 +1238,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   /** Recolour a class from its panel swatch and repaint its (non-overridden) regions. */
   protected setClassColor(name: string, color: string): void {
     if (!color) return;
+    this.regionApi.beginClassStep?.();
     this.regionApi.setClassificationColor(name, color);
     this.commit();
   }
@@ -1302,6 +1247,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
    *  "Region" class, so they aren't orphaned (and the class isn't immediately
    *  re-added from its regions by syncClassesFromRegions). */
   protected deleteClass(name: string): void {
+    this.regionApi.beginClassStep?.();
     this.reassignRegionsToDefaultClass([name]);
     this.regionApi.removeClass(name);
     if (this.activeClass === name) this.activeClass = null;
@@ -1384,6 +1330,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     const key = presetKey(this.presetSet, name);
     const exists = this.presetSet.classes.some((c) => presetKey(this.presetSet, c.name) === key);
     if (!exists) {
+      this.regionApi.beginClassStep?.();
       this.regionApi.upsertClass({ name, color: colorForLabel(name, this.presetSet), source: 'user' });
     }
     this.applyClassToSelected(name);
@@ -1437,6 +1384,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     const removed = this.presetSet.classes
       .map((c) => c.name)
       .filter((n) => !kept.has(keyOf(n)) && !renamed.has(keyOf(n)));
+    this.regionApi.beginClassStep?.();
     this.renameRegionClasses(renamed, keyOf);
     this.reassignRegionsToDefaultClass(removed);
     this.regionApi.setPresetSet(this.presetDraft);
@@ -1461,6 +1409,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     try {
       const set = parsePresetSet(JSON.parse(text));
       if (!set) throw new Error('The file is not an annotation-class list (no valid classes).');
+      this.regionApi.beginClassStep?.();
       this.regionApi.setPresetSet(set);
       this.presetDraft = this.clonePresetSet(this.regionApi.getPresetSet());
       this.commit();

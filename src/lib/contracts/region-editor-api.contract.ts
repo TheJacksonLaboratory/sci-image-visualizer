@@ -168,6 +168,8 @@ export interface IRegionEditorApi {
    * region sources' features too: their volumes (one undo step).
    */
   deleteRegionsThroughStack?(classes: readonly string[] | null): Promise<void>;
+  /** Start an undo step that changes the class list too (call it before the change). */
+  beginClassStep?(): void;
   /**
    * Features per class still in the slice's region source (not taken); with `stack`, a z-stack's
    * over every slice.

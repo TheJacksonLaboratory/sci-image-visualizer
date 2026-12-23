@@ -150,6 +150,12 @@ export abstract class BaseStoreVisualizer implements IRegionStore, IDisplayOptio
   ): void {
     this.regionStore.enterStackMode(slices, initialZ, saveLayout);
   }
+  setStackRegions(slices: ReadonlyMap<number, Region[]>): void {
+    this.regionStore.setStackRegions(slices);
+  }
+  getRestoredSlice(): number | null {
+    return this.regionStore.getRestoredSlice();
+  }
   exitStackMode(): void {
     this.regionStore.exitStackMode();
   }

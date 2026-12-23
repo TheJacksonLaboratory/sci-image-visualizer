@@ -1251,11 +1251,21 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
   /** Undo the most recent region action (jit-ui#85). Up to 10 steps back. */
   protected undoRegion() {
     this.plotService.undo();
+    this.showRestoredSlice();
   }
 
   /** Redo the most recently undone region action (jit-ui#85). */
   protected redoRegion() {
     this.plotService.redo();
+    this.showRestoredSlice();
+  }
+
+  /** An undo or redo that changed only other slices: show one it changed, in a 2D view of the stack. */
+  private showRestoredSlice(): void {
+    const z = this.plotService.getRestoredSlice?.() ?? null;
+    if (z !== null && this.imageInfo?.isStack && (this.isImageView || this.sliceEditorShown)) {
+      this.stepSlice(z - this.zIndex);
+    }
   }
 
   // ── Region set-operations on the current selection (jit-ui#85) ──────────

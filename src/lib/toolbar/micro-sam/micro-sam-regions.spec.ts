@@ -113,6 +113,16 @@ describe('micro-sam regions', () => {
     expect(t.viz.enterStackMode).not.toHaveBeenCalled();
   });
 
+  it('commitSlices: on a stack, replaces the slices as one undo step where the visualizer can', () => {
+    const t = target();
+    const setStackRegions = jest.fn();
+    Object.assign(t.viz, { isStackMode: () => true, getSliceRegions: () => [], setStackRegions });
+    const added = new Region();
+    commitSlices(t.viz, 0, new Map([[2, [added]]]));
+    expect(setStackRegions).toHaveBeenCalledWith(new Map([[2, [added]]]));
+    expect(t.viz.enterStackMode).not.toHaveBeenCalled();
+  });
+
   it('commitSlices: other slices enter stack mode with every slice, keeping the one on screen', () => {
     const t = target();
     const mine = new Region();
@@ -130,7 +140,8 @@ describe('micro-sam regions', () => {
     const [slices, z, layout] = (t.viz.enterStackMode as jest.Mock).mock.calls[0];
     expect(z).toBe(1);
     expect(layout).toBe('combined');
-    expect(slices.get(1)).toEqual([mine]);
+    expect(slices.get(1)).toEqual([Object.assign(new Region(), mine, { z: 1 })]);
+    expect(mine.z).toBe(0); // the store's undo history holds the region itself
     expect(slices.get(0)).toEqual([a]);
     expect(slices.get(2)[0].z).toBe(2);
     expect(sliceRegions(t.viz, 2, 1)).toEqual([b]);

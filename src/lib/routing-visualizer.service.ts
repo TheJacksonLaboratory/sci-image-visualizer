@@ -839,7 +839,19 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   getSelectedShapeIndices$(): Observable<number[]> {
     return this.regionStore.getSelectedShapeIndices$();
   }
+  /** Delete what is selected: in a volume view, the volumes (its slice pane edits one slice). */
   deleteActiveShape(): void {
+    if (this.imageVolumeView && !this.sliceMounted && this.regionStore.isStackMode()) {
+      const ids = new Set(this.regionStore.getSelectedRegionIds());
+      const selected = this.regionStore.getRegions().filter((r) => ids.has(r.id) && r.label && !r.isProfile?.());
+      const classes = new Set([...this.regionStore.getPickedClasses(), ...selected.map((r) => r.label as string)]);
+      if (classes.size) {
+        this.regionStore
+          .deleteThroughStack([...classes])
+          .catch((err) => console.warn('[regions] could not delete the volume', err));
+        return;
+      }
+    }
     this.regionStore.deleteActiveShape();
   }
   getShowShapeLabel(): boolean {
@@ -1319,6 +1331,9 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   deleteSourceFeatures(ids: readonly string[]): void {
     this.regionStore.deleteSourceFeatures(ids);
   }
+  beginClassStep(): void {
+    this.regionStore.recordClassStep();
+  }
   deleteRegionsThroughStack(classes: readonly string[] | null): Promise<void> {
     return this.regionStore.deleteThroughStack(classes);
   }
@@ -1551,6 +1566,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     saveLayout?: 'combined' | 'per-slice-file',
   ): void {
     this.regionStore.enterStackMode(slices, initialZ, saveLayout);
+  }
+  setStackRegions(slices: ReadonlyMap<number, Region[]>): void {
+    this.regionStore.setStackRegions(slices);
+  }
+  getRestoredSlice(): number | null {
+    return this.regionStore.getRestoredSlice();
   }
   exitStackMode(): void {
     this.regionStore.exitStackMode();

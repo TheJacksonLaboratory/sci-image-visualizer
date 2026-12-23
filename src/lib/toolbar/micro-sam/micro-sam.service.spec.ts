@@ -950,6 +950,30 @@ describe('MicroSamService', () => {
     expect(service.hasClassifier('object')).toBe(true);
   });
 
+  it.each(['cell last', 'nucleus last'])('labels a nucleus inside its cell, segmented %s', (order) => {
+    const { service } = setup();
+    frames = stack(1);
+    const cell = square(1, 1, 20, 20, 'Object 1');
+    const nucleus = square(8, 8, 6, 6, 'Object 2');
+    const { viz, live } = fakeViz(order === 'cell last' ? [nucleus, cell] : [cell, nucleus]);
+    const [a, b] = service.getClasses('object');
+    const labels = () => live().map((r) => r.label).sort(); // prettier-ignore
+    expect(service.labelObjectAt(viz, 10, 10, a.id)?.bounds).toBe(nucleus.bounds);
+    expect(labels()).toEqual([a.name, 'Object 1'].sort());
+    expect(service.labelObjectAt(viz, 3, 3, b.id)?.bounds).toBe(cell.bounds);
+    expect(labels()).toEqual([a.name, b.name].sort());
+    // Each keeps its dot: the cell's label does not take the nucleus's.
+    const dots = () => service.labelDots(viz).map((d) => [d.x, d.y, d.color]);
+    expect(dots()).toEqual([
+      [10, 10, a.color],
+      [3, 3, b.color],
+    ]);
+    // An undo puts the unlabelled region back (labelling left it as it was): its dot goes.
+    expect(nucleus.label).toBe('Object 2');
+    viz.setRegions(live().map((r) => (r.bounds === nucleus.bounds ? nucleus : r)));
+    expect(dots()).toEqual([[3, 3, b.color]]);
+  });
+
   it("clears the slice's scribbles; classifies the pixels of every slice", async () => {
     const { service } = setup();
     frames = stack(3, 0);

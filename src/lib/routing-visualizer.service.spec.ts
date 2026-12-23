@@ -588,6 +588,13 @@ describe('RoutingVisualizerService (characterization)', () => {
       regionStore.undo();
       await jest.advanceTimersByTimeAsync(1000);
       expect(faces()).toBe(2);
+
+      // The toolbar's bin or the Delete key, on the slice's region of it.
+      regionStore.setDisplaySlice(1);
+      regionStore.selectRegion(regionStore.getRegions()[0]);
+      router.deleteActiveShape();
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(faces()).toBe(0);
     } finally {
       jest.useRealTimers();
     }

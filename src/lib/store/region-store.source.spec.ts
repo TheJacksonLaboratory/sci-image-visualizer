@@ -739,9 +739,8 @@ describe('RegionStore region sources', () => {
       expect(await store.classSliceOutlines(['A'])).toEqual([]); // what its 3D surface is built from
 
       store.undo();
-      expect(before).toEqual(['0:A', '0:B', '1:A', '1:B', '2:A', '2:B']);
-      expect(labels().filter((l) => l.endsWith('A'))).toEqual(['0:A', '1:A', '2:A']);
-      expect(store.getStackEdit()).toBe(edit);
+      expect(labels()).toEqual(before); // the deletion alone
+      expect(store.getStackEdit()).not.toBe(edit);
       store.redo();
       expect(labels().filter((l) => l.endsWith('A'))).toEqual([]);
     });
@@ -784,6 +783,10 @@ describe('RegionStore region sources', () => {
       await store.deleteThroughStack(['A']);
       expect(await store.getRegionSourceClassCounts(true)).toEqual({ B: 2 });
       expect([...(view?.taken ?? [])]).toEqual(['a1']);
+      // Undone from another slice.
+      store.setDisplaySlice(0);
+      await flush();
+      expect(view?.taken.size).toBe(1);
       store.undo();
       expect(await store.getRegionSourceClassCounts(true)).toEqual({ A: 2, B: 2 });
       expect(view?.taken.size).toBe(0);

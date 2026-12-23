@@ -88,6 +88,19 @@ export class RegionHistory<T> {
     return snapshot;
   }
 
+  /** The states {@link undo} and {@link redo} would restore, if any. */
+  get nextUndo(): T | undefined {
+    return this.undoStack[this.undoStack.length - 1];
+  }
+  get nextRedo(): T | undefined {
+    return this.redoStack[this.redoStack.length - 1];
+  }
+
+  /** Make the next commit a step of its own, however soon after the last (not inside a gesture). */
+  closeStep(): void {
+    if (this.gestureDepth === 0) this.closeBurst();
+  }
+
   /** Run `fn` (applying an undo/redo snapshot) without recording anything it triggers. */
   restore(fn: () => void): void {
     this.restoring = true;

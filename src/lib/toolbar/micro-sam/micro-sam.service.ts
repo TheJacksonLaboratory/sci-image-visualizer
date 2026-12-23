@@ -17,6 +17,7 @@ import {
 } from '../../contracts/sam.contract';
 import type { IVisualizer, ReadableChannel } from '../../contracts/visualizer.contract';
 import { Rectangle, Region } from '../../models/region';
+import { withRegionPatch } from '../../models/region-clone';
 import { AsyncToolStatus } from '../tool-kit/async-tool-status';
 import {
   type ImageRect,
@@ -52,6 +53,7 @@ import {
   outlineRegion,
   regionBox,
   regionFrameRings,
+  replaceSlices,
   sliceRegions,
 } from './micro-sam-regions';
 import { PropagationOptions, projectPrompts, propagatePrompts } from './propagation';
@@ -60,7 +62,8 @@ import { matrixFrameOf } from './micro-sam-contours';
 import type { ClickObject } from './click-prompts';
 import { RegionScopeCache } from '../../store/region-scope-cache';
 import { isAbortError } from '../../implementations/tile-server/transport';
-import { topmostRegionAt } from '../../region-overlay/region-geometry';
+import { regionAreaPx } from '../../region-editor/region-metrics';
+import { regionContains } from '../../region-overlay/region-geometry';
 import type { IImageInfo } from '../../contracts/image.contract';
 import { SimpleSliceAccessService } from '../../implementations/simple-slice-access.service';
 import { sliceFileReader } from './slice-files';
@@ -86,6 +89,7 @@ export type MicroSamTarget = SliceTarget &
     | 'getTrueImageSize'
     | 'getImageMeta'
     | 'getSelectedShapeIndices$'
+    | 'getRegionUpdateEvent'
     | 'setClassificationColor'
     | 'cropImageRegion'
     | 'getReadableChannels'
@@ -1384,42 +1388,66 @@ export class MicroSamService {
     const c = this.classes.object.find((k) => k.id === classId);
     if (!c) return 0;
     const regions = viz.getRegions();
-    const picked = selectedIndices(viz)
-      .map((i) => regions[i])
-      .filter((r): r is Region => !!r && isObject(r, this.classes.pixel));
-    for (const r of picked) labelRegion(r, c);
-    if (picked.length) {
+    const picked = new Set(
+      selectedIndices(viz)
+        .map((i) => regions[i])
+        .filter((r): r is Region => !!r && isObject(r, this.classes.pixel)),
+    );
+    if (picked.size) {
       viz.setClassificationColor(c.name, c.color);
-      viz.setRegions(regions);
+      viz.setRegions(regions.map((r) => (picked.has(r) ? labelRegion(r, c) : r)));
     }
-    return picked.length;
+    return picked.size;
   }
 
   /**
    * Label the object under image point (`x`, `y`) of the slice on screen with class
    * `classId`, as micro-sam's object classifier takes one dot per object: the dot is kept
    * (see {@link labelDots}) and drawn where it was clicked. A click on an object labelled
-   * before gives it the new class. Null when no object is there.
+   * before gives it the new class. Of objects one inside another (a nucleus in its cell), the
+   * smallest is labelled, whichever was segmented last. Null when no object is there.
    */
   labelObjectAt(viz: MicroSamTarget, x: number, y: number, classId: number): Region | null {
     const c = this.classes.object.find((k) => k.id === classId);
     if (!c) return null;
     const regions = viz.getRegions();
-    const i = topmostRegionAt(regions, x, y, { skip: (r) => !isObject(r, this.classes.pixel) });
+    const i = this.objectAt(regions, x, y);
     if (i < 0) return null;
-    const r = regions[i];
-    labelRegion(r, c);
+    const r = (regions[i] = labelRegion(regions[i], c));
     const key = this.viewKey(displaySlice(viz));
-    const dots = (this.dots.get(key) ?? []).filter((d) => !regionContainsDot(r, d));
+    // One dot per object: this one's goes, not that of an object inside it.
+    const dots = (this.dots.get(key) ?? []).filter((d) => this.objectAt(regions, d.x, d.y) !== i);
     this.dots.set(key, [...dots, { x, y, color: c.color }]);
     viz.setClassificationColor(c.name, c.color);
     viz.setRegions(regions);
     return r;
   }
 
-  /** The objects labelled by a click on the slice on screen, as dots. */
+  /**
+   * The objects labelled by a click on the slice on screen, as dots in their class's colour: those
+   * labelled now, so a dot goes and comes back as its label is undone and redone.
+   */
   labelDots(viz: MicroSamTarget): readonly LabelDot[] {
-    return this.dots.get(this.viewKey(displaySlice(viz))) ?? [];
+    const dots = this.dots.get(this.viewKey(displaySlice(viz)));
+    if (!dots?.length) return [];
+    const regions = viz.getRegions();
+    return dots.flatMap((d) => {
+      const r = regions[this.objectAt(regions, d.x, d.y)];
+      return r?.properties?.['microSam'] === LABELLED ? [{ ...d, color: r.color ?? d.color }] : [];
+    });
+  }
+
+  /** The index of the smallest object under image point (`x`, `y`) (of equals, the topmost); -1: none. */
+  private objectAt(regions: readonly Region[], x: number, y: number): number {
+    let best = -1;
+    let bestArea = Infinity;
+    for (let i = regions.length - 1; i >= 0; i--) {
+      const r = regions[i];
+      if (!isObject(r, this.classes.pixel) || !regionContains(r, x, y)) continue;
+      const area = regionAreaPx(r);
+      if (area < bestArea) [best, bestArea] = [i, area];
+    }
+    return best;
   }
 
   /**
@@ -1440,19 +1468,10 @@ export class MicroSamService {
       if (n) viz.setRegions(kept);
       return n;
     }
-    for (const r of regions) {
-      if (r.properties?.['microSam'] !== LABELLED) continue;
-      const { microSam: _m, microSamWas: was, ...rest } = r.properties ?? {};
-      const before = was as { label?: string; color?: string } | undefined;
-      if (before) {
-        r.label = before.label ?? '';
-        if (before.color) r.color = before.color;
-      }
-      r.properties = rest;
-      n++;
-    }
+    const labelled = (r: Region) => r.properties?.['microSam'] === LABELLED;
+    n = regions.filter(labelled).length;
     this.dots.delete(this.viewKey(z));
-    if (n) viz.setRegions(regions);
+    if (n) viz.setRegions(regions.map((r) => (labelled(r) ? unclassified(r) : r)));
     return n;
   }
 
@@ -1471,17 +1490,9 @@ export class MicroSamService {
       if (n) viz.setRegions(kept);
       return n;
     }
-    let n = 0;
-    for (const r of regions) {
-      if (r.properties?.['microSam'] !== PREDICTED) continue;
-      const { microSam: _m, microSamWas: was, confidence: _c, ...rest } = r.properties ?? {};
-      const before = was as { label?: string; color?: string } | undefined;
-      r.label = before?.label ?? '';
-      if (before?.color) r.color = before.color;
-      r.properties = rest;
-      n++;
-    }
-    if (n) viz.setRegions(regions);
+    const predicted = (r: Region) => r.properties?.['microSam'] === PREDICTED;
+    const n = regions.filter(predicted).length;
+    if (n) viz.setRegions(regions.map((r) => (predicted(r) ? unclassified(r) : r)));
     return n;
   }
 
@@ -1523,11 +1534,10 @@ export class MicroSamService {
         this.status.status$.next('Classifying objects…');
         const predictions = await this.predictObjects(view.image, view.frame, unlabelled, forest, signal);
         signal.throwIfAborted(); // a cancelled run writes nothing
-        const n = applyPredictions(predictions);
         this.markClassified(viz, 'object');
         for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
-        viz.setRegions(viz.getRegions());
-        return n;
+        viz.setRegions(withPredictions(viz.getRegions(), predictions));
+        return predictions.length;
       },
     );
   }
@@ -1549,11 +1559,10 @@ export class MicroSamService {
       );
       const predictions = await this.predictObjects(view.image, view.frame, objects, forest, signal);
       signal.throwIfAborted(); // a cancelled run writes nothing
-      const n = applyPredictions(predictions);
       this.markClassified(viz, 'object');
       for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
-      viz.setRegions(viz.getRegions());
-      return n;
+      viz.setRegions(withPredictions(viz.getRegions(), predictions));
+      return predictions.length;
     });
   }
 
@@ -1597,7 +1606,7 @@ export class MicroSamService {
         const forest = this.requireForest('object');
         const featureMap = requireFeatureMap(session);
         const frames = await this.frames(viz);
-        // Every slice's regions, classified in place and written back together.
+        // Every slice's regions, classified and written back together.
         const stack = viz.isStackMode();
         const slices = new Map<number, Region[]>();
         if (stack) {
@@ -1642,11 +1651,11 @@ export class MicroSamService {
           );
         }
         signal.throwIfAborted(); // a cancelled run writes nothing
-        const n = applyPredictions(predictions);
         for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
-        if (stack) viz.enterStackMode(slices, frames.current, viz.getStackSaveLayout());
+        for (const [z, regions] of slices) slices.set(z, withPredictions(regions, predictions));
+        if (stack) replaceSlices(viz, slices, frames.current);
         else viz.setRegions(slices.get(frames.current) ?? []);
-        return n;
+        return predictions.length;
       },
     );
   }
@@ -2110,35 +2119,50 @@ interface ObjectPrediction {
 }
 
 /** Label `r` with class `c` for the object classifier, keeping what it was (see `clearAnnotations`). */
-function labelRegion(r: Region, c: MicroSamClass): void {
+function labelRegion(r: Region, c: MicroSamClass): Region {
   const { confidence: _dropped, microSamWas, ...rest } = r.properties ?? {};
   // Labelled or predicted before: what it was before that; else what it is.
   const was = r.properties?.['microSam'] ? microSamWas : { label: r.label, color: r.color };
-  r.label = c.name;
-  r.color = c.color;
-  r.properties = { ...rest, microSam: LABELLED, ...(was ? { microSamWas: was } : {}) };
+  return withRegionPatch(r, {
+    label: c.name,
+    color: c.color,
+    properties: { ...rest, microSam: LABELLED, ...(was ? { microSamWas: was } : {}) },
+  });
 }
 
-/** Whether a label dot lies on object `r`. */
-function regionContainsDot(r: Region, d: LabelDot): boolean {
-  return topmostRegionAt([r], d.x, d.y) === 0;
+/** A copy of `r` as it was before it was labelled or predicted (see {@link labelRegion}). */
+function unclassified(r: Region): Region {
+  const { microSam: _m, microSamWas, confidence: _c, ...rest } = r.properties ?? {};
+  const was = microSamWas as { label?: string; color?: string } | undefined;
+  return withRegionPatch(r, {
+    label: was?.label ?? '',
+    ...(was?.color ? { color: was.color } : {}),
+    properties: rest,
+  });
 }
 
-/** Write the predicted classes to their regions, in place; returns how many. */
-function applyPredictions(predictions: ObjectPrediction[]): number {
-  for (const { region: r, name, color, confidence } of predictions) {
+/**
+ * `regions` with the predicted classes: copies of the predicted ones, since the store's undo
+ * history holds the regions themselves.
+ */
+function withPredictions(regions: readonly Region[], predictions: readonly ObjectPrediction[]): Region[] {
+  const byRegion = new Map(predictions.map((p) => [p.region, p]));
+  return regions.map((r) => {
+    const p = byRegion.get(r);
+    if (!p) return r;
     // What it was before its first prediction (see clearClassification).
     const was = r.properties?.['microSam'] ? r.properties['microSamWas'] : { label: r.label, color: r.color };
-    r.label = name;
-    r.color = color;
-    r.properties = {
-      ...(r.properties ?? {}),
-      microSam: PREDICTED,
-      confidence,
-      ...(was ? { microSamWas: was } : {}),
-    };
-  }
-  return predictions.length;
+    return withRegionPatch(r, {
+      label: p.name,
+      color: p.color,
+      properties: {
+        ...(r.properties ?? {}),
+        microSam: PREDICTED,
+        confidence: p.confidence,
+        ...(was ? { microSamWas: was } : {}),
+      },
+    });
+  });
 }
 
 /** Append `r` to slice `z`'s list. */

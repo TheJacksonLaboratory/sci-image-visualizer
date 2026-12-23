@@ -669,6 +669,13 @@ export class MicroSamPanelComponent implements OnInit {
       clear: () => this.stopLabelling(),
     }));
     this.destroyRef.onDestroy(() => labels.disarm());
+    // A label undone or redone, or an object deleted, takes or brings back its dot.
+    this.viz
+      .getRegionUpdateEvent?.()
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (labels.armed) labels.draw();
+      });
     if (s.labelArmed !== null && s.getClasses('object').some((c) => c.id === s.labelArmed) && labels.arm()) {
       this.labelling.set(s.labelArmed);
     } else {
