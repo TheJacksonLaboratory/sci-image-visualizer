@@ -109,7 +109,7 @@ export async function propagatePrompts(
     };
     await run(false);
     if (mode === 'z' && seed > 0) {
-      // The pass towards slice 0 starts again from the prompts alone.
+      // The pass towards slice 0 starts again from the prompts, without the results next to them.
       await session.clearTracked(track);
       await run(true);
     }

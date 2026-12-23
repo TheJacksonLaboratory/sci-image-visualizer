@@ -47,6 +47,9 @@ file was added.
 
 ### Fixed
 
+- **micro-sam2 propagation** through z and t follows micro-sam's memory handling: the prompted slice's mask enters
+  memory unbinarised, and the pass towards slice 0 forgets only the tracked slices within 7 of the prompt instead
+  of all of them. Masks away from the prompted slice can change slightly.
 - **White slabs in the volume of a 16-bit stack** (#158). The server converts each slice from its own darkest to
   its own brightest value, so one slice with extreme values had its background drawn nearly white. The volume
   views now ask for one scale over the whole stack, and Auto puts Min above a volume's background.

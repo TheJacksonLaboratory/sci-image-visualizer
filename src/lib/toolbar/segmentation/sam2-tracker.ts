@@ -254,9 +254,10 @@ export class Sam2Tracker {
     const single = !!prompt.box || (prompt.points?.length ?? 0) >= 2;
     const out = await this.graphs.decode(decoderFeats, p.points, p.labels, p.numPoints, single);
     await checkpoint();
-    // is_mask_from_pts is true for a box too: SAM2 feeds a box as two corner points
-    // (labels 2 and 3), so `point_inputs is not None`; only a mask prompt gives false.
-    const mem = await this.graphs.memorize(feats.feats[2], out.highResMasks, out.objectScore, true);
+    // is_mask_from_pts false, as on a tracked frame: true binarises the mask before it enters
+    // memory (SAM2's stock video predictor), while micro-sam's leaves
+    // `binarize_mask_from_pts_for_mem_enc` off and keeps the sigmoid (browser-onnx-tools README).
+    const mem = await this.graphs.memorize(feats.feats[2], out.highResMasks, out.objectScore, false);
     const state = this.objects.get(objectId) ?? { cond: new Map(), nonCond: new Map() };
     state.nonCond.delete(frame);
     state.cond.set(frame, { tokens: mem.tokens, pos: mem.pos, pointer: out.objectPointer });
@@ -307,12 +308,25 @@ export class Sam2Tracker {
   }
 
   /**
-   * Forget the tracked (non-prompted) memories of every object, keeping the prompts.
-   * Call between the two directions of a propagation, so the pass towards frame 0
-   * starts from the prompt alone, whatever the stack's length.
+   * Forget every object's tracked (non-prompted) memories within `num_maskmem` frames of
+   * its prompts, as micro-sam does when a pass reaches a prompted frame
+   * (`clear_non_cond_mem_around_input`). Call between the two directions of a propagation.
+   * Frames farther away keep their object pointer, which the pass towards frame 0 still
+   * attends to, but not their spatial memory, which is out of its reach.
    */
   clearTracked(): void {
-    for (const s of this.objects.values()) s.nonCond.clear();
+    const reach = this.constants.num_maskmem;
+    for (const s of this.objects.values()) {
+      const prompted = [...s.cond.keys()];
+      for (const [f, mem] of s.nonCond) {
+        if (prompted.some((p) => Math.abs(f - p) <= reach)) {
+          s.nonCond.delete(f);
+        } else {
+          mem.tokens = null;
+          mem.pos = null;
+        }
+      }
+    }
   }
 
   /** Forget every object (the frame features stay cached). */

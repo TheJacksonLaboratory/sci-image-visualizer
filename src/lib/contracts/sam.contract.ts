@@ -306,7 +306,7 @@ export interface ISamStackSession extends ISamSession {
     reverse: boolean,
     opts?: SamCallOptions,
   ): Promise<SamTrackMask>;
-  /** Forget the tracked memories (keep the prompts), between the two directions. */
+  /** Forget the tracked memories around the prompts (keep the prompts), between the two directions. */
   clearTracked(track: number): Promise<void>;
   closeTrack(track: number): Promise<void>;
 

@@ -141,9 +141,9 @@ const P: Sam2MemoryParams = {
 
 /**
  * Fake graphs: a frame's features are filled with its index, memories carry that
- * index (plus 100 when they come from a prompt), attention passes the current
- * tokens through, and the decoder echoes them into the pointer, so a bank shows
- * which frames went into it.
+ * index (plus 100 when encoded with is_mask_from_pts, which micro-sam never does),
+ * attention passes the current tokens through, and the decoder echoes them into the
+ * pointer, so a bank shows which frames went into it.
  */
 function fakeGraphs(score = (frame: number) => (frame >= 0 ? 1 : -1)) {
   const calls: {
@@ -235,8 +235,8 @@ describe('sam2-tracker', () => {
     for (const f of [3, 4, 5, 6]) await t.track(1, f, false);
     const last = calls.attend[calls.attend.length - 1];
     const { blocks, ptrs } = tags(last);
-    // Prompt (102) first, then frames 4 (offset 2) and 5 (offset 1).
-    expect(blocks).toEqual([102, 4, 5]);
+    // Prompt (2) first, then frames 4 (offset 2) and 5 (offset 1).
+    expect(blocks).toEqual([2, 4, 5]);
     // Temporal encodings: offset 0 → last row (30), offset 2 → row 1 (20), offset 1 → row 0 (10); pos = 1.
     expect(last.spatialPos.data[0]).toBe(31);
     expect(last.spatialPos.data[8]).toBe(21);
@@ -283,14 +283,31 @@ describe('sam2-tracker', () => {
     t.clearTracked();
     await t.track(1, 4, true);
     let { blocks, ptrs } = tags(calls.attend[calls.attend.length - 1]);
-    expect(blocks).toEqual([105]);
+    expect(blocks).toEqual([5]);
     expect(ptrs).toEqual([5]);
     await t.track(1, 3, true);
     ({ blocks, ptrs } = tags(calls.attend[calls.attend.length - 1]));
-    expect(blocks).toEqual([105, 4]);
+    expect(blocks).toEqual([5, 4]);
     expect(ptrs).toEqual([5, 4]);
     // Frame 2 (reverse): the prompt ahead of it, then tracked frames 3 and 4.
     expect(tags(t.assembleBank(1, 2, true)).ptrs).toEqual([5, 3, 4]);
+  });
+
+  it('clearTracked keeps the pointers of frames more than num_maskmem from the prompt, as micro-sam', async () => {
+    const { graphs } = fakeGraphs();
+    const t = new Sam2Tracker(graphs, { ...C, max_object_pointers_in_encoder: 8 }, P, 10, 10);
+    await encodeAll(t, [1, 2, 3, 4, 5, 6, 7]);
+    await t.addPrompt(1, 1, {});
+    for (const f of [2, 3, 4, 5, 6, 7]) await t.track(1, f, false);
+    t.clearTracked();
+    // num_maskmem = 3: frames 2–4 are forgotten, 5–7 stay as pointers only.
+    const { blocks, ptrs } = tags(t.assembleBank(1, 0, true));
+    expect(blocks).toEqual([1]);
+    expect(ptrs).toEqual([1, 5, 6, 7]);
+    // Frames 5 and 6 are in spatial reach of frame 4, so their absence there means released, not out of reach.
+    const near = tags(t.assembleBank(1, 4, true));
+    expect(near.blocks).toEqual([1]);
+    expect(near.ptrs).toEqual([5, 6, 7]);
   });
 
   it('drops spatial memory of frames too far behind, keeps their pointers', async () => {
@@ -301,7 +318,7 @@ describe('sam2-tracker', () => {
     for (const f of [1, 2, 3, 4]) await t.track(1, f, false);
     // Next frame 5: blocks = prompt + 3, 4; frames 1, 2 pruned but still pointers.
     const { blocks, ptrs } = tags(t.assembleBank(1, 5, false));
-    expect(blocks).toEqual([100, 3, 4]);
+    expect(blocks).toEqual([0, 3, 4]);
     expect(ptrs).toEqual([0, 4, 3, 2]);
   });
 
@@ -334,7 +351,7 @@ describe('sam2-tracker', () => {
     await encodeAll(t, [0, 6]);
     await t.addPrompt(1, 0, {});
     await t.addPrompt(1, 6, {});
-    expect(tags(t.assembleBank(1, 5, false)).blocks).toEqual([106]);
+    expect(tags(t.assembleBank(1, 5, false)).blocks).toEqual([6]);
   });
 
   it('decodes a box or several points single-mask, a click and tracked frames multimask', async () => {
