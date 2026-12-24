@@ -193,3 +193,31 @@ export function cutByField(box: ImageRect, field: ImageRect, view: ImageRect, ma
       field.y + field.height < view.y + view.height - margin)
   );
 }
+
+/**
+ * The areas of `image` to read for objects with these bounding boxes: {@link SAM_FIELD_PX} fields
+ * on a grid fixed to the image (micro-sam's tiles: 512 px and 128 px around them), so an object is
+ * read alike whatever is on screen. An object belongs to the tile its centre is in; one reaching
+ * past that tile's field gets one of its own, twice its size. `members` index `boxes`.
+ */
+export function objectFields(
+  boxes: readonly ImageRect[],
+  image: ImageRect,
+): { field: ImageRect; members: number[] }[] {
+  const tile = SAM_FIELD_PX - 2 * SAM_FIELD_HALO_PX;
+  const shared = new Map<string, { field: ImageRect; members: number[] }>();
+  const own: { field: ImageRect; members: number[] }[] = [];
+  boxes.forEach((b, k) => {
+    const middle = (p: number, size: number, start: number) =>
+      (Math.floor((p + size / 2 - start) / tile) + 0.5) * tile + start;
+    const at = { x: middle(b.x, b.width, image.x), y: middle(b.y, b.height, image.y), width: 0, height: 0 };
+    const field = promptField(at, image);
+    const whole = !cutByField(b, field, image, 0);
+    const key = `${field.x}|${field.y}`;
+    const f = whole ? shared.get(key) : undefined;
+    if (f) f.members.push(k);
+    else if (whole) shared.set(key, { field, members: [k] });
+    else own.push({ field: promptField(b, image), members: [k] });
+  });
+  return [...shared.values(), ...own];
+}

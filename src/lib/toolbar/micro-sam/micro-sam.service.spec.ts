@@ -266,7 +266,7 @@ describe('MicroSamService', () => {
     expect(loads).toEqual([DEFAULT_SAM2_MODEL_ID]);
   });
 
-  it('automatic 2-D: one region per instance, replacing the earlier automatic ones', async () => {
+  it('automatic 2-D: one region per instance, added to the earlier ones', async () => {
     const { service } = setup();
     frames = stack(1);
     const keep = square(1, 1, 3, 3);
@@ -275,9 +275,9 @@ describe('MicroSamService', () => {
     expect(live()).toHaveLength(3);
     expect(await service.segmentAutomatically(viz, '2d', params)).toBe(2);
     const auto = live().filter((r) => r.source === MICRO_SAM_SOURCE);
-    expect(auto).toHaveLength(2);
+    expect(auto).toHaveLength(4);
     // Object ids stay unique in the image: the second run numbers on from the first.
-    expect(auto.map((r) => r.properties?.['objectId']).sort()).toEqual([3, 4]);
+    expect(auto.map((r) => r.properties?.['objectId']).sort()).toEqual([1, 2, 3, 4]);
     expect(live()).toContain(keep);
   });
 
@@ -292,7 +292,7 @@ describe('MicroSamService', () => {
     return labels;
   }
 
-  it('a run that finds nothing clears the earlier automatic outlines there (the drawn regions stay)', async () => {
+  it('a run that finds nothing changes no region', async () => {
     const { service, session } = setup();
     frames = stack(1);
     const keep = square(1, 1, 3, 3);
@@ -304,11 +304,14 @@ describe('MicroSamService', () => {
       height: S,
       depth: 1,
     });
+    const before = live();
+    viz.setRegions.mockClear();
     expect(await service.segmentAutomatically(viz, '2d', params)).toBe(0);
-    expect(live()).toEqual([keep]);
+    expect(live()).toEqual(before);
+    expect(viz.setRegions).not.toHaveBeenCalled(); // nothing to undo
   });
 
-  it('a 3-D run clears the earlier automatic outlines of a slice that is empty this time', async () => {
+  it('a 3-D run adds to the outlines of every slice', async () => {
     const { service, session } = setup();
     frames = stack(3, 1);
     const { viz, slices } = fakeViz();
@@ -318,9 +321,9 @@ describe('MicroSamService', () => {
     (session.autoSegmentVolume as jest.Mock).mockResolvedValueOnce({ labels, width: S, height: S, depth: 3 });
     expect(await service.segmentAutomatically(viz, '3d', params)).toBe(4);
     const s = slices()!;
-    expect(s.get(0)).toHaveLength(2);
-    expect(s.get(1) ?? []).toHaveLength(0);
-    expect(s.get(2)).toHaveLength(2);
+    expect(s.get(0)).toHaveLength(4);
+    expect(s.get(1)).toHaveLength(2);
+    expect(s.get(2)).toHaveLength(4);
   });
 
   it("the dialog's sizes, in image pixels, reach the model and the outlines in the frame's pixels", async () => {
@@ -661,8 +664,8 @@ describe('MicroSamService', () => {
         .map((r) => r.properties?.['objectId'])
         .sort();
     // The same two objects on every slice: their ids follow them through the stack.
-    expect(ids(0)).toEqual(ids(2));
-    expect(ids(0)).toHaveLength(2);
+    expect(ids(2)).toEqual([3, 4]);
+    expect(ids(0)).toEqual([1, 2, 3, 4]); // the first run's outlines stay
   });
 
   it('a SAM model without memory follows the clicks by carrying each mask on', async () => {
@@ -1305,6 +1308,92 @@ describe('the scale the models read at, whatever the zoom', () => {
     await service.segmentRectangles(viz, '2d');
     expect(session.embed).toHaveBeenCalledTimes(2);
     expect(asked.every((a) => a.area?.width === 768)).toBe(true);
+  });
+
+  describe('object classification', () => {
+    /** Cells of 40 px on a 4096² image, A left and B right of the middle; the first of each labelled. */
+    const cells = (service: MicroSamService) => {
+      const [a, b] = service.getClasses('object');
+      const at = [
+        [300, 300],
+        [2650, 300],
+        [310, 420],
+        [2600, 420],
+        [300, 3000],
+        [3900, 3900],
+      ];
+      const regions = at.map(([x, y]) => square(x, y, 40, 40));
+      [a, b].forEach((c, i) => {
+        regions[i].label = c.name;
+        regions[i].properties = { microSam: LABELLED };
+      });
+      return { a, b, regions };
+    };
+    /** Feature 0 of the area last read: 1 left of the image's middle, else 0. */
+    const sided = (session: ReturnType<typeof fakeSession>) => {
+      session.featureMap = async () => {
+        const area = asked[asked.length - 1].area!;
+        const left = area.x + area.width / 2 < VIEW / 2;
+        return { data: new Float32Array(2 * G * G).fill(left ? 1 : 0), dims: [1, 2, G, G], geometry: {} as never };
+      };
+    };
+    /** The view on screen: `side` image pixels from (`x`, `y`). */
+    const look = (viz: object, x: number, y: number, side: number) =>
+      Object.assign(viz, { getDisplayedSourceRect: () => ({ x, y, width: side, height: side }) });
+
+    it('reads fields fixed to the image, whatever the view, each object once', async () => {
+      const { service, session } = setup();
+      sided(session);
+      const { viz, live } = wide();
+      const { a, b, regions } = cells(service);
+      viz.setRegions(regions);
+      expect(await service.trainObjects(viz)).toBe(4);
+      expect(live().map((r) => r.label)).toEqual([a, b, a, b, a, b].map((c) => c.name));
+      const [whole, ...fields] = asked.filter((q) => q.area);
+      expect(whole).toEqual({ area: { x: 0, y: 0, width: VIEW, height: VIEW }, factor: 4 }); // the intensities
+      expect(fields.every((q) => q.area!.width === 768 && q.area!.height === 768 && q.factor === 1)).toBe(true);
+      expect(fields).toHaveLength(4); // cells near each other share theirs
+      const embed = session.embed as jest.Mock;
+      expect(embed).toHaveBeenCalledTimes(4);
+      expect(new Set(embed.mock.calls.map((c) => c[1].bounds)).size).toBe(1);
+
+      // Zoomed in on one cell: the same description, not read again.
+      look(viz, 280, 400, 100);
+      expect(await service.classifyObjects(viz)).toBe(1);
+      expect(await service.trainObjects(viz)).toBe(1);
+      expect(embed).toHaveBeenCalledTimes(4);
+      // A cell never read, seen zoomed in: the field a zoomed-out view reads it in.
+      asked.length = 0;
+      viz.setRegions([...live(), square(1000, 1000, 40, 40)]);
+      look(viz, 980, 980, 100);
+      expect(await service.classifyObjects(viz)).toBe(1);
+      expect(asked[asked.length - 1]).toEqual({ area: { x: 384, y: 384, width: 768, height: 768 }, factor: 1 });
+      expect(embed).toHaveBeenCalledTimes(5);
+    });
+
+    it('trains on every label of the slice as it is now, on screen or not', async () => {
+      const { service, session } = setup();
+      sided(session);
+      const { viz, live } = wide();
+      const { a, b, regions } = cells(service);
+      viz.setRegions(regions);
+      look(viz, 200, 200, 400); // B's label is off screen
+      expect(await service.trainObjects(viz)).toBe(1);
+      // Both labels swapped: the earlier samples of the slice are not kept beside the new ones.
+      viz.setRegions(
+        live().map((r, i) => (i < 2 ? Object.assign(new Region(), r, { label: [b, a][i].name }) : r)),
+      );
+      await service.trainObjects(viz);
+      expect(live()[2].label).toBe(b.name);
+    });
+
+    it('says two classes are needed before reading anything', async () => {
+      const { service, session } = setup();
+      const { viz } = wide();
+      viz.setRegions(cells(service).regions.slice(2));
+      await expect(service.trainObjects(viz)).rejects.toThrow('at least two classes');
+      expect(session.embed).not.toHaveBeenCalled();
+    });
   });
 
   it('Cellpose-SAM reads the view at full resolution in tiles, an object on a seam kept once', async () => {

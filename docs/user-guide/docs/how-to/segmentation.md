@@ -30,8 +30,8 @@ the rectangle's label and colour. The others stay, so you can adjust them and ru
 1. Pan and zoom so the view shows the area to segment.
 2. Choose **Cellpose-SAM** and click **Segment slice**.
 
-Every cell in the view becomes a region. Running it again over the same area replaces the outlines found
-there before; those elsewhere stay.
+Every cell in the view becomes a region. Running it again adds the new outlines to those already there: undo
+the earlier run, or delete its outlines in the Region Editor, if you do not want both.
 
 To segment only some areas, draw rectangles (++r++) over them first: Cellpose-SAM then segments inside
 each rectangle and replaces it with its cells. Rectangles with no cells found stay in place.
@@ -82,8 +82,8 @@ stack (3-D)** for every slice of a stack (one object keeps its number from slice
 only some areas, draw rectangles (++r++) around them first: as with Cellpose-SAM, each rectangle is
 segmented and replaced by its objects, which take the rectangle's label and colour. A rectangle is read
 with a margin of context around it, so one drawn tight around a single cell finds it; its objects are those
-centred in it, whole, even where they cross its edge (a rectangle with none stays; objects found without rectangles are each named and coloured on their own). Running again replaces the earlier
-automatic outlines in the same area (also when it finds nothing). Open **Parameters** to change the thresholds; **Model
+centred in it, whole, even where they cross its edge (a rectangle with none stays; objects found without rectangles are each named and coloured on their own). Running again adds to the outlines
+already there. Open **Parameters** to change the thresholds; **Model
 defaults** puts back the model's own values.
 
 With patho-sam, automatic segmentation is micro-sam's: the instance decoder predicts each pixel's
@@ -126,6 +126,11 @@ predict**: the other objects in the view get a class and a confidence. To correc
 right class and train again. **Classify view** classifies a new view without training, **Apply to all
 slices** every slice's objects, **Clear annotations** removes this slice's labels, and **Clear
 classification** its predicted classes.
+
+The outlines stay as they are, whichever model made them: the model chosen only describes what is inside each, so you can
+segment with Cellpose-SAM and classify with any SAM model's features. Objects are read at full resolution whatever the
+zoom, a large area piece by piece, and only once. This needs a tile server and the display's channels unadjusted (or
+chosen **Channels**); otherwise the view is read as displayed: keep the same zoom from training to classifying then.
 
 **Classify image after image.** Train on a first image, then turn on **Classify each new image or slice**:
 each image or slice you open is classified at once with the classifier kept (its objects segmented first,

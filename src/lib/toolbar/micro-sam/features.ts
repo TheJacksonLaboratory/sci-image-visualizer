@@ -237,13 +237,16 @@ function nearestIndex(i: number, outSize: number, inSize: number): number {
  * Per-object features: `[area, mean_0 … mean_{C−1}]` (dim C + 1). The embedding is
  * resized to r×r (r = min(256, S), S = max(W, H)) over the padded S×S square, the
  * objects are sampled onto that grid by nearest neighbour, and each channel is
- * averaged over an object's cells. `area` is its pixel count at full resolution.
+ * averaged over an object's cells. `area` is its pixel count at full resolution:
+ * the frame's, times `areaScale` (image pixels per frame pixel).
  * An object too small to cover a grid cell gets no feature (`valid` false), as in
- * micro-sam.
+ * micro-sam. Each object is averaged on its own: objects may overlap (outlines of several
+ * runs, a nucleus in its cell), which micro-sam's label images cannot hold.
  */
 export function objectFeatures(
   e: EmbeddingImage,
   objects: Rings[],
+  areaScale = 1,
 ): { features: Float32Array; valid: boolean[]; dim: number } {
   const W = e.imageWidth;
   const H = e.imageHeight;
@@ -254,32 +257,27 @@ export function objectFeatures(
   // Grid cell i samples source pixel round((i + 0.5)·S/r − 0.5); its centre is that + 0.5.
   const centres = new Float64Array(r);
   for (let i = 0; i < r; i++) centres[i] = nearestIndex(i, r, S) + 0.5;
-  const labels = new Int32Array(r * r); // 0 = background, k + 1 = object k (later objects win)
-  objects.forEach((rings, k) => {
-    fillRingsSampled(rings, centres, centres, (gy, gx0, gx1) => {
-      for (let gx = gx0; gx < gx1; gx++) {
-        // Only cells whose source pixel is inside the image (not the padding).
-        if (centres[gx] < W && centres[gy] < H) labels[gy * r + gx] = k + 1;
-      }
-    });
-  });
   const dim = C + 1;
   const n = objects.length;
   const sums = new Float64Array(n * C);
   const cells = new Uint32Array(n);
-  for (let i = 0; i < r * r; i++) {
-    const l = labels[i];
-    if (!l) continue;
-    const k = l - 1;
-    cells[k]++;
-    const src = i * C;
-    for (let c = 0; c < C; c++) sums[k * C + c] += emb[src + c];
-  }
+  objects.forEach((rings, k) => {
+    fillRingsSampled(rings, centres, centres, (gy, gx0, gx1) => {
+      if (centres[gy] >= H) return;
+      for (let gx = gx0; gx < gx1; gx++) {
+        // Only cells whose source pixel is inside the image (not the padding).
+        if (centres[gx] >= W) break;
+        cells[k]++;
+        const src = (gy * r + gx) * C;
+        for (let c = 0; c < C; c++) sums[k * C + c] += emb[src + c];
+      }
+    });
+  });
   const features = new Float32Array(n * dim);
   const valid: boolean[] = [];
   for (let k = 0; k < n; k++) {
     valid.push(cells[k] > 0);
-    features[k * dim] = pixelArea(objects[k], W, H);
+    features[k * dim] = pixelArea(objects[k], W, H) * areaScale;
     if (cells[k] > 0) for (let c = 0; c < C; c++) features[k * dim + 1 + c] = sums[k * C + c] / cells[k];
   }
   return { features, valid, dim };

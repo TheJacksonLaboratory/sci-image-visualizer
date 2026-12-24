@@ -44,9 +44,8 @@ export interface MosaicTile extends ClassProba {
   rect: ImageRect;
 }
 
-/** The predicted class of the objects that had features: `index` into the request's objects. */
+/** The predicted class of each object, and its probability. */
 export interface ObjectPredictions {
-  index: Int32Array;
   classIndex: Int32Array;
   confidence: Float64Array;
 }
@@ -74,8 +73,9 @@ export type MicroSamComputeRequest =
   | { op: 'pixelClassify'; image: EmbeddingImage; forest: LoadedForest; frame: FrameMap; minSize?: number }
   | { op: 'pixelProba'; image: EmbeddingImage; forest: LoadedForest }
   | { op: 'classMosaic'; tiles: MosaicTile[]; nClasses: number; frame: FrameMap; minSize?: number }
-  | { op: 'objectSamples'; image: EmbeddingImage; objects: Rings[]; classes: number[] }
-  | { op: 'objectPredict'; image: EmbeddingImage; objects: Rings[]; forest: LoadedForest }
+  | { op: 'objectFeatures'; image: EmbeddingImage; objects: Rings[]; areaScale: number }
+  /** `features`: the objects' rows, `dim` values each (see `objectFeatures`). */
+  | { op: 'objectPredict'; features: Float32Array; dim: number; forest: LoadedForest }
   | { op: 'train'; samples: ClassifierSamples; nClasses: number };
 
 export interface MicroSamComputeResults {
@@ -85,7 +85,7 @@ export interface MicroSamComputeResults {
   pixelClassify: ClassOutline[];
   pixelProba: ClassProba;
   classMosaic: ClassOutline[];
-  objectSamples: ClassifierSamples;
+  objectFeatures: { features: Float32Array; valid: boolean[]; dim: number };
   objectPredict: ObjectPredictions;
   train: RandomForest;
 }
@@ -124,18 +124,10 @@ export async function runMicroSamCompute(
         req.nClasses,
         req.minSize,
       );
-    case 'objectSamples': {
-      const f = objectFeatures(req.image, req.objects);
-      const rows: number[] = [];
-      req.objects.forEach((_, k) => {
-        if (f.valid[k] && req.classes[k] >= 0) rows.push(k);
-      });
-      const X = new Float32Array(rows.length * f.dim);
-      rows.forEach((k, i) => X.set(f.features.subarray(k * f.dim, (k + 1) * f.dim), i * f.dim));
-      return { X, y: Int32Array.from(rows.map((k) => req.classes[k])), dim: f.dim };
-    }
+    case 'objectFeatures':
+      return objectFeatures(req.image, req.objects, req.areaScale);
     case 'objectPredict':
-      return objectPredict(req.image, req.objects, req.forest);
+      return objectPredict(req.features, req.dim, req.forest);
     case 'train':
       return trainRandomForest(req.samples.X, req.samples.y, req.samples.dim, req.nClasses, {
         onProgress: (f) => onProgress?.(f),
@@ -228,28 +220,18 @@ export function classMosaic(tiles: readonly MosaicTile[], nClasses: number, fram
   return out;
 }
 
-function objectPredict(image: EmbeddingImage, objects: Rings[], forest: LoadedForest): ObjectPredictions {
-  const index: number[] = [];
-  const classIndex: number[] = [];
-  const confidence: number[] = [];
-  if (objects.length) {
-    const f = objectFeatures(image, objects);
-    const p = new Float32Array(forest.forest.nClasses);
-    objects.forEach((_, k) => {
-      if (!f.valid[k]) return;
-      const x = transformFeatures(forest.features, f.features.subarray(k * f.dim, (k + 1) * f.dim));
-      predictProba(forest.forest, x, p);
-      const best = argmax(p);
-      index.push(k);
-      classIndex.push(best);
-      confidence.push(Math.round(p[best] * 1000) / 1000);
-    });
+function objectPredict(features: Float32Array, dim: number, forest: LoadedForest): ObjectPredictions {
+  const n = dim > 0 ? features.length / dim : 0;
+  const classIndex = new Int32Array(n);
+  const confidence = new Float64Array(n);
+  const p = new Float32Array(forest.forest.nClasses);
+  for (let k = 0; k < n; k++) {
+    const x = transformFeatures(forest.features, features.subarray(k * dim, (k + 1) * dim));
+    predictProba(forest.forest, x, p);
+    classIndex[k] = argmax(p);
+    confidence[k] = Math.round(p[classIndex[k]] * 1000) / 1000;
   }
-  return {
-    index: Int32Array.from(index),
-    classIndex: Int32Array.from(classIndex),
-    confidence: Float64Array.from(confidence),
-  };
+  return { classIndex, confidence };
 }
 
 function argmax(p: Float32Array): number {

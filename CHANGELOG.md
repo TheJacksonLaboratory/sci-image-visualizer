@@ -63,11 +63,19 @@ file was added.
   its object; one whose outline is gone is no longer followed by **Propagate through z** or **Track forward**. Esc
   turns **Click objects** off.
 
+- **Segment slice** and **Segment stack (3-D)** add their outlines to those already there; they replaced an earlier
+  automatic run's in the same area. Undo the earlier run, or delete its outlines in the Region Editor, to keep one.
+- **Object classification describes each object at full resolution, whatever the zoom**: it read the view as displayed,
+  so small objects were described with their neighbours, or not at all, zoomed out, and a classifier fitted only the
+  zoom it was trained at. Areas are in image pixels, overlapping outlines are each described whole, and training uses every
+  label of the slice. An object is read once, so correcting a label and training again is quick. Train again
+  the classifiers exported before. Without a tile server, or with adjusted channels, the view is still read.
+
 ### Removed
 
 - The toolbar's **Segment with SAM (box prompt)**, **SAM point prompts** with its model picker, and
-  **Cellpose-SAM**: Cell Segmentation has all three, with every model. Its Cellpose-SAM replaces the outlines of an
-  earlier automatic run in the same area; the toolbar's added to them.
+  **Cellpose-SAM**: Cell Segmentation has all three, with every model. Like the toolbar's, its Cellpose-SAM adds
+  to the outlines already there.
 - Their API: `IVisualizer.segmentRectangles`, `segmentRectanglesCellpose`, `segmentViewCellpose`, `setSamModel`,
   `setSamPointMode`, `commitSamPoints` and `clearSamPoints`, `CellposeRunOptions`, the canvas tool id `'samPoint'`,
   and the exports `CellposeToolContribution`, `CELLPOSE_TOOL_ID` and `CELLPOSE_REGION_SOURCE`. Run tools a host

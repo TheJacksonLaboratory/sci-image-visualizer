@@ -53,7 +53,7 @@ model](../how-to/segmentation.md#pick-the-right-model) says which suits your ima
 not change.
 
 To segment only part of an image, press ++r++ and draw rectangles over it first: each is replaced by the cells
-inside it. Running it again over the same area replaces the outlines found there before.
+inside it. Running it again adds to the outlines already there.
 
 ## 5. Review the results
 

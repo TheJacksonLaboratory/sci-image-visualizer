@@ -114,14 +114,15 @@ describe('micro-sam compute ops', () => {
     ];
     const left = [sq(0, 0, 3), sq(0, 4, 3)];
     const right = [sq(5, 0, 3), sq(5, 4, 3)];
-    const samples = (await runMicroSamCompute({
-      op: 'objectSamples',
-      image,
-      objects: [...left, ...right, sq(1, 1, 1)],
-      classes: [0, 0, 1, 1, -1], // the last is unlabelled: no sample
-    })) as { X: Float32Array; y: Int32Array; dim: number };
-    expect(samples.dim).toBe(3);
-    expect(Array.from(samples.y)).toEqual([0, 0, 1, 1]);
+    const describeAll = async (objects: number[][][][]) =>
+      (await runMicroSamCompute({ op: 'objectFeatures', image, objects, areaScale: 4 })) as {
+        features: Float32Array;
+        dim: number;
+      };
+    const { features: X, dim } = await describeAll([...left, ...right]);
+    expect(dim).toBe(3);
+    expect(X[0]).toBe(36); // 3 × 3 pixels of 4 image pixels each
+    const samples = { X, y: Int32Array.from([0, 0, 1, 1]), dim };
     const forest = await runMicroSamCompute({ op: 'train', samples, nClasses: 2 });
     const loaded = {
       task: 'object',
@@ -135,11 +136,10 @@ describe('micro-sam compute ops', () => {
     } as unknown as LoadedForest;
     const p = (await runMicroSamCompute({
       op: 'objectPredict',
-      image,
-      objects: [sq(0, 2, 3), sq(5, 2, 3)],
+      features: (await describeAll([sq(0, 2, 3), sq(5, 2, 3)])).features,
+      dim,
       forest: loaded,
-    })) as { index: Int32Array; classIndex: Int32Array; confidence: Float64Array };
-    expect(Array.from(p.index)).toEqual([0, 1]);
+    })) as { classIndex: Int32Array; confidence: Float64Array };
     expect(Array.from(p.classIndex)).toEqual([0, 1]);
     expect(p.confidence[0]).toBeGreaterThan(0.5);
   });

@@ -38,6 +38,7 @@ import {
   cutByField,
   inCore,
   minCellPixels,
+  objectFields,
   planViewTiles,
   promptField,
   wellInside,
@@ -198,13 +199,10 @@ interface AreaPart {
   shrink?: number;
 }
 
-/** An area an automatic run segmented: where (`area`, slices `first`–`last`), from which
- *  rectangle (`box`; none for the view), and how many objects it found. */
+/** An area an automatic run segmented: from which rectangle (`box`; none for the view), and how
+ *  many objects it found. */
 interface SegmentedArea {
-  area: ImageRect;
   box: Region | null;
-  first: number;
-  last: number;
   found: number;
   maxLabel: number;
 }
@@ -308,6 +306,8 @@ export class MicroSamService {
   /** The object class a click on the view labels with (see {@link labelObjectAt}), or null;
    *  kept when the dialog is mounted again. */
   labelArmed: number | null = null;
+  /** Each object's features as last read, by its outline (see {@link describeObjects}). */
+  private readonly described = new WeakMap<object, { key: string; features: Float32Array | null }>();
   /** Whether the classes are shown filled once classified (micro-sam's class map look). */
   fillClasses = true;
   /** The fill opacity of the classes when filled (see the dialog's Opacity). */
@@ -435,8 +435,7 @@ export class MicroSamService {
    * area is cropped (with the library's crop engines, see {@link openStackFrames}),
    * segmented, and its objects placed back by the crop's origin; a rectangle that
    * produced objects is replaced by them. With none, the whole view is segmented.
-   * Earlier automatic results inside a segmented area are replaced. Resolves with the
-   * regions added.
+   * The outlines already there stay, an earlier run's too. Resolves with the regions added.
    */
   segmentAutomatically(
     viz: MicroSamTarget,
@@ -706,9 +705,8 @@ export class MicroSamService {
    * (or, with none, the whole view) is read as frames, labelled by `labelsOf` (a label
    * image, or a volume of the stack from slice `base`), outlined, and written: one object
    * id per label, a rectangle's objects with its label and colour (the whole view's each named
-   * and coloured on its own), a rectangle that produced objects replaced by them. Every area
-   * segmented replaces the earlier automatic outlines in it on the slices it covered, even when
-   * it found nothing this time. `parts` splits an area into tiles, or sets the scale it is read
+   * and coloured on its own), a rectangle that produced objects replaced by them. Every other
+   * region stays, an earlier run's outlines too. `parts` splits an area into tiles, or sets the scale it is read
    * at. Resolves with the regions added.
    */
   private async segmentAreas(
@@ -748,15 +746,7 @@ export class MicroSamService {
     const current = displaySlice(viz);
     // A rectangle that found nothing stays, to adjust and run again (as Cellpose's).
     const consumed = new Set(done.filter((a) => a.found > 0 && a.box).map((a) => a.box as Region));
-    const isAuto = (r: Region) => r.source === MICRO_SAM_SOURCE && r.properties?.['microSamRun'] === 'auto';
-    commitSlices(
-      viz,
-      current,
-      added,
-      (r, z) =>
-        (z === current && consumed.has(r)) ||
-        (isAuto(r) && done.some((a) => z >= a.first && z <= a.last && centredIn(r, a.area))),
-    );
+    if (added.size) commitSlices(viz, current, added, (r, z) => z === current && consumed.has(r));
     return countRegions(added);
   }
 
@@ -824,10 +814,7 @@ export class MicroSamService {
       signal,
     );
     return {
-      area: rect ?? part.core?.core ?? frames.rect,
       box,
-      first: out.base,
-      last: out.base + out.depth - 1,
       found,
       maxLabel,
     };
@@ -1623,37 +1610,51 @@ export class MicroSamService {
   }
 
   /**
-   * Train the object classifier on the labelled regions of the view (and those gathered
-   * on other views before), then classify the view's other objects. Resolves with the
-   * number of objects classified.
+   * Train the object classifier on the labelled regions of the slice on screen (and those
+   * gathered on other slices and images before), then classify the view's other objects.
+   * Resolves with the number of objects classified.
    */
   trainObjects(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run(
       'Training the object classifier…',
       'training the object classifier',
       async (session, signal) => {
-        const view = await this.viewEmbedding(viz, session, signal);
+        const z = displaySlice(viz);
         const classes = this.classes.object;
-        const objects = sliceRegions(viz, view.current, view.current).filter(
-          (r) => isObject(r, this.classes.pixel) && centredIn(r, view.frame.rect),
-        );
-        const labelled = objects.filter(
-          (r) => r.properties?.['microSam'] === LABELLED && classIndexOf(classes, r.label) >= 0,
-        );
-        const samples = await this.compute.run(
-          {
-            op: 'objectSamples',
-            image: view.image,
-            objects: labelled.map((r) => regionFrameRings(r, view.frame)),
-            classes: labelled.map((r) => classIndexOf(classes, r.label)),
-          },
-          { signal },
-        );
-        this.samples.object.set(view.key, samples);
-        const forest = await this.train('object', samples.dim, signal);
-        const unlabelled = objects.filter((r) => r.properties?.['microSam'] !== LABELLED);
+        const area = await this.viewArea(viz);
+        const objects = viz.getRegions().filter((r) => isObject(r, this.classes.pixel));
+        const classOf = (r: Region) =>
+          r.properties?.['microSam'] === LABELLED ? classIndexOf(classes, r.label) : -1;
+        const labelled = objects.filter((r) => classOf(r) >= 0);
+        const others = objects.filter((r) => r.properties?.['microSam'] !== LABELLED && centredIn(r, area));
+        const prefix = `${this.viewKey(z)}|`;
+        const samples = this.samples.object;
+        // Before reading the objects, which can take a while.
+        requireTwoClasses('object', [
+          ...labelled.map(classOf),
+          ...[...samples].flatMap(([key, s]) => (key.startsWith(prefix) ? [] : [...s.y])),
+        ]);
+        const read = await this.describeObjects(viz, session, z, [...labelled, ...others], signal);
+        const known = labelled.flatMap((r) => {
+          const x = read.features.get(r);
+          return x ? [{ x, y: classOf(r) }] : [];
+        });
+        const dim = read.dim || ([...samples.values()].find((s) => s.y.length)?.dim ?? 0);
+        // Read from the image, the slice's labels are all there; from the screen, the view's.
+        if (!read.view) {
+          for (const key of [...samples.keys()]) if (key.startsWith(prefix)) samples.delete(key);
+        }
+        samples.set(`${prefix}${read.view ?? 'objects'}`, {
+          X: rows(
+            known.map((s) => s.x),
+            dim,
+          ),
+          y: Int32Array.from(known, (s) => s.y),
+          dim,
+        });
+        const forest = await this.train('object', dim, signal);
         this.status.status$.next('Classifying objects…');
-        const predictions = await this.predictObjects(view.image, view.frame, unlabelled, forest, signal);
+        const predictions = await this.predictObjects(read, others, forest, signal);
         signal.throwIfAborted(); // a cancelled run writes nothing
         this.markClassified(viz, 'object');
         for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
@@ -1671,14 +1672,14 @@ export class MicroSamService {
   classifyObjects(viz: MicroSamTarget): Promise<number | undefined> {
     return this.run('Classifying objects…', 'classifying the objects', async (session, signal) => {
       const forest = this.requireForest('object');
-      const view = await this.viewEmbedding(viz, session, signal);
-      const objects = sliceRegions(viz, view.current, view.current).filter(
-        (r) =>
-          isObject(r, this.classes.pixel) &&
-          r.properties?.['microSam'] !== LABELLED &&
-          centredIn(r, view.frame.rect),
-      );
-      const predictions = await this.predictObjects(view.image, view.frame, objects, forest, signal);
+      const area = await this.viewArea(viz);
+      const objects = viz
+        .getRegions()
+        .filter(
+          (r) => isObject(r, this.classes.pixel) && r.properties?.['microSam'] !== LABELLED && centredIn(r, area),
+        );
+      const read = await this.describeObjects(viz, session, displaySlice(viz), objects, signal);
+      const predictions = await this.predictObjects(read, objects, forest, signal);
       signal.throwIfAborted(); // a cancelled run writes nothing
       this.markClassified(viz, 'object');
       for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
@@ -1725,7 +1726,6 @@ export class MicroSamService {
       'classifying the objects on every slice',
       async (session, signal) => {
         const forest = this.requireForest('object');
-        const featureMap = requireFeatureMap(session);
         const frames = await this.frames(viz);
         // Every slice's regions, classified and written back together.
         const stack = viz.isStackMode();
@@ -1750,7 +1750,7 @@ export class MicroSamService {
         for (const [i, z] of readable.entries()) {
           signal.throwIfAborted();
           this.runProgress$.next(i / readable.length);
-          this.status.status$.next(`Classifying objects… slice ${z + 1} (${i + 1} of ${readable.length})`);
+          const at = `Slice ${z + 1} (${i + 1} of ${readable.length}): `;
           const objects = (slices.get(z) ?? []).filter(
             (r) =>
               isObject(r, this.classes.pixel) &&
@@ -1758,18 +1758,12 @@ export class MicroSamService {
               centredIn(r, frames.rect),
           );
           if (!objects.length) continue;
-          const frame = await frames.read(z);
-          const embedding = await session.embed(frame, { signal });
-          const image = toEmbeddingImage(await featureMap(embedding, { signal }), frame);
-          predictions.push(
-            ...(await this.predictObjects(
-              image,
-              { rect: frames.rect, width: frame.width, height: frame.height },
-              objects,
-              forest,
-              signal,
-            )),
-          );
+          const read = await this.describeObjects(viz, session, z, objects, signal, {
+            frames,
+            say: at,
+            progress: (f) => this.runProgress$.next((i + f) / readable.length),
+          });
+          predictions.push(...(await this.predictObjects(read, objects, forest, signal)));
         }
         signal.throwIfAborted(); // a cancelled run writes nothing
         for (const c of forest.classes) viz.setClassificationColor(c.name, c.color);
@@ -2003,15 +1997,10 @@ export class MicroSamService {
     const all = [...this.samples[task].values()].filter((s) => s.dim === dim && s.y.length > 0);
     const n = all.reduce((a, s) => a + s.y.length, 0);
     const classes = this.classes[task];
-    const seen = new Set<number>();
-    for (const s of all) for (const y of s.y) seen.add(y);
-    if (seen.size < 2) {
-      throw new Error(
-        task === 'pixel'
-          ? 'Paint scribbles of at least two classes (choose a class, then paint with the brush).'
-          : "Label objects of at least two classes (press a class's Label, then click the objects).",
-      );
-    }
+    requireTwoClasses(
+      task,
+      all.flatMap((s) => [...s.y]),
+    );
     const X = new Float32Array(n * dim);
     const y = new Int32Array(n);
     let o = 0;
@@ -2045,20 +2034,129 @@ export class MicroSamService {
 
   /** The most probable class of each object (those whose features could be computed). */
   private async predictObjects(
-    image: EmbeddingImage,
-    frame: FrameMap,
-    objects: Region[],
+    read: ObjectReading,
+    objects: readonly Region[],
     forest: LoadedForest,
     signal: AbortSignal,
   ): Promise<ObjectPrediction[]> {
-    if (!objects.length) return [];
-    const p = await this.compute.run(
-      { op: 'objectPredict', image, objects: objects.map((r) => regionFrameRings(r, frame)), forest },
-      { signal },
+    const known = objects.filter((r) => read.features.get(r));
+    if (!known.length) return [];
+    const features = rows(
+      known.map((r) => read.features.get(r) as Float32Array),
+      read.dim,
     );
-    return Array.from(p.index, (k, i) => {
-      const c = forest.classes[p.classIndex[i]];
-      return { region: objects[k], name: c.name, color: c.color, confidence: p.confidence[i] };
+    const p = await this.compute.run({ op: 'objectPredict', features, dim: read.dim, forest }, { signal });
+    return known.map((region, k) => {
+      const c = forest.classes[p.classIndex[k]];
+      return { region, name: c.name, color: c.color, confidence: p.confidence[k] };
+    });
+  }
+
+  /** The image area on screen. */
+  private async viewArea(viz: MicroSamTarget): Promise<ImageRect> {
+    return captureView(viz)?.rect ?? (await this.frames(viz)).rect;
+  }
+
+  /**
+   * What the classifier knows of each object of slice `z`: the model's features averaged over it,
+   * and its area. The image is read at full resolution in fields round the objects
+   * ({@link objectFields}), all normalised with the whole slice's intensities, so an object is
+   * described alike at any zoom; its features are kept until its outline, the model or the
+   * channels change. Without finer pixels than the screen's, the view is read as displayed.
+   */
+  private async describeObjects(
+    viz: MicroSamTarget,
+    session: ISamSession,
+    z: number,
+    objects: readonly Region[],
+    signal: AbortSignal,
+    run: { frames?: StackFrames; say?: string; progress?: (fraction: number) => void } = {},
+  ): Promise<ObjectReading> {
+    const featureMap = requireFeatureMap(session);
+    const say = (t: string) => this.status.status$.next(`${run.say ?? ''}${t}`);
+    const progress = run.progress ?? ((f: number) => this.runProgress$.next(f));
+    const features = new Map<Region, Float32Array | null>();
+    let dim = 0;
+    const describe = async (image: EmbeddingImage, frame: FrameMap, members: readonly Region[]) => {
+      const areaScale = (frame.rect.width / frame.width) * (frame.rect.height / frame.height);
+      const f = await this.compute.run(
+        { op: 'objectFeatures', image, objects: members.map((r) => regionFrameRings(r, frame)), areaScale },
+        { signal },
+      );
+      dim = f.dim;
+      members.forEach((r, k) => features.set(r, f.valid[k] ? f.features.slice(k * dim, (k + 1) * dim) : null));
+    };
+
+    const key = [this.samModelId(), this.getChannels().join(), this.viewKey(z)].join('|');
+    const size = viz.getTrueImageSize?.() ?? null;
+    const image = size && { x: 0, y: 0, width: size.width, height: size.height };
+    for (const r of objects) {
+      const kept = r.bounds && this.described.get(r.bounds);
+      if (kept?.key !== key) continue;
+      features.set(r, kept.features);
+      dim ||= kept.features?.length ?? 0;
+    }
+    const left = objects.filter((r) => !features.has(r) && regionBox(r));
+    if (!left.length) return { features, dim };
+
+    say('Reading the image…');
+    const whole = image && (await this.framesPastView(viz, image, z, image));
+    if (!whole) {
+      features.clear(); // one scale for all of them
+      let view: Pick<EncodedView, 'frame'> & { image: EmbeddingImage; key?: string };
+      if (z === displaySlice(viz)) {
+        view = await this.viewEmbedding(viz, session, signal);
+      } else {
+        const frames = run.frames ?? (await this.frames(viz));
+        const pixels = await frames.read(z);
+        const frame = { rect: frames.rect, width: pixels.width, height: pixels.height };
+        const embedding = await session.embed(pixels, { signal });
+        view = { frame, image: toEmbeddingImage(await featureMap(embedding, { signal }), frame) };
+      }
+      const inView = objects.filter((r) => centredIn(r, view.frame.rect));
+      if (inView.length) await describe(view.image, view.frame, inView);
+      return { features, dim, view: view.key ?? '' };
+    }
+    const sample = await whole.read(z);
+    const bounds = percentileBounds(sample.data, sample.width, sample.height);
+    const fields = objectFields(
+      left.map((r) => regionBox(r) as ImageRect),
+      image,
+    );
+    for (const [i, { field, members }] of fields.entries()) {
+      signal.throwIfAborted();
+      progress(fields.length > 1 ? i / fields.length : -1);
+      say(fields.length > 1 ? `Reading the objects… area ${i + 1} of ${fields.length}` : 'Reading the objects…');
+      const frames = await this.framesPastView(viz, field, z, image);
+      if (!frames) throw new Error('Could not read the image from the server.');
+      const pixels = await frames.read(z);
+      const frame = { rect: frames.rect, width: pixels.width, height: pixels.height };
+      const embedding = await session.embed(pixels, { signal, bounds });
+      const map = await featureMap(embedding, { signal });
+      const regions = members.map((k) => left[k]);
+      await describe(toEmbeddingImage(map, frame), frame, regions);
+      for (const r of regions) this.described.set(r.bounds as object, { key, features: features.get(r) ?? null });
+    }
+    progress(-1);
+    return { features, dim };
+  }
+
+  /** `area` of slice `z` at full resolution, or as fine as a SAM model reads it when it is larger,
+   *  on screen or not; null when only the screen can be read. */
+  private framesPastView(
+    viz: MicroSamTarget,
+    area: ImageRect,
+    z: number,
+    image: ImageRect,
+  ): Promise<StackFrames | null> {
+    return openStackFrames(viz, {
+      current: z,
+      area,
+      image,
+      files: sliceFileReader(this.image, (url) => this.fetchSlice(url)),
+      channels: this.channelReader(viz),
+      factor: Math.max(1, Math.max(area.width, area.height) / SAM_INPUT_PX),
+      screenTiles: viz.serverPixelsMatchDisplay?.() ? this.tiles : null,
     });
   }
 
@@ -2070,6 +2168,31 @@ export class MicroSamService {
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
+
+/** What {@link MicroSamService.describeObjects} read: each object's features (null: too small for
+ *  any), `dim` values each. `view`: they are the screen's, of the view with this key. */
+interface ObjectReading {
+  features: Map<Region, Float32Array | null>;
+  dim: number;
+  view?: string;
+}
+
+/** Rows of `dim` values as one row-major matrix. */
+function rows(list: readonly Float32Array[], dim: number): Float32Array {
+  const out = new Float32Array(list.length * dim);
+  list.forEach((x, i) => out.set(x, i * dim));
+  return out;
+}
+
+/** Throws unless the samples (class indices) are of two classes or more. */
+function requireTwoClasses(task: ClassifierTask, samples: readonly number[]): void {
+  if (new Set(samples).size >= 2) return;
+  throw new Error(
+    task === 'pixel'
+      ? 'Paint scribbles of at least two classes (choose a class, then paint with the brush).'
+      : "Label objects of at least two classes (press a class's Label, then click the objects).",
+  );
+}
 
 function requireFeatureMap(session: ISamSession) {
   const fm = session.featureMap?.bind(session);

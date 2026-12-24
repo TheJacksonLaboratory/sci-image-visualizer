@@ -89,6 +89,9 @@ export const MAX_FRAME_PIXELS = 2048 * 2048;
  * `factor` asks for more detail than the screen shows (zoomed out): the slices then come from the
  * tile server's crop at that scale, up to {@link MAX_FRAME_PIXELS}; without one, from the screen.
  *
+ * `image` (its whole extent) lets `area` reach past the view, read at `factor` whatever the zoom:
+ * from the channels, the slice files or the server's crop. Null when it has none of them.
+ *
  * `area` (image coordinates) is a drawn region: the frames cover its part inside the
  * view. Null when nothing is on screen or the area misses the view.
  */
@@ -105,8 +108,10 @@ export async function openStackFrames(
     /** The server's crop of the slice on screen, for `factor`: absent or null while the screen
      *  shows other pixels than the server's (adjusted channels). */
     screenTiles?: TileAccessPort | null;
+    image?: ImageRect | null;
   },
 ): Promise<StackFrames | null> {
+  if (opts.image) return framesPastView(viz, opts, opts.image);
   const capture = captureView(viz);
   if (!capture) return null;
   const area = opts.area ? intersectRect(opts.area, capture.rect) : capture.rect;
@@ -186,6 +191,21 @@ export async function openStackFrames(
   }
   // Only the slice on screen can be read: `current` still names it.
   return screenOnly;
+}
+
+/** {@link openStackFrames} with an `image`: `area` wherever it is, never from the screen. */
+async function framesPastView(
+  viz: StackSource,
+  opts: Parameters<typeof openStackFrames>[1],
+  image: ImageRect,
+): Promise<StackFrames | null> {
+  const area = opts.area ? intersectRect(opts.area, image) : image;
+  if (!area) return null;
+  const depth = Math.max(1, currentSliceCount(viz));
+  const factor = Math.max(opts.factor ?? 1, Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS));
+  if (opts.channels) return channelFrames(opts.channels, area, factor, depth, opts.current);
+  if (opts.files && depth > 1) return fileFrames(opts.files, area, depth, opts.current);
+  return opts.screenTiles ? servedFrames(opts.screenTiles, area, factor, Infinity, depth, opts.current) : null;
 }
 
 /** Every slice, the one on screen too, from the tile server's crop at `finest` image pixels per

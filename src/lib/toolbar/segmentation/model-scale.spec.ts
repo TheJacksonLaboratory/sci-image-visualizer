@@ -7,6 +7,7 @@ import {
   planViewTiles,
   promptField,
   wellInside,
+  objectFields,
 } from './model-scale';
 
 describe('planViewTiles', () => {
@@ -102,5 +103,28 @@ describe('the field a SAM model reads around a prompt', () => {
     expect(cutByField(at(5000, f.y + 700, 50, 68), f, view, 1)).toBe(true);
     const corner = promptField(at(0, 0), view);
     expect(cutByField(at(0, 0, 50, 50), corner, view, 1)).toBe(false);
+  });
+});
+
+describe('objectFields', () => {
+  const image = { x: 0, y: 0, width: 4000, height: 3000 };
+  const box = (x: number, y: number, s: number) => ({ x, y, width: s, height: s });
+
+  it('groups objects by a grid fixed to the image, each whole in its field', () => {
+    const boxes = [box(600, 600, 40), box(1000, 1000, 60), box(1030, 1010, 40), box(3980, 2980, 20)];
+    const fields = objectFields(boxes, image);
+    expect(fields.map((f) => f.members)).toEqual([[0], [1, 2], [3]]);
+    expect(fields[0].field).toEqual({ x: 384, y: 384, width: 768, height: 768 });
+    expect(fields[2].field).toEqual({ x: 3232, y: 2232, width: 768, height: 768 });
+    // Alone, an object gets the same field as among others.
+    expect(objectFields([boxes[2]], image)[0].field).toEqual(fields.find((f) => f.members.includes(2))!.field);
+  });
+
+  it('gives an object its tile would cut a field twice its size; a small image is one field', () => {
+    expect(objectFields([box(400, 400, 900)], image)).toEqual([
+      { field: { x: 0, y: 0, width: 1800, height: 1800 }, members: [0] },
+    ]);
+    const small = { x: 0, y: 0, width: 600, height: 500 };
+    expect(objectFields([box(0, 0, 9), box(560, 450, 9)], small)).toEqual([{ field: small, members: [0, 1] }]);
   });
 });

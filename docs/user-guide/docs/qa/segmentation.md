@@ -55,7 +55,7 @@ Unless a case says otherwise, use `img04.png` (fluorescent cells) in the **Image
 | SEG-080 | Every cell in a rectangle | P1 | `002_img.png` | 1. Draw one large rectangle. 2. Cellpose-SAM, **Segment slice**. | One region per cell; the rectangle is removed. |
 | SEG-082 | The whole view | P2 | `002_img.png`, no rectangles | 1. **Segment slice**. | Every cell in the view becomes a region. The zoom does not change. |
 | SEG-083 | No cells | P3 | A rectangle on background | 1. **Segment slice**. | "0 objects segmented."; the rectangle stays. |
-| SEG-086 | Run again | P2 | After SEG-082 | 1. **Segment slice** again. 2. Pan by half a view and run again. | The outlines in the area segmented are replaced, not doubled; those outside it stay. |
+| SEG-086 | Run again | P2 | After SEG-082 | 1. **Segment slice** again. 2. Pan by half a view and run again. | Each run adds its outlines; the earlier ones stay. Undo removes the last run's. |
 | SEG-087 | Large view | P3 | WSI `CMU-1`, fit to view | 1. **Segment slice**. | The progress shows "Tile i/n: …". The result ends with "The view was read below full resolution: zoom in for finer detail." |
 | SEG-088 | Cell diameter | P2 | `002_img.png` (no pixel size), then a WSI | 1. Open **Parameters**. | **Cell diameter (px)** without a pixel size; **Cell diameter (µm)**, 10 by default, with one, with its value in pixels. 0 segments the pixels as displayed. |
 | SEG-090 | The channels shown | P1 | `Cytos-3Prime_HeLa-Tunicamycin.zarr.zip` in **Spatial omics**, zoomed out a little | 1. Show only **Nucleus**. 2. Cellpose-SAM at 10 µm, **Segment slice**. | The nuclei are outlined, not the membranes. |
