@@ -22,7 +22,7 @@ page (waiting at most 3 seconds). Without WebGPU:
 | Spatial omics 3D | Needs WebGPU |
 
 AI segmentation runs on the GPU (WebGPU) or the CPU (WebAssembly), depending on the model. See
-[AI segmentation](segmentation.md#choosing-the-sam-model).
+[AI segmentation](segmentation.md#models).
 
 ## Images
 
