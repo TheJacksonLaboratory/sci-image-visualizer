@@ -9,6 +9,8 @@ file was added.
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-24
+
 ### Added
 
 - **Draw a line** region tool (#153), before **Draw a polyline**: press where the line starts, drag, and
@@ -62,7 +64,6 @@ file was added.
 - **Click objects** (Cell Segmentation, Interactive segmentation) leaves no dots on the image, and the **Clear clicks** button is gone: it removed the outlines too. Undo or delete an outline to remove
   its object; one whose outline is gone is no longer followed by **Propagate through z** or **Track forward**. Esc
   turns **Click objects** off.
-
 - **Segment slice** and **Segment stack (3-D)** add their outlines to those already there; they replaced an earlier
   automatic run's in the same area. Undo the earlier run, or delete its outlines in the Region Editor, to keep one.
 - **Object classification describes each object at full resolution, whatever the zoom**: it read the view as displayed,
@@ -3435,7 +3436,8 @@ Backfilled: 0.3.1 was published without an entry.
   napari-js WebGPU renderings, regions & annotation, channels/colormaps, and
   browser-side SAM and cellpose segmentation.
 
-[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.22.5...v0.23.0
