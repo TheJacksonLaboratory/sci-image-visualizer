@@ -32,7 +32,16 @@ import { channelsToRgba } from '../../implementations/tile-server/channel-region
 import { DEFAULT_SAM2_MODEL_ID, SAM_MODELS, getSamModel, sam2Models } from '../segmentation/sam-model-registry';
 import { CELL_SEGMENTER, type ICellSegmenter } from '../../contracts/cell-segmenter.contract';
 import { stitchSlices } from './label-stitch';
-import { cellDiameterPx } from '../segmentation/cellpose-tool.contribution';
+import {
+  type TileCore,
+  cellDiameterPx,
+  cutByField,
+  inCore,
+  minCellPixels,
+  planViewTiles,
+  promptField,
+  wellInside,
+} from '../segmentation/model-scale';
 import { SamSessionService } from '../segmentation/sam-session.service';
 import { EmbeddingImage, OBJECT_RECIPE, PIXEL_RECIPE } from './features';
 import { LoadedForest, forestCompatibility, fromJitForest, toJitForest } from './forest-json';
@@ -57,8 +66,8 @@ import {
   sliceRegions,
 } from './micro-sam-regions';
 import { PropagationOptions, projectPrompts, propagatePrompts } from './propagation';
-import { boxPromptIn, pointPromptIn, segmentBoxPrompts } from '../segmentation/sam-box-prompts';
-import { matrixFrameOf } from './micro-sam-contours';
+import { type MaskRing, boxPromptIn, pointPromptIn, segmentBoxPrompts } from '../segmentation/sam-box-prompts';
+import { type OutlineRing, matrixFrameOf } from './micro-sam-contours';
 import type { ClickObject } from './click-prompts';
 import { RegionScopeCache } from '../../store/region-scope-cache';
 import { isAbortError } from '../../implementations/tile-server/transport';
@@ -95,6 +104,7 @@ export type MicroSamTarget = SliceTarget &
     | 'getReadableChannels'
     | 'readChannelRegion'
     | 'getMicronsPerPixel'
+    | 'serverPixelsMatchDisplay'
   >;
 
 /** An object labelled by a click (micro-sam's one dot per object), drawn where it was clicked. */
@@ -142,7 +152,7 @@ export interface CellposeParams {
 }
 
 /** Cellpose-SAM's defaults: Cellpose's own (no rescale, threshold 0) for an image without a
- *  pixel size; 10 µm (a typical nucleus, as the Segment toolbar's Cellpose-SAM) with one. */
+ *  pixel size; 10 µm (a typical nucleus) with one. */
 export const CELLPOSE_DEFAULTS: CellposeParams = { diameter: 0, diameterUm: 10, cellprobThreshold: 0 };
 
 /**
@@ -150,7 +160,7 @@ export const CELLPOSE_DEFAULTS: CellposeParams = { diameter: 0, diameterUm: 10, 
  * pixel size (`mpp`, µm per pixel), else the pixel setting. 0 segments the view as it is.
  */
 export function cellposeDiameterPx(params: CellposeParams, mpp: number | null): number {
-  // The Segment toolbar's Cellpose-SAM rule, on the dialog's fields.
+  // One rule for the px and the µm field, whichever the dialog shows.
   return cellDiameterPx({ cellDiameterUm: params.diameterUm, cellDiameterPx: params.diameter }, mpp) ?? 0;
 }
 
@@ -166,7 +176,27 @@ type AreaLabeller = (
   i: number,
   n: number,
   say: (status: string) => void,
-) => Promise<{ labels: Uint32Array; width: number; height: number; depth: number; base: number }>;
+  part: AreaPart,
+) => Promise<{
+  labels: Uint32Array;
+  width: number;
+  height: number;
+  depth: number;
+  base: number;
+  /** Smallest object kept, in label pixels, when the model has its own. */
+  minSize?: number;
+}>;
+
+/** A part of an area read and labelled on its own (see {@link planViewTiles}): `rect` (absent: the
+ *  whole area) at `factor` image pixels per pixel (absent: as displayed), keeping the objects
+ *  centred in `core`. */
+interface AreaPart {
+  rect?: ImageRect;
+  factor?: number;
+  core?: TileCore;
+  /** ≥ 1: how much larger than they are the model is told the cells are (see `ViewTilePlan`). */
+  shrink?: number;
+}
 
 /** An area an automatic run segmented: where (`area`, slices `first`–`last`), from which
  *  rectangle (`box`; none for the view), and how many objects it found. */
@@ -230,7 +260,7 @@ interface EncodedView {
  * tool dialog closing and the view being re-rendered on a slice change. The model
  * session comes from the shared root {@link SamSessionService}
  * ({@link SamSessionService.withModelSession}): the dialog's model is used for the run
- * without becoming the Segment toolbar's model, and its residency holds (one model per
+ * without becoming the session's selected model, and its residency holds (one model per
  * tab). One run at a time; {@link cancel} stops it, and a cancelled run changes no
  * region (every run checks its signal right before it writes).
  *
@@ -268,6 +298,9 @@ export class MicroSamService {
   /** The objects clicked on one slice, kept once their outline is gone: undo may bring it back
    *  (see {@link clickObjects}). */
   private clicks: { image: string; slice: number; objects: ClickObject[] } | null = null;
+  /** Whether the last automatic run read the image coarser than the model's best scale: zooming
+   *  in would find more. */
+  coarse = false;
   /** The click previews, one after another. */
   private previews: Promise<unknown> = Promise.resolve();
   /** Whether the dialog's click prompts are armed; kept when the dialog is mounted again. */
@@ -319,7 +352,7 @@ export class MicroSamService {
 
   // ── model ──────────────────────────────────────────────────────────────────
 
-  /** The dialog's models: micro-sam2, the Segment toolbar's SAM models (micro-sam v1,
+  /** The dialog's models: micro-sam2, the SAM1 models (micro-sam v1,
    *  patho-sam) and Cellpose-SAM. */
   models(): DialogModel[] {
     return [
@@ -448,12 +481,12 @@ export class MicroSamService {
   }
 
   /**
-   * The Segment toolbar's box prompts ({@link segmentBoxPrompts}), for the models with no
-   * automatic segmentation (micro-sam v1, patho-sam): each drawn rectangle of the slice on
+   * Box prompts ({@link segmentBoxPrompts}): each drawn rectangle of the slice on
    * screen segmented on that slice (`2d`) or on every slice of the stack (`3d`), the largest
    * piece of its mask kept. A rectangle's object takes its label and colour, and one object
    * id on every slice; a rectangle that found an object is replaced by it, the others stay.
-   * The slices are read as the dialog's runs read them (the view, in the channels chosen).
+   * Rectangles are read at full resolution, those near each other together
+   * ({@link promptFrames}), in the channels chosen.
    */
   segmentRectangles(viz: MicroSamTarget, dims: '2d' | '3d'): Promise<number | undefined> {
     const task = dims === '2d' ? 'segmenting the rectangles' : 'segmenting the rectangles through the stack';
@@ -461,30 +494,39 @@ export class MicroSamService {
       const boxes = promptBoxes(viz);
       if (!boxes.length) {
         throw new Error(
-          `${this.getModel().label} has no automatic segmentation: draw rectangles around the objects ` +
-            '(or choose a micro-sam2 model or Cellpose-SAM).',
+          this.modelKind() === 'sam2' || this.hasInstanceDecoder()
+            ? 'Draw a rectangle around each object first.'
+            : `${this.getModel().label} has no automatic segmentation: draw rectangles around the objects ` +
+                '(or choose a micro-sam2 model or Cellpose-SAM).',
         );
       }
-      const frames = await this.frames(viz);
-      const frame = matrixFrameOf(frames);
-      const stack = dims === '3d' && frames.depth > 1;
-      const slices = stack ? Array.from({ length: frames.depth }, (_, z) => z) : [frames.current];
+      const groups = await this.promptGroups(viz, boxes);
+      const { depth, current: shown } = groups[0].frames;
+      const stack = dims === '3d' && depth > 1;
+      const slices = stack ? Array.from({ length: depth }, (_, z) => z) : [shown];
       const firstId = nextObjectId(viz);
       const added = new Map<number, Region[]>();
       const found = new Set<Region>();
       for (const [i, z] of slices.entries()) {
         signal.throwIfAborted();
-        const at = stack ? `Slice ${z + 1}/${frames.depth}: ` : '';
-        this.runProgress$.next(stack ? i / slices.length : -1);
-        this.status.status$.next(`${at}Encoding…`);
-        const embedding = await session.embed(await frames.read(z), { signal });
-        const rings = await segmentBoxPrompts(
-          session,
-          embedding,
-          boxes.map((b) => b.bounds as Rectangle),
-          frame,
-          { signal, onBox: (k, n) => this.status.status$.next(`${at}Segmenting ${k + 1}/${n}…`) },
-        );
+        const at = stack ? `Slice ${z + 1}/${depth}: ` : '';
+        const rings: (MaskRing | null)[] = boxes.map(() => null);
+        let done = 0;
+        for (const [g, { frames, members }] of groups.entries()) {
+          signal.throwIfAborted();
+          const parts = slices.length * groups.length;
+          this.runProgress$.next(parts > 1 ? (i * groups.length + g) / parts : -1);
+          this.status.status$.next(`${at}Encoding…`);
+          const embedding = await session.embed(await frames.read(z), { signal });
+          const found = await segmentBoxPrompts(
+            session,
+            embedding,
+            members.map((k) => boxes[k].bounds as Rectangle),
+            matrixFrameOf(frames),
+            { signal, onBox: () => this.status.status$.next(`${at}Segmenting ${++done}/${boxes.length}…`) },
+          );
+          members.forEach((k, j) => (rings[k] = found[j]));
+        }
         rings.forEach((ring, k) => {
           if (!ring) return;
           found.add(boxes[k]);
@@ -505,6 +547,27 @@ export class MicroSamService {
       commitSlices(viz, current, added, (r, z) => z === current && found.has(r));
       return countRegions(added);
     });
+  }
+
+  /** The drawn rectangles by the area they are read in ({@link promptFrames}): those well inside
+   *  the same one share it, so it is encoded once. */
+  private async promptGroups(
+    viz: MicroSamTarget,
+    boxes: readonly Region[],
+  ): Promise<{ frames: StackFrames; members: number[] }[]> {
+    const view = captureView(viz)?.rect;
+    const groups: { frames: StackFrames; members: number[] }[] = [];
+    for (const [k, b] of boxes.entries()) {
+      const box = view && intersectRect(b.bounds as Rectangle, view);
+      const own = view && box && promptField(box, view);
+      const shared =
+        own && groups.find(({ frames: { rect } }) => rect.width >= own.width - 1 && wellInside(box, rect, view));
+      if (shared) shared.members.push(k);
+      // One off the view prompts nothing: it goes with whichever is there.
+      else if (!box && groups.length) groups[0].members.push(k);
+      else groups.push({ frames: box ? await this.promptFrames(viz, box) : await this.frames(viz), members: [k] });
+    }
+    return groups;
   }
 
   /**
@@ -582,6 +645,10 @@ export class MicroSamService {
    * of the stack (`3d`), each segmented on its own and the slices' objects joined where they
    * overlap ({@link stitchSlices}), so an object keeps its id through the stack. Rectangles
    * drawn on the slice are segmented and replaced as with the SAM models.
+   *
+   * With a cell diameter the image is read at the cells' scale, not the zoom's: at full
+   * resolution from the tile server when zoomed out, a slice in overlapping tiles
+   * ({@link planViewTiles}), a stack's slices each in one piece.
    */
   segmentCellpose(
     viz: MicroSamTarget,
@@ -601,9 +668,10 @@ export class MicroSamService {
         dims,
         CELLPOSE_MIN_SIZE,
         signal,
-        async (frames, i, n, say) => {
-          // The frames are read at their own scale.
-          const diameter = diameterPx > 0 ? (diameterPx * frames.width) / frames.rect.width : undefined;
+        async (frames, i, n, say, part) => {
+          // The cells' diameter in the frame's pixels, and as the model is told it.
+          const cell = diameterPx > 0 ? diameterPx / frameScale(frames) : undefined;
+          const diameter = cell && cell * (part.shrink ?? 1);
           const segment = async (z: number) => {
             const out = await cellpose.segmentCells(
               await frames.read(z),
@@ -616,9 +684,19 @@ export class MicroSamService {
             signal.throwIfAborted();
             return out;
           };
-          return this.labelEachSlice(frames, dims, i, n, say, segment);
+          const out = await this.labelEachSlice(frames, dims, i, n, say, segment);
+          // Cellpose-SAM traces small rings on blank background: a cell is not a third of its size.
+          return cell ? { ...out, minSize: minCellPixels((cell * out.width) / frames.width) } : out;
         },
         sizes,
+        diameterPx > 0
+          ? (area) => {
+              if (dims === '3d') return [{ rect: area, factor: 1 }];
+              const plan = planViewTiles(area, 1, diameterPx);
+              this.coarse ||= plan.coarse;
+              return plan.tiles.map((t) => ({ rect: t.rect, factor: plan.factor, core: t, shrink: plan.shrink }));
+            }
+          : undefined,
       );
     });
   }
@@ -630,7 +708,8 @@ export class MicroSamService {
    * id per label, a rectangle's objects with its label and colour (the whole view's each named
    * and coloured on its own), a rectangle that produced objects replaced by them. Every area
    * segmented replaces the earlier automatic outlines in it on the slices it covered, even when
-   * it found nothing this time. Resolves with the regions added.
+   * it found nothing this time. `parts` splits an area into tiles, or sets the scale it is read
+   * at. Resolves with the regions added.
    */
   private async segmentAreas(
     viz: MicroSamTarget,
@@ -639,16 +718,29 @@ export class MicroSamService {
     signal: AbortSignal,
     labelsOf: AreaLabeller,
     sizes?: ImageSizes,
+    parts?: (area: ImageRect) => AreaPart[],
   ): Promise<number> {
     const boxes = promptBoxes(viz);
     const areas: (Region | null)[] = boxes.length ? boxes : [null];
+    const view = viz.getDisplayedSourceRect?.() ?? null;
+    const onScreen = parts ? (captureView(viz)?.rect ?? null) : null;
+    this.coarse = false;
+    // A rectangle is read with context around it, as the model needs to tell an object from
+    // its surroundings (one drawn tight around a nucleus finds nothing on its own); its objects
+    // are those centred in it, whole.
+    const jobs = areas.flatMap((box) => {
+      const area = box ? withContext(box.bounds as Rectangle, view) : null;
+      const shown = onScreen && (area ? intersectRect(area, onScreen) : onScreen);
+      const split = parts && shown ? parts(shown) : [area ? { rect: area } : {}];
+      return split.map((part) => ({ box, part }));
+    });
     const added = new Map<number, Region[]>();
     const done: SegmentedArea[] = [];
-    const run = { viz, dims, minSize, sizes, signal, labelsOf, view: viz.getDisplayedSourceRect?.() ?? null };
+    const run = { viz, dims, minSize, sizes, signal, labelsOf };
     let nextId = nextObjectId(viz);
-    for (const [i, box] of areas.entries()) {
+    for (const [i, { box, part }] of jobs.entries()) {
       signal.throwIfAborted();
-      const area = await this.segmentArea(run, box, i, areas.length, nextId, added);
+      const area = await this.segmentArea(run, box, part, i, jobs.length, nextId, added);
       nextId += area.maxLabel;
       done.push(area);
     }
@@ -668,8 +760,8 @@ export class MicroSamService {
     return countRegions(added);
   }
 
-  /** One area of {@link segmentAreas}: a drawn rectangle (`box`), or with none the view. Its
-   *  objects go into `added`, numbered from `firstId`. */
+  /** One area of {@link segmentAreas}, or a part of it: a drawn rectangle (`box`), or with none
+   *  the view. Its objects go into `added`, numbered from `firstId`. */
   private async segmentArea(
     run: {
       viz: MicroSamTarget;
@@ -679,22 +771,20 @@ export class MicroSamService {
       sizes?: ImageSizes;
       signal: AbortSignal;
       labelsOf: AreaLabeller;
-      view: ImageRect | null;
     },
     box: Region | null,
+    part: AreaPart,
     i: number,
     n: number,
     firstId: number,
     added: Map<number, Region[]>,
   ): Promise<SegmentedArea> {
     const { signal, dims } = run;
-    const prefix = n > 1 ? `Region ${i + 1}/${n}: ` : '';
+    const prefix = n > 1 ? `${part.core ? 'Tile' : 'Region'} ${i + 1}/${n}: ` : '';
     const say = (t: string) => this.status.status$.next(`${prefix}${t}`);
-    // A rectangle is read with context around it, as the model needs to tell an object from
-    // its surroundings (one drawn tight around a nucleus finds nothing on its own); its objects
-    // are those centred in it, whole.
     const rect = box ? (box.bounds as Rectangle) : null;
-    const frames = await this.frames(run.viz, rect ? withContext(rect, run.view) : null);
+    const frames = await this.frames(run.viz, part.rect ?? null, part.factor);
+    if (part.factor && frameScale(frames) > part.factor * 1.02) this.coarse = true;
     // A rectangle's objects take its label and colour (an unlabelled one's, the object's name).
     const style = (z: number, label: number): RegionStyle => ({
       label: box?.label || `Object ${firstId + label - 1}`,
@@ -702,7 +792,7 @@ export class MicroSamService {
       source: MICRO_SAM_SOURCE,
       properties: { microSamRun: 'auto', objectId: firstId + label - 1, ...(dims === '3d' ? { z } : {}) },
     });
-    const out = await run.labelsOf(frames, i, n, say);
+    const out = await run.labelsOf(frames, i, n, say, part);
     signal.throwIfAborted();
     say('Outlining…');
     // The sizes in the pixels of the label image (the frame read, at the view's scale).
@@ -713,7 +803,7 @@ export class MicroSamService {
         labels: out.labels,
         depth: out.depth,
         frame: { rect: frames.rect, width: out.width, height: out.height },
-        minSize: Math.max(run.minSize, sized?.minSize ?? 0),
+        minSize: Math.max(run.minSize, sized?.minSize ?? 0, out.minSize ?? 0),
         maxSize: sized?.maxSize,
         epsilon: sized?.epsilon,
       },
@@ -726,12 +816,21 @@ export class MicroSamService {
         const z = out.base + o.z;
         const r = outlineRegion(o, style(z, o.label));
         if (rect && !centredIn(r, rect)) return;
+        const at = part.core && regionBox(r);
+        if (at && !inCore(at.x + at.width / 2, at.y + at.height / 2, part.core!)) return;
         addTo(added, z, r);
         found++;
       },
       signal,
     );
-    return { area: rect ?? frames.rect, box, first: out.base, last: out.base + out.depth - 1, found, maxLabel };
+    return {
+      area: rect ?? part.core?.core ?? frames.rect,
+      box,
+      first: out.base,
+      last: out.base + out.depth - 1,
+      found,
+      maxLabel,
+    };
   }
 
   // ── propagation and tracking ──────────────────────────────────────────────
@@ -872,7 +971,7 @@ export class MicroSamService {
 
   /**
    * A point at image pixel (`x`, `y`) to leave out of the last object clicked on the slice on
-   * screen (as the Segment toolbar's point prompt). Null when no object has been clicked.
+   * screen. Null when no object has been clicked.
    * {@link segmentClick} shows the object again.
    */
   excludePoint(viz: SliceTarget, x: number, y: number): ClickObject | null {
@@ -893,26 +992,21 @@ export class MicroSamService {
     const next = this.previews.then(() =>
       this.run('Segmenting…', `segmenting object ${obj.id}`, async (session, signal) => {
         if (!this.clickObjects(viz).includes(obj)) return undefined; // deleted, or another slice
-        let view = await this.encodeView(viz, session, signal);
-        const f = view.frame;
-        const prompt = pointPromptIn(obj.points, matrixFrameOf(f), f.width, f.height);
-        let res;
-        try {
-          res = await session.decode(view.embedding, prompt);
-        } catch (e) {
-          // The model keeps a few encoded images; runs since may have pushed this one out.
-          if (!/expired/i.test((e as Error)?.message ?? '')) throw e;
-          this.view = null;
-          view = await this.encodeView(viz, session, signal);
-          res = await session.decode(view.embedding, prompt);
+        const shown = captureView(viz)?.rect;
+        let o: OutlineRing | null;
+        for (;;) {
+          const frames = await this.promptFrames(viz, pointsBox(obj.points), obj.field);
+          const { res, frame } = await this.decodePoints(viz, session, signal, frames, obj);
+          o = await this.compute.run(
+            { op: 'maskOutline', mask: res.mask, frame },
+            { signal, transfer: ownBuffer(res.mask) },
+          );
+          signal.throwIfAborted();
+          // Cut off by the area read: a larger object than the models' usual ones. Read more of it.
+          const box = o && ringBox(o);
+          if (!box || !shown || !cutByField(box, frame.rect, shown, (2 * frame.rect.width) / frame.width)) break;
+          obj.field = 2 * Math.max(frame.rect.width, frame.rect.height);
         }
-        signal.throwIfAborted();
-        const frame = { rect: view.frame.rect, width: res.width, height: res.height };
-        const o = await this.compute.run(
-          { op: 'maskOutline', mask: res.mask, frame },
-          { signal, transfer: ownBuffer(res.mask) },
-        );
-        signal.throwIfAborted();
         if (!this.clickObjects(viz).includes(obj)) return undefined;
         const ids = new Set([obj.id]);
         const regions = viz.getRegions().filter((r) => !isClickPreview(r, ids));
@@ -932,6 +1026,31 @@ export class MicroSamService {
     );
     this.previews = next.catch(() => undefined);
     return next;
+  }
+
+  /** Decode a clicked object's points on `frames`, encoded once. */
+  private async decodePoints(
+    viz: MicroSamTarget,
+    session: ISamSession,
+    signal: AbortSignal,
+    frames: StackFrames,
+    obj: ClickObject,
+  ): Promise<{ res: Awaited<ReturnType<ISamSession['decode']>>; frame: FrameMap }> {
+    let view = await this.encodeView(viz, session, signal, frames);
+    const f = view.frame;
+    const prompt = pointPromptIn(obj.points, matrixFrameOf(f), f.width, f.height);
+    let res;
+    try {
+      res = await session.decode(view.embedding, prompt);
+    } catch (e) {
+      // The model keeps a few encoded images; runs since may have pushed this one out.
+      if (!/expired/i.test((e as Error)?.message ?? '')) throw e;
+      this.view = null;
+      view = await this.encodeView(viz, session, signal, frames);
+      res = await session.decode(view.embedding, prompt);
+    }
+    signal.throwIfAborted();
+    return { res, frame: { rect: f.rect, width: res.width, height: res.height } };
   }
 
   /** The image the clicks belong to. */
@@ -1712,7 +1831,7 @@ export class MicroSamService {
     task: string,
     job: (session: ISamSession, signal: AbortSignal) => Promise<T>,
   ): Promise<T | undefined> {
-    // The dialog's model, used for this run only: the Segment toolbar keeps its own.
+    // The dialog's model, used for this run only.
     return this.runTask(label, task, (signal) =>
       this.sam.withModelSession(this.samModelId(), async (acquire) => {
         this.status.status$.next(`Loading ${this.getModel().label}…`);
@@ -1763,8 +1882,9 @@ export class MicroSamService {
     }
   }
 
-  /** The view (or the drawn `area` of it) as a stack of frames, from the library's crop engines. */
-  private async frames(viz: MicroSamTarget, area?: ImageRect | null): Promise<StackFrames> {
+  /** The view (or the `area` of it) as a stack of frames, from the library's crop engines: as
+   *  displayed, or at `factor` image pixels per pixel when that is finer. */
+  private async frames(viz: MicroSamTarget, area?: ImageRect | null, factor?: number): Promise<StackFrames> {
     const files = sliceFileReader(this.image, (url) => this.fetchSlice(url));
     const channels = this.channelReader(viz);
     const frames = await openStackFrames(viz, {
@@ -1773,9 +1893,29 @@ export class MicroSamService {
       area,
       files,
       channels,
+      factor,
+      screenTiles: factor && viz.serverPixelsMatchDisplay?.() ? this.tiles : null,
     });
     if (!frames) throw new Error(area ? 'The rectangle is outside the view.' : 'Nothing on screen to work on.');
     return frames;
+  }
+
+  /**
+   * The frames a SAM model reads for a prompt over `prompt`: at full resolution, `side` image
+   * pixels round it ({@link promptField}), as micro-sam tiles a large image. The whole view as
+   * displayed when it is no larger, or when no finer pixels than the screen's can be read.
+   */
+  private async promptFrames(viz: MicroSamTarget, prompt: ImageRect, side?: number): Promise<StackFrames> {
+    const view = captureView(viz)?.rect;
+    if (!view) return this.frames(viz);
+    // Clicks near each other share the field encoded for the last one.
+    const last = this.view?.frame.rect;
+    let field = promptField(prompt, view, side);
+    if (last && sameSide(last, field) && covers(view, last) && wellInside(prompt, last, view)) field = last;
+    if (covers(field, view)) return this.frames(viz);
+    const wanted = Math.max(1, Math.max(field.width, field.height) / SAM_INPUT_PX);
+    const frames = await this.frames(viz, field, wanted);
+    return frameScale(frames) > wanted * MAX_PROMPT_COARSER ? this.frames(viz) : frames;
   }
 
   /** The chosen channels' reader, or null when the runs read the image as displayed. */
@@ -1795,9 +1935,15 @@ export class MicroSamService {
     return res.blob();
   }
 
-  /** The slice on screen encoded (reused while the view and the session are unchanged). */
-  private async encodeView(viz: MicroSamTarget, session: ISamSession, signal: AbortSignal): Promise<EncodedView> {
-    const frames = await this.frames(viz);
+  /** The slice on screen encoded, or the area round a prompt (`opened`, see {@link promptFrames});
+   *  reused while the pixels and the session are unchanged. */
+  private async encodeView(
+    viz: MicroSamTarget,
+    session: ISamSession,
+    signal: AbortSignal,
+    opened?: StackFrames,
+  ): Promise<EncodedView> {
+    const frames = opened ?? (await this.frames(viz));
     const pixels = await frames.read(frames.current);
     const r = frames.rect;
     const key = [
@@ -2063,6 +2209,35 @@ export function gridTiles(
     }
   }
   return out;
+}
+
+/** The side every SAM model resizes its input to. */
+const SAM_INPUT_PX = 1024;
+
+/** How much coarser than asked a prompt's own area may come: past it the screen's pixels are all
+ *  there is, and the whole view gives the model more to go by. */
+const MAX_PROMPT_COARSER = 1.5;
+
+/** Whether two areas have the same larger side (to a few pixels). */
+function sameSide(a: ImageRect, b: ImageRect): boolean {
+  return Math.abs(Math.max(a.width, a.height) - Math.max(b.width, b.height)) <= 4;
+}
+
+/** The bounding box of some points. */
+function pointsBox(points: readonly { x: number; y: number }[]): ImageRect {
+  return ringBox({ xs: points.map((p) => p.x), ys: points.map((p) => p.y) });
+}
+
+/** The bounding box of an outline. */
+function ringBox({ xs, ys }: { xs: readonly number[]; ys: readonly number[] }): ImageRect {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < xs.length; i++) {
+    x0 = Math.min(x0, xs[i]);
+    x1 = Math.max(x1, xs[i]);
+    y0 = Math.min(y0, ys[i]);
+    y1 = Math.max(y1, ys[i]);
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
 /** Whether `a` holds `b` (to a pixel). */

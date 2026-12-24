@@ -55,7 +55,7 @@ function providedClassNames(providers: Provider[]): Set<string> {
 describe('provideVisualization()', () => {
   it('finds the stateful services it is meant to check (sanity)', () => {
     const names = statefulInjectables().map((s) => s.name);
-    expect(names).toEqual(expect.arrayContaining(['PlotlyService', 'RegionStore', 'SamPointToolService']));
+    expect(names).toEqual(expect.arrayContaining(['PlotlyService', 'RegionStore', 'MicroSamService']));
   });
 
   it('lists every stateful @Injectable of the chain, or it is allow-listed as shared', () => {

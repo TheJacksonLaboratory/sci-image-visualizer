@@ -1,4 +1,4 @@
-import { BehaviorSubject, Subject } from 'rxjs';
+import { Subject } from 'rxjs';
 
 import { SegmentationRunner } from './segmentation-runner';
 
@@ -68,22 +68,5 @@ describe('SegmentationRunner', () => {
       }),
     );
     expect(messages.clear).toHaveBeenCalledWith('sam-1');
-  });
-
-  it('bridges the SAM point tool: busy raises the toast once, and the feeds stop with until$', () => {
-    const until$ = new Subject<void>();
-    const point = {
-      status$: new BehaviorSubject(''),
-      busy$: new BehaviorSubject(false),
-      progress$: new BehaviorSubject(-1),
-    };
-    runner.bindPointTool(point, until$);
-    point.busy$.next(true);
-    point.busy$.next(true);
-    expect(messages.add).toHaveBeenCalledTimes(1);
-    point.status$.next('Encoding…');
-    expect(runner.status).toBe('Encoding…');
-    until$.next();
-    expect(point.busy$.observed || point.status$.observed || point.progress$.observed).toBe(false);
   });
 });

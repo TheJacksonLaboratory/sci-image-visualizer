@@ -39,9 +39,8 @@ The Brush, Polygon, Add vertex and Delete vertex tools have no shortcut.
 | ++ctrl++ + click | Wand | Exact-match fill (no smoothing) |
 | ++shift++ + drag | Brush | Erase from a region |
 | ++shift++, ++ctrl++ or ++cmd++ + click | Selection | Add or remove a region from the selection |
-| ++shift++ or ++alt++ + click | SAM point prompts | Add an exclude point to the current object |
-| ++enter++ | SAM point prompts | Commit the current object |
-| ++esc++ | SAM point prompts | Remove the current object |
+| ++shift++ or ++alt++ + click | Cell Segmentation, **Click objects** | Leave a point out of the last object |
+| ++esc++ | Cell Segmentation, **Click objects** | Stop clicking objects |
 
 ## Region Editor
 

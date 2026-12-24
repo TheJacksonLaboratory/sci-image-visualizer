@@ -74,5 +74,5 @@ first to take it.
 | --- | --- |
 | Regions | In memory, per image, until you reload. Export or save them. |
 | Annotation class list | Per user on the server when the host stores preferences; otherwise for the session |
-| Display settings, plot type, tool sizes, SAM model, toolbar position | For the session only |
+| Display settings, plot type, tool sizes, segmentation model, toolbar position | For the session only |
 | AI models | In the browser cache, until site data is cleared |

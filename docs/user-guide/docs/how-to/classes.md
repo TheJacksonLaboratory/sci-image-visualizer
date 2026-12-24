@@ -120,5 +120,5 @@ Remove the ones you do not want with their trash icon.
 
 ## Which class do new regions get?
 
-Newly drawn regions always start in the class **Region**. AI segmentation adds regions in the class **sam**
-(SAM) or **cell** (Cellpose-SAM). Classify them afterwards with the steps above.
+Newly drawn regions always start in the class **Region**. AI segmentation names its regions
+**Object 1**, **Object 2**…, or after the rectangle they came from. Classify them afterwards with the steps above.

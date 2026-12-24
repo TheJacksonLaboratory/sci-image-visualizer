@@ -14,8 +14,6 @@ export interface ShortcutHost {
   /** The wheel steps the zoom: a 2D view whose renderer does not read the wheel itself. */
   wheelZooms(): boolean;
   stepSlice(delta: number): void;
-  /** SAM point mode: commit (Enter) or discard (Escape) the prompt. */
-  resolveSamPrompt(commit: boolean): void;
   undo(): void;
   redo(): void;
   deleteRegion(): void;
@@ -152,10 +150,6 @@ export class ViewerShortcuts {
       return;
     }
     if (isTextField(target)) return;
-    if (host.activeDragMode() === 'samPoint' && (event.key === 'Enter' || event.key === 'Escape')) {
-      this.run(() => host.resolveSamPrompt(event.key === 'Enter'));
-      return;
-    }
     if (event.ctrlKey || event.metaKey) {
       const k = event.key.toLowerCase();
       if (k === 'z' && !event.shiftKey) {

@@ -593,14 +593,13 @@ export class MicroSamPanelComponent implements OnInit {
 
   // ── actions ───────────────────────────────────────────────────────────────
 
-  /** Whether Segment slice / stack segments only the drawn rectangles, as the Segment toolbar
-   *  does: a SAM1 model without an instance decoder. */
+  /** Whether Segment slice / stack segments only the drawn rectangles:
+   *  a SAM1 model without an instance decoder. */
   rectanglesOnly(): boolean {
     return this.kind() === 'sam1' && !this.decoder();
   }
 
-  /** Segment slice / stack: a model with no automatic segmentation segments the drawn rectangles,
-   *  as the Segment toolbar does. */
+  /** Segment slice / stack: a model with no automatic segmentation segments the drawn rectangles. */
   segment(dims: Dims): Promise<void> {
     const s = this.service();
     const kind = this.kind();
@@ -614,9 +613,18 @@ export class MicroSamPanelComponent implements OnInit {
               : s.segmentRectangles(this.viz, dims)
             : s.segmentAutomatically(this.viz, dims, { ...this.params[dims] }, this.imageSizes()),
       (n) =>
-        dims === '2d'
+        (dims === '2d'
           ? `${n} ${n === 1 ? 'object' : 'objects'} segmented.`
-          : `${n} ${n === 1 ? 'outline' : 'outlines'} segmented through the stack.`,
+          : `${n} ${n === 1 ? 'outline' : 'outlines'} segmented through the stack.`) +
+        (s.coarse ? ' The view was read below full resolution: zoom in for finer detail.' : ''),
+    );
+  }
+
+  /** Segment the one object in each drawn rectangle, on this slice. */
+  segmentRectangles(): Promise<void> {
+    return this.act(
+      () => this.service().segmentRectangles(this.viz, '2d'),
+      (n) => `${n} ${n === 1 ? 'object' : 'objects'} segmented.`,
     );
   }
 

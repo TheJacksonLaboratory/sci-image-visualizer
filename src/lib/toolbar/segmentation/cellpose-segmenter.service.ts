@@ -30,7 +30,7 @@ const DEFAULT_MODEL_URL = 'https://huggingface.co/jax-image-tools/cellpose-sam-o
 
 /**
  * Default in-library {@link ICellSegmenter} backed by cellpose-js (WebGPU/WASM
- * ONNX) — so the toolbar's automatic **Cellpose** tool works out of the box in
+ * ONNX) — so the Cell Segmentation dialog's **Cellpose-SAM** works out of the box in
  * any app, with no host wiring (jit-ui#90). `cellpose-js` is a regular
  * dependency — installed automatically, like `napari-js` — but it is
  * **lazy-imported** on first use, so apps that never run Cellpose pay nothing

@@ -21,7 +21,6 @@ import {
   isNapariVolume,
 } from './contracts/plot-type';
 import {
-  CellposeRunOptions,
   IViewerBackend,
   IVisualizer,
   LoadedImage,
@@ -1707,18 +1706,7 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   setZoomToBoxMode(active: boolean): void {
     this.regionBackend().setZoomToBoxMode(active);
   }
-  segmentRectangles(): Promise<number> {
-    return this.regionBackend().segmentRectangles();
-  }
-  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
-    return this.regionBackend().segmentRectanglesCellpose(opts);
-  }
-  /** Through the region backend, like the rectangles: with the slice pane open the view to
-   *  segment is the slice the regions belong to, not the volume on screen. */
-  segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
-    return this.regionBackend().segmentViewCellpose(opts);
-  }
-  /** The region backend's browser slide-crop, like Cellpose's rectangles: the pixels the
+  /** The region backend's browser slide-crop: the pixels the
    *  regions are edited on (the slice pane while the volume view is split). */
   cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     return this.regionBackend().cropImageRegion?.(box, z) ?? Promise.resolve(null);
@@ -1736,22 +1724,15 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   ): Promise<Uint8ClampedArray[] | null> {
     return this.regionBackend().readChannelRegion?.(rect, width, height, z, channels) ?? Promise.resolve(null);
   }
-  /** The region backend's, like the Cellpose runs: the pixel size of the image they segment. */
+  /** The region backend's: the pixel size of the image the segmentation reads. */
   getMicronsPerPixel(): number | null {
     return this.regionBackend().getMicronsPerPixel?.() ?? null;
   }
-  setSamModel(id: string): void {
-    this.regionBackend().setSamModel(id);
+  serverPixelsMatchDisplay(): boolean {
+    return this.regionBackend().serverPixelsMatchDisplay?.() ?? false;
   }
-  /** @deprecated Use {@link setActiveTool}. */
-  setSamPointMode(active: boolean): void {
-    this.regionBackend().setSamPointMode(active);
-  }
-  commitSamPoints(): void {
-    this.regionBackend().commitSamPoints();
-  }
-  clearSamPoints(): void {
-    this.regionBackend().clearSamPoints();
+  getToolViewport(outsideZone?: (fn: () => void) => void): PlotModeViewport | null {
+    return this.regionBackend().getToolViewport?.(outsideZone) ?? null;
   }
 
   // ── display options ──────────────────────────────────────────────────

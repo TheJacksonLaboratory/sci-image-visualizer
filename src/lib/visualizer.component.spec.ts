@@ -83,13 +83,6 @@ function mockPlotService(): any {
     setBrushOptions: jest.fn(),
     setVertexEraserMode: jest.fn(),
     setVertexEraserRadius: jest.fn(),
-    segmentRectangles: jest.fn().mockResolvedValue(0),
-    segmentRectanglesCellpose: jest.fn().mockResolvedValue(0),
-    segmentViewCellpose: jest.fn().mockResolvedValue(0),
-    setSamModel: jest.fn(),
-    setSamPointMode: jest.fn(),
-    commitSamPoints: jest.fn(),
-    clearSamPoints: jest.fn(),
     deleteActiveShape: jest.fn(),
     reloadAndPlot: jest.fn(),
     getRegions: jest.fn().mockReturnValue([]),
@@ -111,24 +104,6 @@ function makeComponent(plot: any, spatialData?: any): VisualizerComponent {
       { run: (fn: () => void) => fn(), runOutsideAngular: (fn: () => void) => fn() } as any, // NgZone
       { detectChanges: jest.fn(), markForCheck: jest.fn() } as any, // ChangeDetectorRef
       new VisualizerStore(),
-      // SamToolService
-      {
-        status$: new BehaviorSubject(''),
-        busy$: new BehaviorSubject(false),
-        progress$: new BehaviorSubject(-1),
-      } as any,
-      // CellposeToolContribution (a stand-in without models(): not listed)
-      {
-        status$: new BehaviorSubject(''),
-        busy$: new BehaviorSubject(false),
-        progress$: new BehaviorSubject(-1),
-      } as any,
-      // SamPointToolService
-      {
-        status$: new BehaviorSubject(''),
-        busy$: new BehaviorSubject(false),
-        progress$: new BehaviorSubject(-1),
-      } as any,
       new RegionOpsService(), // RegionOpsService
       undefined, // VIZ_CONFIG
       undefined, // TOOLBAR_TOOLS
@@ -230,7 +205,6 @@ function harness(overrides: Record<string, unknown> = {}) {
     setZoom: jest.fn(),
   };
   const state: any = selfCompleting(stateBase);
-  const toolFeeds = () => ({ status$: subject(''), busy$: subject(false), progress$: subject(-1) }) as any;
   const messages = { add: jest.fn(), clear: jest.fn() };
   const store = new VisualizerStore();
   const destroyRef = testDestroyRef();
@@ -242,9 +216,6 @@ function harness(overrides: Record<string, unknown> = {}) {
       { run: (fn: () => void) => fn(), runOutsideAngular: (fn: () => void) => fn() } as any,
       { detectChanges: jest.fn(), markForCheck: jest.fn() } as any,
       store,
-      toolFeeds(),
-      toolFeeds(),
-      toolFeeds(),
       new RegionOpsService(),
       undefined,
       undefined,
@@ -1369,9 +1340,11 @@ describe('VisualizerComponent (UI shell)', () => {
     });
 
     it('arms canvas tools with one setActiveTool call, not a per-tool fan-out', () => {
-      component.toggleDragMode('samPoint');
+      component.toggleDragMode('eraseVertex');
       expect(plotService.setActiveTool).toHaveBeenCalledTimes(1);
-      expect(plotService.setActiveTool).toHaveBeenLastCalledWith('samPoint', undefined);
+      expect(plotService.setActiveTool).toHaveBeenLastCalledWith('eraseVertex', {
+        radius: component['vertexEraserRadius'],
+      });
       component.toggleDragMode('drawrect'); // a region mode arms no canvas tool
       expect(plotService.setActiveTool).toHaveBeenLastCalledWith('drawrect', undefined);
       for (const setter of [
@@ -1379,7 +1352,6 @@ describe('VisualizerComponent (UI shell)', () => {
         'setBrushMode',
         'setVertexEraserMode',
         'setZoomToBoxMode',
-        'setSamPointMode',
         'setVertexEraserRadius',
       ] as const) {
         expect(plotService[setter]).not.toHaveBeenCalled();
@@ -2215,14 +2187,6 @@ describe('VisualizerComponent — shortcut map (characterization)', () => {
     input.remove();
     expect(plot.deleteActiveShape).not.toHaveBeenCalled();
     expect(toggle).not.toHaveBeenCalled();
-  });
-
-  it('in SAM point mode Enter commits and Escape clears the prompt', () => {
-    component['activeDragMode'] = 'samPoint';
-    press({ key: 'Enter' });
-    expect(plot.commitSamPoints).toHaveBeenCalledTimes(1);
-    press({ key: 'Escape' });
-    expect(plot.clearSamPoints).toHaveBeenCalledTimes(1);
   });
 
   it('the wheel steps the zoom over a 2D plot, and is left alone elsewhere', () => {

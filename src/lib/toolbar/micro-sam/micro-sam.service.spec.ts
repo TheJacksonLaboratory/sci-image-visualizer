@@ -23,13 +23,14 @@ import {
   isScribble,
 } from './micro-sam.service';
 import type { StackFrames } from './stack-frames';
+import type { ImageRect } from '../segmentation/view-at-scale';
 import type { TileAccessPort } from '../../contracts/ports/tile-access.port';
 import * as viewAtScale from '../segmentation/view-at-scale';
 
 // The frames come from a fake stack: jsdom cannot decode server crops.
 let frames: StackFrames | null = null;
 const openStackFrames = jest.fn(
-  async (_viz: unknown, opts: { area?: { x: number; y: number; width: number; height: number } | null }) =>
+  async (_viz: unknown, opts: { area?: ImageRect | null; factor?: number }): Promise<StackFrames | null> =>
     frames && opts.area ? { ...frames, rect: { ...opts.area } } : frames,
 );
 jest.mock('./stack-frames', () => ({
@@ -237,7 +238,7 @@ describe('MicroSamService', () => {
     expect(service.getChannels()).toEqual([3, 1, 0]);
   });
 
-  it("runs on the dialog's model without changing the Segment toolbar's model", async () => {
+  it("runs on the dialog's model without changing the session's selected model", async () => {
     const { sam, service, loads } = setup();
     sam.setModel('microsam-vit-t-lm');
     expect(service.getModelId()).toBe(DEFAULT_SAM2_MODEL_ID);
@@ -676,7 +677,7 @@ describe('MicroSamService', () => {
     await expect(service.segmentAutomatically(viz, '2d', params)).resolves.toBeGreaterThan(0);
   });
 
-  it("a SAM model with no automatic segmentation segments each rectangle as the toolbar's Segment", async () => {
+  it('a SAM model with no automatic segmentation segments each rectangle', async () => {
     const { service, session } = setup();
     service.setModel('microsam-vit-t-lm');
     frames = stack(1);
@@ -1229,6 +1230,119 @@ describe('MicroSamService', () => {
     service.cancel();
     await expect(run).rejects.toMatchObject({ name: 'AbortError' });
     expect(service.status.busy).toBe(false);
+  });
+});
+
+describe('the scale the models read at, whatever the zoom', () => {
+  // A 4096² view shown at an eighth of its resolution; every area is read at the scale asked.
+  const VIEW = 4096;
+  const SHOWN = 512;
+  type Asked = { area?: ImageRect | null; factor?: number };
+  const asked: Asked[] = [];
+  const wide = () => {
+    const f = fakeViz();
+    Object.assign(f.viz, {
+      getDisplayedPixelData: () => ({
+        data: new Uint8ClampedArray(SHOWN * SHOWN * 4),
+        width: SHOWN,
+        height: SHOWN,
+        channels: 4,
+      }),
+      getDisplayedSourceRect: () => ({ x: 0, y: 0, width: VIEW, height: VIEW }),
+      getTrueImageSize: () => ({ width: VIEW, height: VIEW }),
+    });
+    return f;
+  };
+  /** Frames of `S` × `S` pixels over the area asked for (its scale is all these tests look at). */
+  const served = (o: Asked): StackFrames => ({
+    ...stack(1),
+    rect: o.area ? { ...o.area } : { x: 0, y: 0, width: VIEW, height: VIEW },
+    width: Math.round((o.area?.width ?? VIEW) / (o.factor ?? VIEW / SHOWN)),
+    height: Math.round((o.area?.height ?? VIEW) / (o.factor ?? VIEW / SHOWN)),
+  });
+
+  beforeEach(() => {
+    asked.length = 0;
+    openStackFrames.mockImplementation(async (_v: unknown, o: Asked) => {
+      asked.push({ area: o.area, factor: o.factor });
+      return served(o);
+    });
+  });
+  afterEach(() =>
+    openStackFrames.mockImplementation(async (_v: unknown, o: Asked) =>
+      frames && o.area ? { ...frames, rect: { ...o.area } } : frames,
+    ),
+  );
+
+  it('a click reads the trained field around it, once for the clicks well inside it', async () => {
+    const { service, session } = setup();
+    const { viz, live } = wide();
+    expect(await service.segmentClick(viz, service.addObject(viz, 2000, 2000))).toBe(true);
+    expect(asked[0].area).toEqual({ x: 2000 - 384, y: 2000 - 384, width: 768, height: 768 });
+    expect(asked[0].factor).toBeLessThanOrEqual(1);
+    await service.segmentClick(viz, service.addObject(viz, 2100, 1950));
+    expect(session.embed).toHaveBeenCalledTimes(1);
+    // Far off: its own field.
+    await service.segmentClick(viz, service.addObject(viz, 3500, 500));
+    expect(session.embed).toHaveBeenCalledTimes(2);
+    expect(live()).toHaveLength(3);
+  });
+
+  it('reads twice the field when the mask is cut by it', async () => {
+    const { service, session } = setup();
+    const { viz } = wide();
+    const full = { mask: new Uint8Array(S * S).fill(1), width: S, height: S, iou: 1 };
+    (session.decode as jest.Mock).mockResolvedValueOnce(full);
+    await service.segmentClick(viz, service.addObject(viz, 2000, 2000));
+    expect(session.decode).toHaveBeenCalledTimes(2);
+    expect(asked[asked.length - 1].area).toMatchObject({ width: 1536, height: 1536 });
+  });
+
+  it('rectangles far apart are read each in its own field, near ones together', async () => {
+    const { service, session } = setup();
+    const { viz } = wide();
+    viz.setRegions([rect(1000, 1000, 40, 40), rect(1060, 1000, 40, 40), rect(3000, 3000, 40, 40)]);
+    await service.segmentRectangles(viz, '2d');
+    expect(session.embed).toHaveBeenCalledTimes(2);
+    expect(asked.every((a) => a.area?.width === 768)).toBe(true);
+  });
+
+  it('Cellpose-SAM reads the view at full resolution in tiles, an object on a seam kept once', async () => {
+    // One 40 px cell centred on every multiple of 256 image px, wherever the tile lies.
+    const segmentCells = jest.fn(async (img: { width: number; height: number }) => {
+      const at = asked[asked.length - 1].area!;
+      const labels = new Uint32Array(img.width * img.height);
+      let count = 0;
+      for (let cy = Math.ceil(at.y / 256) * 256; cy < at.y + at.height; cy += 256)
+        for (let cx = Math.ceil(at.x / 256) * 256; cx < at.x + at.width; cx += 256) {
+          count++;
+          for (let y = Math.max(0, cy - 20 - at.y); y < Math.min(img.height, cy + 20 - at.y); y++)
+            for (let x = Math.max(0, cx - 20 - at.x); x < Math.min(img.width, cx + 20 - at.x); x++)
+              labels[Math.floor(y) * img.width + Math.floor(x)] = count;
+        }
+      return { labels, width: img.width, height: img.height, count };
+    });
+    openStackFrames.mockImplementation(async (_v: unknown, o: Asked) => {
+      asked.push(o);
+      const f = served(o);
+      const px = { data: new Uint8ClampedArray(4), width: f.width, height: f.height };
+      return { ...f, read: async () => px };
+    });
+    const service = new MicroSamService(new SamSessionService(), null, null, { segmentCells } as never);
+    service.setModel(CELLPOSE_SAM_ID);
+    const { viz, live } = wide();
+    const n = await service.segmentCellpose(viz, '2d', { diameter: 40, diameterUm: 0, cellprobThreshold: 0 });
+    expect(segmentCells.mock.calls.length).toBeGreaterThan(1);
+    expect(asked.every((a) => a.factor === 1)).toBe(true);
+    expect(service.coarse).toBe(false);
+    const centres = live().map((r) => {
+      const b = regionBox(r)!;
+      return `${Math.round((b.x + b.width / 2) / 256)},${Math.round((b.y + b.height / 2) / 256)}`;
+    });
+    expect(new Set(centres).size).toBe(centres.length);
+    // Every whole cell of the view (15 × 15), and the halves its edges cut.
+    expect(new Set(centres).size).toBeGreaterThanOrEqual(15 * 15);
+    expect(n).toBe(centres.length);
   });
 });
 

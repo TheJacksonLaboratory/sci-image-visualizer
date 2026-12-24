@@ -113,7 +113,6 @@ describe('ToolbarComponent', () => {
     expect(toggle()).not.toBeNull();
     expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
     expect(regionTools().map((t) => !!t.selectOnly)).toEqual([true]); // select only: picks surfaces
-    expect(el.querySelector('toolbar-segmentation-tools')).toBeNull();
     expect(component['showsLiveSliceScrubber']).toBe(false);
 
     const toggled = jest.fn();
@@ -125,7 +124,6 @@ describe('ToolbarComponent', () => {
     expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
     expect(regionTools().map((t) => !!t.selectOnly)).toEqual([false]);
     expect((regionTools()[0] as unknown as { vertexTools: boolean }).vertexTools).toBe(true);
-    expect(el.querySelector('toolbar-segmentation-tools')).not.toBeNull();
     expect(component['showsLiveSliceScrubber']).toBe(true);
 
     // Not a volume view: no toggle, whatever the flag says.

@@ -31,15 +31,7 @@ export * from './lib/contracts/display-types';
 export * from './lib/contracts/sam.contract';
 export * from './lib/contracts/cell-segmenter.contract';
 export { CellposeSegmenterService } from './lib/toolbar/segmentation/cellpose-segmenter.service';
-export {
-  CellposeToolContribution,
-  CELLPOSE_TOOL_ID,
-  cellDiameterPx,
-} from './lib/toolbar/segmentation/cellpose-tool.contribution';
-export {
-  CELLPOSE_REGION_SOURCE,
-  CELLPOSE_TARGET_DIAMETER_PX,
-} from './lib/toolbar/segmentation/cell-segment-tool.service';
+export { CELLPOSE_TARGET_DIAMETER_PX, cellDiameterPx } from './lib/toolbar/segmentation/model-scale';
 export {
   sampleViewAtScale,
   currentMicronsPerPixel,

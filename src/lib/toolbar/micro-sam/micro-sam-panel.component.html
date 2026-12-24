@@ -96,10 +96,8 @@
       <div class="sc-panel-body">
         @if (rectanglesOnly()) {
           <small class="sc-hint">
-            This model has no automatic segmentation: draw a rectangle around each object, as for the toolbar's
-            Segment; each rectangle is segmented on this slice{{
-              isStack() ? ', or on every slice of the stack' : ''
-            }}.
+            This model has no automatic segmentation: draw a rectangle around each object; each rectangle is
+            segmented on this slice{{ isStack() ? ', or on every slice of the stack' : '' }}.
           </small>
         } @else {
           <small class="sc-hint">
@@ -333,7 +331,8 @@
       <div class="sc-panel-body">
         <small class="sc-hint">
           Turn on <b>Click objects</b>, then click each object on this {{ isStack() ? 'slice' : 'image' }}: it is
-          segmented at once. Shift-click leaves a point out of the last object; Esc stops.
+          segmented at once. Shift-click leaves a point out of the last object; Esc stops. Or draw a rectangle
+          around each object, then <b>Segment rectangles</b>.
         </small>
         <div class="ms-buttons">
           <p-button
@@ -345,6 +344,16 @@
             pTooltip="Click an object on the view to segment it. Shift-click: a point to leave out. Turn off (or Esc) to pan."
             tooltipPosition="bottom"
             (onClick)="toggleClicks()"
+          ></p-button>
+          <p-button
+            label="Segment rectangles"
+            icon="pi pi-stop"
+            size="small"
+            [outlined]="true"
+            [disabled]="busy()"
+            pTooltip="Segment the one object in each drawn rectangle, on this slice"
+            tooltipPosition="bottom"
+            (onClick)="segmentRectangles()"
           ></p-button>
         </div>
       </div>

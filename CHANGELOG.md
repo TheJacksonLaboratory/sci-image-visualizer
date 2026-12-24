@@ -34,6 +34,17 @@ file was added.
 
 ### Changed
 
+- **Segmentation reads the image at the scale its models were trained for, whatever the zoom.** In Cell
+  Segmentation, a click or a rectangle is segmented from the 768 × 768 full-resolution pixels around it (micro-sam's
+  own limit before it tiles an image), and from more when the object is larger; Cellpose-SAM reads the view at full
+  resolution in overlapping tiles with its cells at 30 px, and drops masks narrower than a third of a cell. They read
+  the screen's pixels before, so small objects were missed zoomed out. Without a tile server, or with adjusted
+  channels, the screen's pixels are still used.
+- **Cell Segmentation** is right of **Channels & Histogram** in the toolbar, and works in every view with region
+  tools: Heatmap, Contour, Spatial omics 2D and the slice editor too, not only the Image view. A contributed dialog
+  tool can do the same with `regionViews: true`.
+- Cell Segmentation has **Segment rectangles**, under Interactive segmentation: the one object in each drawn
+  rectangle, with any SAM model, micro-sam2 included.
 - Shortcuts: **P** is now **Draw a polyline** (was **L**), **L** **Draw a line**, and **H** **Pan** (was **P**)
   (#153).
 - The **brush** extends and merges regions only from a selected region: a stroke that starts inside a
@@ -47,10 +58,19 @@ file was added.
 - The browser segmentation tools (SAM, µSAM2, micro-sam, patho-sam) log only onnxruntime-web's errors to the
   browser console. Its warnings were notes, such as "Some nodes were not assigned to the preferred execution
   providers" for every model loaded on WebGPU, where it runs shape calculations on the CPU on purpose.
-- **Click objects** (Cell Segmentation, Interactive segmentation) leaves no dots on the image, as the toolbar's point
-  prompt, and the **Clear clicks** button is gone: it removed the outlines too. Undo or delete an outline to remove
+- **Click objects** (Cell Segmentation, Interactive segmentation) leaves no dots on the image, and the **Clear clicks** button is gone: it removed the outlines too. Undo or delete an outline to remove
   its object; one whose outline is gone is no longer followed by **Propagate through z** or **Track forward**. Esc
   turns **Click objects** off.
+
+### Removed
+
+- The toolbar's **Segment with SAM (box prompt)**, **SAM point prompts** with its model picker, and
+  **Cellpose-SAM**: Cell Segmentation has all three, with every model. Its Cellpose-SAM replaces the outlines of an
+  earlier automatic run in the same area; the toolbar's added to them.
+- Their API: `IVisualizer.segmentRectangles`, `segmentRectanglesCellpose`, `segmentViewCellpose`, `setSamModel`,
+  `setSamPointMode`, `commitSamPoints` and `clearSamPoints`, `CellposeRunOptions`, the canvas tool id `'samPoint'`,
+  and the exports `CellposeToolContribution`, `CELLPOSE_TOOL_ID` and `CELLPOSE_REGION_SOURCE`. Run tools a host
+  contributes on `TOOLBAR_TOOLS` stay in the toolbar.
 
 ### Fixed
 

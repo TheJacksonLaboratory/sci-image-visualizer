@@ -5,7 +5,7 @@ import { CanvasToolHost, ICanvasTool } from './canvas-tool';
  * One backend's canvas tools. Each backend (Plotly, OpenSeadragon, napari-js)
  * creates its own manager with its own {@link CanvasToolHost} and its own tool
  * instances, so arming a tool never re-binds a tool another backend is using,
- * and a backend switch never carries a stroke or SAM points across (RT-21).
+ * and a backend switch never carries a stroke or an open polygon across (RT-21).
  * At most one tool is armed at a time.
  */
 export class CanvasToolManager {
@@ -13,7 +13,7 @@ export class CanvasToolManager {
   private active: ICanvasTool<unknown> | null = null;
 
   constructor(
-    private readonly host: CanvasToolHost,
+    readonly host: CanvasToolHost,
     tools: ReadonlyArray<ICanvasTool<never>>,
   ) {
     for (const tool of tools) this.tools.set(tool.id, tool as ICanvasTool<unknown>);

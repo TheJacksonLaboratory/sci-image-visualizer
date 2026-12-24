@@ -1,12 +1,6 @@
-import { Injectable, Inject, Optional } from '@angular/core';
+import { Injectable, Inject } from '@angular/core';
 import { cropCachedRegion } from '../../toolbar/crop/slide-crop';
-import type {
-  CellposeRunOptions,
-  ChannelRect,
-  CropBox,
-  ImageCrop,
-  ReadableChannel,
-} from '../../contracts/visualizer.contract';
+import type { ChannelRect, CropBox, ImageCrop, ReadableChannel } from '../../contracts/visualizer.contract';
 import { cropChannelPlanes, readTiledChannelRegion } from '../tile-server/channel-region';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, EMPTY, Observable, of } from 'rxjs';
@@ -64,10 +58,6 @@ import { CachedImageData, CanvasToolHost } from '../../toolbar/tool-kit/canvas-t
 import { CanvasToolManager } from '../../toolbar/tool-kit/canvas-tool-manager';
 import { createCanvasToolManager } from '../../toolbar/canvas-tools';
 import { WandService } from '../../toolbar/wand/wand.service';
-import { SamToolService } from '../../toolbar/segmentation/sam-tool.service';
-import { SamPointToolService } from '../../toolbar/segmentation/sam-point-tool.service';
-import { CellSegmentToolService } from '../../toolbar/segmentation/cell-segment-tool.service';
-import { ICellSegmenter, CELL_SEGMENTER } from '../../contracts/cell-segmenter.contract';
 import { IHistogram } from '../../contracts/channel-histogram-api.contract';
 import { saveAs } from 'file-saver';
 
@@ -226,10 +216,6 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
     private http: HttpClient,
     @Inject(TILE_ACCESS_PORT) private tiles: TileAccessPort,
     wandService: WandService,
-    private samTool: SamToolService,
-    private samPointTool: SamPointToolService,
-    private cellSegmentTool: CellSegmentToolService,
-    @Optional() @Inject(CELL_SEGMENTER) private cellSegmenter: ICellSegmenter | null,
     store: VisualizerStore,
     regionStore: RegionStore,
     private simpleStack: SimpleSliceAccessService,
@@ -257,7 +243,6 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
     this.canvasTools = createCanvasToolManager(this.toolHost, {
       wandService,
       regionStore,
-      samPoint: samPointTool,
     });
     this.api = config.slideCropServer;
     this.sampler = new HistogramSampler(this.http, this.api, {
@@ -809,12 +794,6 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
     if (next !== null && next !== 'zoomToBox') this.viewportPixels = null;
     return true;
   }
-  /** Box-prompted SAM: segment the drawn rectangles against our tool host
-   *  (viewport readback + coordinate transform + region store). */
-  segmentRectangles(): Promise<number> {
-    this.viewportPixels = null; // segment against the current viewport readback
-    return this.samTool.segmentBoxes(this.toolHost);
-  }
   /** The browser slide-crop over a fresh viewport readback, as Cellpose-SAM's rectangles
    *  read it: the slice on screen only. */
   async cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
@@ -869,35 +848,14 @@ export class OpenSeadragonVisualizerService extends BaseStoreVisualizer implemen
       channels,
     );
   }
-  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
-    if (!this.cellSegmenter) return Promise.resolve(0);
-    this.viewportPixels = null; // crop against the current viewport readback
-    return this.cellSegmentTool.segmentBoxes(this.toolHost, this.cellSegmenter, {
-      ...opts,
-      context: () => this.segmentContext(),
-    });
-  }
   /** The scale bar's µm per pixel: the opened tile descriptor's, which can be known when the
    *  image metadata's is not. Null with no viewer: it goes with the scale bar. */
   getMicronsPerPixel(): number | null {
     return this.scaleBar?.micronsPerPixel ?? null;
   }
-  segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
-    if (!this.cellSegmenter) return Promise.resolve(0);
-    return this.cellSegmentTool.segmentView(this, this.cellSegmenter, {
-      ...opts,
-      tileAccess: this.serverCropTiles(this.tiles),
-      zIndex: this.currentZ,
-      context: () => this.segmentContext(),
-    });
-  }
-  /** The image and slice a segmentation run belongs to (see CellSegmentRunOptions.context). */
-  private segmentContext(): string {
-    return `${this.currentFileName ?? ''}|${this.currentZ}`;
-  }
-  setSamModel(id: string): void {
-    this.samTool.setModel(id);
-    this.samPointTool.setModel(id);
+  /** The image viewport the region tools work on: the one a contributed plot mode draws over. */
+  override getToolViewport(): PlotModeViewport | null {
+    return this.getPlotModeViewport();
   }
 
   /** The element the on-canvas tool overlays attach to (OSD is mounted here). */

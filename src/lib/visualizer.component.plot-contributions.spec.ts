@@ -38,9 +38,6 @@ import { TOOLBAR_TOOLS, ToolbarDialogToolContribution } from './contracts/toolba
 import { VISUALIZER } from './contracts/visualizer.contract';
 import { VisualizerStore } from './store/visualizer-store.service';
 import { RegionOpsService } from './region-ops.service';
-import { SamToolService } from './toolbar/segmentation/sam-tool.service';
-import { SamPointToolService } from './toolbar/segmentation/sam-point-tool.service';
-import { CellSegmentToolService } from './toolbar/segmentation/cell-segment-tool.service';
 
 /**
  * PLOT_TYPE_CONTRIBUTIONS as the visualizer sees it: the selector merge and its
@@ -50,14 +47,6 @@ import { CellSegmentToolService } from './toolbar/segmentation/cell-segment-tool
  */
 
 const BUILT_INS = Object.values(PLOT_TYPE_DESCRIPTORS).filter(Boolean) as any[];
-
-function toolFeeds(): any {
-  return {
-    status$: new BehaviorSubject(''),
-    busy$: new BehaviorSubject(false),
-    progress$: new BehaviorSubject(-1),
-  };
-}
 
 /** Any unlisted `getX$()` / `isX()` answers with a BehaviorSubject, anything else
  *  with a jest.fn() — so ngOnInit's long tail of subscriptions is satisfied. */
@@ -178,9 +167,6 @@ function harness(
       { run: (fn: () => void) => fn(), runOutsideAngular: (fn: () => void) => fn() } as any,
       { detectChanges: jest.fn(), markForCheck: jest.fn() } as any,
       new VisualizerStore(),
-      toolFeeds(),
-      toolFeeds(),
-      toolFeeds(),
       new RegionOpsService(),
       undefined, // VIZ_CONFIG
       toolContributions as any, // TOOLBAR_TOOLS
@@ -609,9 +595,6 @@ describe('contributed plot types — panel rendering', () => {
         { provide: VISUALIZER, useValue: plot },
         { provide: PLOT_TYPE_CONTRIBUTIONS, useValue: mode, multi: true },
         { provide: MessageService, useValue: { add: jest.fn(), clear: jest.fn() } },
-        { provide: SamToolService, useValue: toolFeeds() },
-        { provide: SamPointToolService, useValue: toolFeeds() },
-        { provide: CellSegmentToolService, useValue: toolFeeds() },
       ],
       schemas: [NO_ERRORS_SCHEMA],
     }).compileComponents();
@@ -970,6 +953,26 @@ describe('dialog tools (TOOLBAR_TOOLS, kind: dialog)', () => {
     expect(component['openDialogToolId']).toBeNull();
   });
 
+  it("with regionViews it opens in Heatmap, on the backend's tool viewport, and follows into it", async () => {
+    const d = dialogTool({ regionViews: true });
+    const h = harness(undefined, mockViewport(), [d.tool]);
+    const viewport = mockViewport();
+    h.plot.getToolViewport = jest.fn(() => viewport);
+    h.imageInfo$.next(infoFor('a.tif'));
+    h.finish();
+    h.component['toggleDialogTool']('dianne');
+    expect(h.plot.getToolViewport).toHaveBeenCalled();
+    h.component.onSelectPlotType(PlotType.HEATMAP);
+    expect(h.component['openDialogToolId']).toBe('dianne'); // still open
+    await h.renderPhase();
+    h.finish();
+    const calls = (d.tool.activate as jest.Mock).mock.calls;
+    expect(calls[calls.length - 1][0].viewport).toBe(viewport);
+    // A 3D view has no slice to click on.
+    h.component.onSelectPlotType(PlotType.NAPARI_SURFACE);
+    expect(h.component['openDialogToolId']).toBeNull();
+  });
+
   it('a throwing activate() closes it with a warning, and the viewer keeps working', () => {
     const { component, messages } = opened({
       activate: jest.fn(() => {
@@ -1037,9 +1040,6 @@ describe('dialog tools — rendering', () => {
         { provide: VISUALIZER, useValue: plot },
         { provide: TOOLBAR_TOOLS, useValue: tool, multi: true },
         { provide: MessageService, useValue: { add: jest.fn(), clear: jest.fn() } },
-        { provide: SamToolService, useValue: toolFeeds() },
-        { provide: SamPointToolService, useValue: toolFeeds() },
-        { provide: CellSegmentToolService, useValue: toolFeeds() },
       ],
       schemas: [NO_ERRORS_SCHEMA],
     }).compileComponents();

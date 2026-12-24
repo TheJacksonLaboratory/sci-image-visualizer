@@ -1,33 +1,35 @@
 # Segmentation: SAM and cellpose
 
-All segmentation runs **client-side** — models are fetched once (a progress
-toast is shown), cached, then executed with `onnxruntime-web` (WebGPU where
+All segmentation runs **client-side** — models are fetched once (the dialog
+shows the progress), cached, then executed with `onnxruntime-web` (WebGPU where
 supported, WASM otherwise). Generated regions inherit the color of the rectangle
 they came from.
 
-## Box-prompt SAM — "Segment"
+## One dialog
 
-Draw one or more **rectangles** around objects, then click **Segment**. Each
-rectangle is sent to SAM as a box prompt and replaced by the segmented mask.
+All of it is in the built-in **Cell Segmentation** dialog tool
+([`toolbar/micro-sam/`](../../src/lib/toolbar/micro-sam/)): automatic segmentation (micro-sam2, patho-sam,
+Cellpose-SAM), clicks and rectangles (every SAM model), propagation through a stack, and classifiers. The
+user guide describes [each control](../user-guide/docs/reference/segmentation.md). It works in every view with
+region tools (`ToolbarDialogToolContribution.regionViews`), on any backend.
 
-## Interactive point prompts
+## The scale the models read at
 
-Click directly on an object to segment it as a **new** region (each click is an
-independent object — clicking another object won't grow the previous one).
-`Shift`/`Alt`-click adds an _exclude_ point that refines the current object;
-`Enter` commits, `Esc` undoes.
+`toolbar/segmentation/model-scale.ts` holds the rules, `toolbar/micro-sam/stack-frames.ts` the reading:
 
-## Model picker
+- **SAM prompts:** a square of 768 full-resolution pixels (`SAM_FIELD_PX`) around the prompt, resized to the
+  model's 1024. micro-sam tiles images above 768 px (tiles of 512 with a halo of 128), so this is the field
+  its models are run on. An object cut by the field is read again in one twice as large; a prompt within the
+  last field, 128 px from its edges, reuses its embedding. The models' authors publish no pixel size or
+  magnification, so there is no physical scale to match.
+- **Cellpose-SAM:** the view at full resolution, in overlapping tiles, with the cell diameter brought to 30 px,
+  the size it was trained on. A cell on a seam is kept once. Past the budget (`planViewTiles`) the view is read
+  coarser and the dialog says to zoom in.
+- **Automatic micro-sam2 and patho-sam, stack runs and classifiers:** the view as displayed.
 
-A dropdown on the Segment button chooses the SAM model; the choice applies to
-**both** the box and point tools. An info button summarizes the trade-offs.
-
-## Cellpose — automatic
-
-Draw rectangles, then click **Cellpose** to auto-segment every cell inside each
-rectangle (client-side cellpose-SAM via [`cellpose-js`](https://www.npmjs.com/package/cellpose-js)) —
-one region per detected cell, no per-object clicking. (Cellpose-SAM is _not_
-promptable, so it's the automatic tool rather than a model in the SAM picker.)
+The pixels come from the tile server's region crop when it shows what the screen shows
+(`IVisualizer.serverPixelsMatchDisplay`), from `readChannelRegion` for channels chosen in the dialog, and from
+the screen otherwise.
 
 ## Models
 
@@ -37,13 +39,13 @@ once per image; the decoder runs per prompt). The registry lives in
 `setSamModelUrls(...)`. Export/quantization tooling lives in the sibling
 `browser-onnx-tools` project.
 
-| Picker id                       | Domain               | Encoder              | Runs on     | HF model                                                                                                                  |
-| ------------------------------- | -------------------- | -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `microsam-vit-t-lm` _(default)_ | light microscopy     | TinyViT, ~14 MB fp16 | WASM¹       | [jax-image-tools/microsam-vit-t-lm-onnx](https://huggingface.co/jax-image-tools/microsam-vit-t-lm-onnx)                   |
-| `microsam-vit-b-lm`             | light microscopy     | ViT-B, ~172 MB fp16  | WebGPU      | [jax-image-tools/microsam-vit-b-lm-onnx](https://huggingface.co/jax-image-tools/microsam-vit-b-lm-onnx)                   |
-| `patho-sam-vit-b`               | histopathology (H&E) | ViT-B, ~172 MB fp16  | WebGPU      | [jax-image-tools/patho-sam-vit-b-onnx](https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx)                       |
-| `patho-sam-vit-b-int8`          | histopathology (H&E) | ViT-B, ~100 MB int8  | WASM        | [jax-image-tools/patho-sam-vit-b-onnx](https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx) (`encoder.int8.onnx`) |
-| cellpose-SAM _(automatic)_      | cells (generalist)   | SAM ViT + flow head  | WebGPU/WASM | [jax-image-tools/cellpose-sam-onnx](https://huggingface.co/jax-image-tools/cellpose-sam-onnx)                             |
+| Model id                   | Domain               | Encoder              | Runs on     | HF model                                                                                                                  |
+| -------------------------- | -------------------- | -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `microsam-vit-t-lm`        | light microscopy     | TinyViT, ~14 MB fp16 | WASM¹       | [jax-image-tools/microsam-vit-t-lm-onnx](https://huggingface.co/jax-image-tools/microsam-vit-t-lm-onnx)                   |
+| `microsam-vit-b-lm`        | light microscopy     | ViT-B, ~172 MB fp16  | WebGPU      | [jax-image-tools/microsam-vit-b-lm-onnx](https://huggingface.co/jax-image-tools/microsam-vit-b-lm-onnx)                   |
+| `patho-sam-vit-b`          | histopathology (H&E) | ViT-B, ~172 MB fp16  | WebGPU      | [jax-image-tools/patho-sam-vit-b-onnx](https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx)                       |
+| `patho-sam-vit-b-int8`     | histopathology (H&E) | ViT-B, ~100 MB int8  | WASM        | [jax-image-tools/patho-sam-vit-b-onnx](https://huggingface.co/jax-image-tools/patho-sam-vit-b-onnx) (`encoder.int8.onnx`) |
+| cellpose-SAM _(automatic)_ | cells (generalist)   | SAM ViT + flow head  | WebGPU/WASM | [jax-image-tools/cellpose-sam-onnx](https://huggingface.co/jax-image-tools/cellpose-sam-onnx)                             |
 
 ¹ TinyViT's fp16 attention overflows on the onnxruntime-web WebGPU EP (returns an
 empty mask); it is numerically correct and fast on WASM, so its encoder is pinned
@@ -57,7 +59,7 @@ micro-sam and patho-sam are distributed through micro-sam's model registry
 ## Host configuration
 
 Configure the hosted SAM model URLs once at startup. A model without URLs is
-not offered in the picker.
+not offered in the dialog.
 
 ```ts
 import { setSamModelUrls, setOrtWasmBase } from '@jax-data-science/sci-image-visualizer';
@@ -72,5 +74,5 @@ setSamModelUrls(
 setOrtWasmBase('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.26.0/dist/');
 ```
 
-The automatic tool uses the `CELL_SEGMENTER` token, which defaults to
+Cellpose-SAM runs through the `CELL_SEGMENTER` token, which defaults to
 `CellposeSegmenterService`. Override it only to plug in a different segmenter.

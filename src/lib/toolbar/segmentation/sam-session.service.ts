@@ -149,11 +149,11 @@ export class SamSessionService implements OnDestroy {
 
   /**
    * {@link withSession} for model `modelId`, WITHOUT changing the selected model
-   * (the one the Segment toolbar's box and point tools use and its picker shows).
+   * (the default of `ensureSession`).
    * The selected model's own session serves when the ids match; otherwise a session
    * of that model, kept here by id, is acquired as its own {@link ModelResidency}
    * use — so the selected model's session is released first (one model per tab) and
-   * rebuilt from the download cache when the toolbar next runs.
+   * rebuilt from the download cache when it next runs.
    */
   withModelSession<T>(
     modelId: string,

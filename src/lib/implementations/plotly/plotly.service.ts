@@ -1,7 +1,7 @@
-import { Injectable, Inject, Optional } from '@angular/core';
+import { Injectable, Inject } from '@angular/core';
 
 import { cropCachedRegion } from '../../toolbar/crop/slide-crop';
-import type { CellposeRunOptions, CropBox, ImageCrop } from '../../contracts/visualizer.contract';
+import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import * as Plotly from 'plotly.js-dist-min';
 import { Image } from 'image-js';
 import { HttpClient } from '@angular/common/http';
@@ -17,10 +17,6 @@ import { WandService } from '../../toolbar/wand/wand.service';
 import { CachedImageData, CanvasToolHost } from '../../toolbar/tool-kit/canvas-tool';
 import { CanvasToolManager } from '../../toolbar/tool-kit/canvas-tool-manager';
 import { createCanvasToolManager } from '../../toolbar/canvas-tools';
-import { SamToolService } from '../../toolbar/segmentation/sam-tool.service';
-import { SamPointToolService } from '../../toolbar/segmentation/sam-point-tool.service';
-import { CellSegmentToolService } from '../../toolbar/segmentation/cell-segment-tool.service';
-import { ICellSegmenter, CELL_SEGMENTER } from '../../contracts/cell-segmenter.contract';
 import { PlotType, PLOT_TYPE_DESCRIPTORS, PlotTypeDescriptor } from '../../contracts/plot-type';
 import type { PlotModeRect } from '../../contracts/plot-type-contribution.contract';
 import {
@@ -224,10 +220,6 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
     public messageService: MessageService,
     http: HttpClient,
     wandService: WandService,
-    private samTool: SamToolService,
-    private samPointTool: SamPointToolService,
-    private cellSegmentTool: CellSegmentToolService,
-    @Optional() @Inject(CELL_SEGMENTER) private cellSegmenter: ICellSegmenter | null,
     store: VisualizerStore,
     regionStore: RegionStore,
     private intensity: IntensityProfileService,
@@ -292,7 +284,6 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
     this.canvasTools = createCanvasToolManager(this.toolHost, {
       wandService,
       regionStore,
-      samPoint: samPointTool,
       // Plotly's own shape editing has no vertex tools: these canvas tools add them.
       vertexEdit: regionStore,
     });
@@ -786,47 +777,9 @@ export class PlotlyService extends BaseStoreVisualizer implements IViewerBackend
   // The canvas tools (setActiveTool and the per-tool setters) are run by
   // BaseStoreVisualizer over this.canvasTools; Plotly needs no pointer gating.
 
-  /** Box-prompted SAM: segment the drawn rectangles against our tool host
-   *  (cached frame + coordinate transform + region store). */
-  public segmentRectangles(): Promise<number> {
-    return this.samTool.segmentBoxes(this.toolHost);
-  }
-  public segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
-    if (!this.cellSegmenter) return Promise.resolve(0);
-    return this.cellSegmentTool.segmentBoxes(this.toolHost, this.cellSegmenter, {
-      ...opts,
-      context: () => this.segmentContext(),
-    });
-  }
   /** The browser slide-crop over the loaded frames (one per slice of a stack). */
   public async cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     return cropCachedRegion(this.getCachedImageData(), this.activeFrameIndex(), box, z);
-  }
-  public segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
-    if (!this.cellSegmenter) return Promise.resolve(0);
-    return this.cellSegmentTool.segmentView(this, this.cellSegmenter, {
-      ...opts,
-      tileAccess: this.serverCropTiles(this.tiles),
-      zIndex: this.displayedSlice(),
-      context: () => this.segmentContext(),
-    });
-  }
-  /** The image and slice a segmentation run belongs to (see CellSegmentRunOptions.context). */
-  private segmentContext(): string {
-    return `${this.fileName ?? ''}|${this.displayedSlice()}`;
-  }
-  /**
-   * The source slice on screen. `activeFrameIndex()` indexes the cached frames, which is 0
-   * whenever one slice is loaded on its own (`showStack` off), so it can't tell z=0 from z=1;
-   * then the slice is `zIndex`. With the whole stack cached, frame i is slice i.
-   */
-  private displayedSlice(): number {
-    if (this.cachedImageFrames && this.cachedImageFrames.length > 1) return this.activeFrameIndex();
-    return this.zIndex.value || 0;
-  }
-  public setSamModel(id: string): void {
-    this.samTool.setModel(id);
-    this.samPointTool.setModel(id);
   }
 
   // ── IViewportHost implementation (for the on-canvas tools) ──────────

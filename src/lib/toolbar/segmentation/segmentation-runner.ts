@@ -1,5 +1,4 @@
 import { Observable, Subscription } from 'rxjs';
-import { takeUntil } from 'rxjs/operators';
 import { MessageService } from 'primeng/api';
 
 /** A segmentation tool's live feeds: status line and encoder-download progress (0..1, <0 = none).
@@ -11,8 +10,7 @@ export interface SegmentationProgress {
 
 /**
  * One viewer's segmentation runs and their sticky progress toast (jit-ui#90): the
- * box-prompt SAM and Cellpose tools, contributed whole-view tools, and the
- * interactive SAM point tool whose feeds it bridges.
+ * contributed run tools'.
  *
  * The toast is keyed per viewer (`toastKey`), so a run in a pipeline preview does not
  * show in the main view; results and failures go to the viewer's `resultKey` outlet,
@@ -36,21 +34,6 @@ export class SegmentationRunner {
     /** Re-render the toast (its feeds may fire outside the zone). */
     private readonly changed: () => void,
   ) {}
-
-  /** Surface the interactive SAM point tool's status and download progress, which runs
-   *  inside the renderer on each click (the first click pulls the encoder). */
-  bindPointTool(tool: SegmentationProgress & { busy$: Observable<boolean> }, until$: Observable<unknown>): void {
-    tool.progress$.pipe(takeUntil(until$)).subscribe((f) => this.onProgress(f));
-    tool.status$.pipe(takeUntil(until$)).subscribe((m) => {
-      this.status = m;
-      this.changed();
-    });
-    tool.busy$.pipe(takeUntil(until$)).subscribe((busy) => {
-      this.busy = busy;
-      if (busy) this.show('SAM point segmentation');
-      this.changed();
-    });
-  }
 
   /**
    * Run `op` with the tool's status and download progress in the sticky toast, then

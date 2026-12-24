@@ -522,6 +522,19 @@ describe('MicroSamToolContribution', () => {
     expect(host.textContent).toContain('carried on as the prompt of the next slice');
   });
 
+  it('Segment rectangles works with every SAM model; a coarse run says to zoom in', async () => {
+    const { service, click, message } = mount();
+    click('Segment rectangles');
+    await flush();
+    expect(service.segmentRectangles).toHaveBeenCalledWith(expect.anything(), '2d');
+    expect(service.segmentAutomatically).not.toHaveBeenCalled();
+    expect(message()).toBe('2 objects segmented.');
+    Object.assign(service, { coarse: true });
+    click('Segment slice');
+    await flush();
+    expect(message()).toContain('zoom in for finer detail');
+  });
+
   it('on a plain image: no stack runs, interactive segmentation only', async () => {
     const { service, host, button, click, openSection, render } = mount(false, 1);
     render();

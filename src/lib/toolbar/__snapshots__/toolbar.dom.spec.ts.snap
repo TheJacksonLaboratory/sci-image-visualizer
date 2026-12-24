@@ -30,14 +30,10 @@ exports[`ToolbarComponent (DOM characterization) 3D spatial cloud with screen-sp
   "button:redo.svg disabled "Redo the last undone region action (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>)."",
   "button:pi pi-trash "Delete selected region (<kbd>Del</kbd>)"",
   "|",
-  "button:sam-box-prompt.svg "Segment the drawn rectangles with SAM (box prompt)"",
-  "button:sam-point-prompt.svg "SAM point prompts: click a fiber to segment it as a new region; Shift/Alt-click to refine (exclude) the current one.<br>Esc undoes it."",
-  "menu",
-  "|",
 ]
 `;
 
-exports[`ToolbarComponent (DOM characterization) Heatmap, stack in single-image mode, wand active, no SAM models 1`] = `
+exports[`ToolbarComponent (DOM characterization) Heatmap, stack in single-image mode, wand active 1`] = `
 [
   "|",
   "dropdown:Heatmap",
@@ -79,14 +75,10 @@ exports[`ToolbarComponent (DOM characterization) Heatmap, stack in single-image 
   "button:redo.svg "Redo the last undone region action (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>)."",
   "button:pi pi-trash "Delete selected region (<kbd>Del</kbd>)"",
   "|",
-  "button:sam-box-prompt.svg "Segment the drawn rectangles with SAM (box prompt)"",
-  "button:sam-point-prompt.svg "SAM point prompts: click a fiber to segment it as a new region; Shift/Alt-click to refine (exclude) the current one.<br>Esc undoes it."",
-  "menu",
-  "|",
 ]
 `;
 
-exports[`ToolbarComponent (DOM characterization) Image view, z-stack, brush active, SAM models and a contributed tool 1`] = `
+exports[`ToolbarComponent (DOM characterization) Image view, z-stack, brush active, a contributed tool 1`] = `
 [
   "|",
   "dropdown:Image",
@@ -126,10 +118,6 @@ exports[`ToolbarComponent (DOM characterization) Image view, z-stack, brush acti
   "button:redo.svg disabled "Redo the last undone region action (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>)."",
   "button:pi pi-trash "Delete selected region (<kbd>Del</kbd>)"",
   "|",
-  "button:sam-box-prompt.svg "Segment the drawn rectangles with SAM (box prompt)"",
-  "button:sam-point-prompt.svg "SAM point prompts: click a fiber to segment it as a new region; Shift/Alt-click to refine (exclude) the current one.<br>Esc undoes it."",
-  "button:pi pi-chevron-down "Pick the SAM model (used by both segment tools)"",
-  "menu",
   "button:pi pi-search "Detect things"",
   "button:pi pi-chevron-down "Pick the model"",
   "button:pi pi-sliders-h "Parameters"",
@@ -183,9 +171,5 @@ exports[`ToolbarComponent (DOM characterization) pipeline subset: zoom and regio
   "button:undo.svg disabled "Undo the last region action (<kbd>Ctrl</kbd>+<kbd>Z</kbd>). Up to 10 actions can be undone."",
   "button:redo.svg disabled "Redo the last undone region action (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>)."",
   "button:pi pi-trash "Delete selected region (<kbd>Del</kbd>)"",
-  "|",
-  "button:sam-box-prompt.svg "Segment the drawn rectangles with SAM (box prompt)"",
-  "button:sam-point-prompt.svg "SAM point prompts: click a fiber to segment it as a new region; Shift/Alt-click to refine (exclude) the current one.<br>Esc undoes it."",
-  "menu",
 ]
 `;

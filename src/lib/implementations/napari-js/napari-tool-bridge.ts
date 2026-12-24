@@ -5,7 +5,6 @@ import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import { CanvasToolId } from '../../contracts/display-types';
 import { ICoordinateTransform } from '../../contracts/coordinate-transform.contract';
 import { PixelData } from '../../contracts/visualizer.contract';
-import { ICellSegmenter } from '../../contracts/cell-segmenter.contract';
 import { RegionStore } from '../../store/region-store.service';
 import { IDENTITY_AFFINE } from '../../region-overlay/svg-region-renderer';
 import { CachedImageData, CanvasToolHost } from '../../toolbar/tool-kit/canvas-tool';
@@ -13,12 +12,6 @@ import { CanvasToolManager } from '../../toolbar/tool-kit/canvas-tool-manager';
 import { createCanvasToolManager } from '../../toolbar/canvas-tools';
 import { packedFrame } from '../../toolbar/tool-kit/frame-pixels';
 import { WandService } from '../../toolbar/wand/wand.service';
-import { SamToolService } from '../../toolbar/segmentation/sam-tool.service';
-import { SamPointToolService } from '../../toolbar/segmentation/sam-point-tool.service';
-import {
-  CellSegmentRunOptions,
-  CellSegmentToolService,
-} from '../../toolbar/segmentation/cell-segment-tool.service';
 import { NapariRegionOverlay, OverlayViewer } from './napari-region-overlay';
 import { READBACK_DEBOUNCE_MS } from './napari-helpers';
 
@@ -72,10 +65,6 @@ export interface ToolBridgeHost {
 export interface ToolBridgeDeps {
   regionStore: RegionStore;
   wandService: WandService;
-  samTool: SamToolService;
-  samPointTool: SamPointToolService;
-  cellSegmentTool: CellSegmentToolService;
-  cellSegmenter: ICellSegmenter | null;
 }
 
 /**
@@ -146,7 +135,6 @@ export class NapariToolBridge {
     this.canvasTools = createCanvasToolManager(this.toolHost, {
       wandService: deps.wandService,
       regionStore,
-      samPoint: deps.samPointTool,
     });
   }
 
@@ -405,29 +393,11 @@ export class NapariToolBridge {
     return true;
   }
 
-  /** SAM over the drawn rectangles — a server round-trip that reads the rectangles from the
-   *  RegionStore and the image from a fresh readback. Returns the regions added. */
-  async segmentRectangles(): Promise<number> {
-    if (!this.host.viewer() || !this.coordTransform) return 0;
-    await this.runReadback(); // the SAM embedding samples the currently-displayed image
-    this.cachedImageSource = null;
-    return this.deps.samTool.segmentBoxes(this.toolHost);
-  }
-
-  /** The browser slide-crop over a fresh readback, as Cellpose's rectangles read it. */
+  /** The browser slide-crop over a fresh readback. */
   async cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     if (!this.host.viewer() || !this.coordTransform) return null;
     await this.runReadback();
     this.cachedImageSource = null;
     return cropCachedRegion(this.toolHost.getCachedImageData(), this.toolHost.getActiveFrameIndex(), box, z);
-  }
-
-  /** Cellpose over the drawn rectangles (see {@link segmentRectangles}). */
-  async segmentRectanglesCellpose(opts?: CellSegmentRunOptions): Promise<number> {
-    const segmenter = this.deps.cellSegmenter;
-    if (!this.host.viewer() || !this.coordTransform || !segmenter) return 0;
-    await this.runReadback();
-    this.cachedImageSource = null;
-    return this.deps.cellSegmentTool.segmentBoxes(this.toolHost, segmenter, opts);
   }
 }

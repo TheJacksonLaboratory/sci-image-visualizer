@@ -16,6 +16,8 @@ export interface ClickObject {
   points: ClickPoint[];
   /** Whether it has been segmented (found or not): it then lasts as long as its outline. */
   settled?: boolean;
+  /** The side of the area read for it, in image pixels, once larger than the models' usual. */
+  field?: number;
 }
 
 /** Dot radius, in screen pixels. */

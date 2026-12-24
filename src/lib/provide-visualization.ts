@@ -6,9 +6,6 @@ import { OpenSeadragonVisualizerService } from './implementations/osd/openseadra
 import { NapariVisualizerService } from './implementations/napari-js/napari-visualizer.service';
 import { VisualizerStore } from './store/visualizer-store.service';
 import { RegionStore } from './store/region-store.service';
-import { SamToolService } from './toolbar/segmentation/sam-tool.service';
-import { SamPointToolService } from './toolbar/segmentation/sam-point-tool.service';
-import { CellSegmentToolService } from './toolbar/segmentation/cell-segment-tool.service';
 import { MicroSamService } from './toolbar/micro-sam/micro-sam.service';
 import { MicroSamToolContribution } from './toolbar/micro-sam/micro-sam-tool.contribution';
 import { SpatialSelectionStore } from './store/spatial-selection.service';
@@ -81,12 +78,8 @@ export function provideVisualization(): Provider[] {
     RegionStore,
     SpatialSelectionStore,
     IntensityProfileService,
-    // The canvas tools (wand, brush, eraser, zoom-to-box, SAM point) are not here:
-    // each backend above builds its own instances in its CanvasToolManager. The
-    // SAM point tools report through the chain's SamPointToolService.
-    SamToolService,
-    SamPointToolService,
-    CellSegmentToolService,
+    // The canvas tools (wand, brush, eraser, zoom-to-box) are not here: each
+    // backend above builds its own instances in its CanvasToolManager.
     // The micro-sam tool's run status, classes and classifiers belong to the viewer; its
     // dialog contribution is bound here too so the viewer's injector hands it that service.
     // Both share the root SamSessionService (one model per tab).
