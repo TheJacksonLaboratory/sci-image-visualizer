@@ -1007,65 +1007,72 @@ describe('dialog tools — rendering', () => {
     document.body.querySelectorAll('.p-dialog').forEach((el) => el.remove());
   });
 
-  it('renders the body inside a titled, closable dialog, and removes it on close', async () => {
-    const teardown = jest.fn();
-    let connectedAtMount: boolean | null = null;
-    const tool: ToolbarDialogToolContribution = {
-      kind: 'dialog',
-      id: 'dianne',
-      label: 'DIANNE',
-      icon: { pi: 'pi-pencil' },
-      tooltip: 't',
-      dialog: { title: 'Digital Pathology - DIANNE' },
-      activate: () => ({ deactivate: jest.fn() }),
-      mount: (host) => {
-        connectedAtMount = host.isConnected && !!host.closest('.tool-dialog');
-        host.innerHTML = '<b class="dialog-body">hi</b>';
-        return teardown;
-      },
-    };
-    const plot = selfCompleting(plotBase(mockViewport()));
-    const imageInfo$ = new BehaviorSubject<any>(null);
-    const state = selfCompleting({
-      getImageInfo$: () => imageInfo$,
-      getCacheProgress$: () => new BehaviorSubject(null),
-      getFilename$: () => new BehaviorSubject(undefined),
-      getImageLoadingMessage$: () => new BehaviorSubject(''),
-    });
-    shallowVisualizer();
-    await TestBed.configureTestingModule({
-      imports: [VisualizerComponent, NoopAnimationsModule],
-      providers: [
-        { provide: IMAGE_STATE_PORT, useValue: state },
-        { provide: VISUALIZER, useValue: plot },
-        { provide: TOOLBAR_TOOLS, useValue: tool, multi: true },
-        { provide: MessageService, useValue: { add: jest.fn(), clear: jest.fn() } },
-      ],
-      schemas: [NO_ERRORS_SCHEMA],
-    }).compileComponents();
-    const fixture = TestBed.createComponent(VisualizerComponent);
-    fixture.detectChanges();
-    const component = fixture.componentInstance;
-    imageInfo$.next(infoFor('a.tif'));
-    orchestratorHosts[orchestratorHosts.length - 1].finished(false);
-    component['toggleDialogTool']('dianne');
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    // The body is mounted on an animation frame once the dialog has attached its host.
-    for (let i = 0; i < 10 && connectedAtMount === null; i++) {
-      await new Promise((r) => requestAnimationFrame(() => r(undefined)));
-    }
+  it.each([
+    [undefined, 'right'],
+    ['left', 'left'],
+  ] as const)(
+    'renders the body in a titled, closable dialog (position %s), and removes it on close',
+    async (position, side) => {
+      const teardown = jest.fn();
+      let connectedAtMount: boolean | null = null;
+      const tool: ToolbarDialogToolContribution = {
+        kind: 'dialog',
+        id: 'dianne',
+        label: 'DIANNE',
+        icon: { pi: 'pi-pencil' },
+        tooltip: 't',
+        dialog: { title: 'Digital Pathology - DIANNE', position },
+        activate: () => ({ deactivate: jest.fn() }),
+        mount: (host) => {
+          connectedAtMount = host.isConnected && !!host.closest('.tool-dialog');
+          host.innerHTML = '<b class="dialog-body">hi</b>';
+          return teardown;
+        },
+      };
+      const plot = selfCompleting(plotBase(mockViewport()));
+      const imageInfo$ = new BehaviorSubject<any>(null);
+      const state = selfCompleting({
+        getImageInfo$: () => imageInfo$,
+        getCacheProgress$: () => new BehaviorSubject(null),
+        getFilename$: () => new BehaviorSubject(undefined),
+        getImageLoadingMessage$: () => new BehaviorSubject(''),
+      });
+      shallowVisualizer();
+      await TestBed.configureTestingModule({
+        imports: [VisualizerComponent, NoopAnimationsModule],
+        providers: [
+          { provide: IMAGE_STATE_PORT, useValue: state },
+          { provide: VISUALIZER, useValue: plot },
+          { provide: TOOLBAR_TOOLS, useValue: tool, multi: true },
+          { provide: MessageService, useValue: { add: jest.fn(), clear: jest.fn() } },
+        ],
+        schemas: [NO_ERRORS_SCHEMA],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(VisualizerComponent);
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+      imageInfo$.next(infoFor('a.tif'));
+      orchestratorHosts[orchestratorHosts.length - 1].finished(false);
+      component['toggleDialogTool']('dianne');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      // The body is mounted on an animation frame once the dialog has attached its host.
+      for (let i = 0; i < 10 && connectedAtMount === null; i++) {
+        await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      }
 
-    expect(connectedAtMount).toBe(true); // in the document, inside the dialog, at mount()
-    const dialog = document.body.querySelector('.tool-dialog');
-    expect(dialog?.textContent).toContain('Digital Pathology - DIANNE');
-    expect(dialog?.querySelector('.tool-dialog-slot .dialog-body')?.textContent).toBe('hi');
+      expect(connectedAtMount).toBe(true); // in the document, inside the dialog, at mount()
+      const dialog = document.body.querySelector('.tool-dialog');
+      expect(document.body.querySelector(`.p-dialog-${side} .tool-dialog`)).toBe(dialog);
+      expect(dialog?.textContent).toContain('Digital Pathology - DIANNE');
+      expect(dialog?.querySelector('.tool-dialog-slot .dialog-body')?.textContent).toBe('hi');
 
-    component['closeDialogTool']();
-    fixture.detectChanges();
-    expect(teardown).toHaveBeenCalledTimes(1);
-    expect(document.body.querySelector('.dialog-body')).toBeNull();
-    fixture.destroy();
-  });
+      component['closeDialogTool']();
+      fixture.detectChanges();
+      expect(teardown).toHaveBeenCalledTimes(1);
+      expect(document.body.querySelector('.dialog-body')).toBeNull();
+      fixture.destroy();
+    },
+  );
 });

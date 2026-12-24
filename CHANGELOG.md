@@ -42,7 +42,8 @@ file was added.
   channels, the screen's pixels are still used.
 - **Cell Segmentation** is right of **Channels & Histogram** in the toolbar, and works in every view with region
   tools: Heatmap, Contour, Spatial omics 2D and the slice editor too, not only the Image view. A contributed dialog
-  tool can do the same with `regionViews: true`.
+  tool can do the same with `regionViews: true`. Its dialog opens on the left (a contributed tool's with
+  `dialog.position: 'left'`), clear of the Region Editor on the right.
 - Cell Segmentation has **Segment rectangles**, under Interactive segmentation: the one object in each drawn
   rectangle, with any SAM model, micro-sam2 included.
 - Shortcuts: **P** is now **Draw a polyline** (was **L**), **L** **Draw a line**, and **H** **Pan** (was **P**)

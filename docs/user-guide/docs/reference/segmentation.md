@@ -22,7 +22,7 @@ application may add its own tools to the toolbar (for example a detection model 
 
 ## Cell Segmentation
 
-![](../assets/icons/cells.svg){ .siv-icon } **Cell Segmentation** (right of **Channels & Histogram**) opens a dialog with micro-sam2 (SAM
+![](../assets/icons/cells.svg){ .siv-icon } **Cell Segmentation** (right of **Channels & Histogram**) opens a dialog on the left with micro-sam2 (SAM
 2.1 Hiera models fine-tuned by [micro-sam](https://github.com/computational-cell-analytics/micro-sam)),
 micro-sam and patho-sam (SAM 1), and Cellpose-SAM. It is offered in every view with region tools: Image,
 Heatmap, Contour, Spatial omics 2D, and a volume view while its slice editor is open. It works on the

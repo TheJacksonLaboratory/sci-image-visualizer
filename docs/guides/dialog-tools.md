@@ -9,8 +9,8 @@ tool** (0.6.0+). It is provided on `TOOLBAR_TOOLS`, like the run tools, with
   **Channels & Histogram** instead, as the built-in Cell Segmentation does, and shows in every
   view with region tools (Heatmap, Contour, Spatial omics 2D, the slice editor). The context's
   viewport is then the visualizer's `getToolViewport()`, on any backend.
-- **Dialog:** clicking the button opens a floating, non-modal dialog and starts
-  a session. The tool fills the dialog body with plain DOM.
+- **Dialog:** clicking the button opens a floating, non-modal dialog (on the right, or on the left with
+  `dialog.position: 'left'`) and starts a session. The tool fills the dialog body with plain DOM.
 - **Context:** the same one a plot mode gets (the public visualizer, the Image
   view's viewport, the current image), with `ctx.tools` always present.
 

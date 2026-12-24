@@ -301,7 +301,7 @@ toolDialogSlot); closing the dialog ends the tool's session. -->
     [resizable]="true"
     [draggable]="true"
     appendTo="body"
-    position="right"
+    [position]="dlg.position"
     styleClass="tool-dialog"
     [style]="{ width: dlg.width, maxHeight: '85vh' }"
     [contentStyle]="{ overflow: 'auto' }"

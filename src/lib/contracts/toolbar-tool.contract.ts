@@ -249,6 +249,8 @@ export interface ToolbarDialogToolContribution {
     title?: string;
     /** CSS width of the dialog. Default `'22rem'`. */
     width?: string;
+    /** The side of the window the dialog opens on. Default `'right'`. */
+    position?: 'left' | 'right';
   };
   /**
    * Entry for the help dialog's tool list, rendered as HTML (trusted content).

@@ -11,7 +11,7 @@ run of each model downloads it (about 588 MB for Cellpose-SAM); after that it is
 ## 1. Segment with a click
 
 1. Open the sample **img04.png** (cells with blue nuclei and green cytoplasm).
-2. Click ![](../assets/icons/cells.svg){ .siv-icon } **Cell Segmentation**, right of **Channels & Histogram**. A dialog opens.
+2. Click ![](../assets/icons/cells.svg){ .siv-icon } **Cell Segmentation**, right of **Channels & Histogram**. A dialog opens on the left.
    Keep the model it proposes, **micro-sam2 Hiera-T (cells)**.
 3. Under **Interactive segmentation**, click **Click objects**, then click in the middle of a cell.
 

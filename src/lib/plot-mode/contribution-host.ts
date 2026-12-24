@@ -34,6 +34,7 @@ export interface PlotModePanelView {
 export interface ToolDialogView {
   title: string;
   width: string;
+  position: 'left' | 'right';
   host: HTMLElement;
 }
 
@@ -297,7 +298,12 @@ export class ContributionHost {
     const host = document.createElement('div');
     host.className = 'tool-dialog-body';
     this.viewer.zone.run(() => {
-      this.toolDialog = { title: tool.dialog?.title ?? tool.label, width: tool.dialog?.width ?? '22rem', host };
+      this.toolDialog = {
+        title: tool.dialog?.title ?? tool.label,
+        width: tool.dialog?.width ?? '22rem',
+        position: tool.dialog?.position ?? 'right',
+        host,
+      };
       const err = this.detectChangesSafely();
       if (err !== null) {
         this.toolDialogs.failActive(err);

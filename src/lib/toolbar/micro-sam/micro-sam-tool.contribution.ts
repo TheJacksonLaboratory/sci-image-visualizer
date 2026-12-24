@@ -32,7 +32,7 @@ export class MicroSamToolContribution implements ToolbarDialogToolContribution {
     'Cell Segmentation: micro-sam, patho-sam and Cellpose-SAM — automatic segmentation, propagation, tracking and classification';
   readonly order = 50;
   readonly regionViews = true;
-  readonly dialog = { title: 'Cell Segmentation', width: '26rem' };
+  readonly dialog = { title: 'Cell Segmentation', width: '26rem', position: 'left' as const };
 
   constructor(
     private readonly service: MicroSamService,
