@@ -52,8 +52,7 @@ wand["WandToolService<br/>flood-fill grow · Shift = erase"]
 brush["BrushToolService<br/>paint a disc · Shift = erase"]
 eraser["VertexEraserToolService"]
 zbox["ZoomToBoxToolService"]
-sam["SamToolService · SamPointToolService<br/>share one SamSessionService (ONNX, worker)"]
-cell["CellSegmentToolService<br/>CELL_SEGMENTER (cellpose-js)"]
+sam["Cell Segmentation dialog (MicroSamService)<br/>SamSessionService (ONNX, worker) · CELL_SEGMENTER (cellpose-js)"]
 end
 
 subgraph KIT["Tool kit &amp; geometry (pure, shared)"]
@@ -94,7 +93,6 @@ ehost -. extends .-> irdh
 ivh -- exposes --> ict
 wand -- bindHost --> whost
 brush -- bindHost --> whost
-sam -- bindHost --> whost
 eraser -- bindHost --> ehost
 zbox -- bindHost --> zhost
 
@@ -103,8 +101,7 @@ TOOLS -- use --> kit
 kit -- uses --> geom
 wand -- uses --> wsvc
 wsvc -- uses --> geom
-sam -- "mask → polygons" --> geom
-cell -- "labels → polygons" --> geom
+sam -- "masks, labels → polygons" --> geom
 
 %% ---- region read/write (one shared store) ----
 whost -- "getRegions / setRegions" --> rstore
@@ -128,7 +125,7 @@ classDef model fill:#ededed,stroke:#555,color:#111;
 class toolbar,viz,redit ui;
 class ioverlay,mode,itool,istore,iedit,ieditor iface;
 class ict,ivh,irdh,whost,ehost,zhost host;
-class wand,brush,eraser,zbox,sam,cell tool;
+class wand,brush,eraser,zbox,sam tool;
 class kit,geom,wsvc kit;
 class osdov,napov,plotov overlay;
 class rstore store;

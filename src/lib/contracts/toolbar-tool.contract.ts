@@ -249,6 +249,8 @@ export interface ToolbarDialogToolContribution {
     title?: string;
     /** CSS width of the dialog. Default `'22rem'`. */
     width?: string;
+    /** The side of the window the dialog opens on. Default `'right'`. */
+    position?: 'left' | 'right';
   };
   /**
    * Entry for the help dialog's tool list, rendered as HTML (trusted content).
@@ -257,7 +259,13 @@ export interface ToolbarDialogToolContribution {
    * (`VizConfig.docsUrl`). Document a contributed tool in the host's own guide.
    */
   help?: { body: string };
-  /** Start a session, once the Image view's viewport is ready. */
+  /**
+   * Offered in every view regions are drawn in (Heatmap, Contour, napari-js 2D, the slice
+   * editor), not the Image view only; its button sits right of Channels & Histogram. Default
+   * false. In those views the context's viewport has no `fitBounds`.
+   */
+  regionViews?: boolean;
+  /** Start a session, once the view's viewport is ready. */
   activate(ctx: ToolDialogContext): ToolDialogSession | Promise<ToolDialogSession>;
   /**
    * Render the dialog body into `host`; return its teardown (called before

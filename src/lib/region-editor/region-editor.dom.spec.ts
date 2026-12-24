@@ -1,7 +1,7 @@
 import { NgZone } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
-import { EMPTY, of } from 'rxjs';
+import { BehaviorSubject, EMPTY, of } from 'rxjs';
 import { ConfirmationService, MessageService } from 'primeng/api';
 
 import { VisualizationModule } from '../visualization.module';
@@ -30,6 +30,7 @@ describe('RegionEditorComponent (DOM)', () => {
   let store: RegionStore;
   let vstore: VisualizerStore;
   let el: HTMLElement;
+  let shown3d$: BehaviorSubject<Array<{ key: string; classes: string[] }>>;
 
   function square(i: number, label: string): Region {
     const r = new Region();
@@ -57,6 +58,7 @@ describe('RegionEditorComponent (DOM)', () => {
   };
 
   beforeEach(async () => {
+    shown3d$ = new BehaviorSubject<Array<{ key: string; classes: string[] }>>([]);
     const consoleError = console.error;
     jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       if (!String(args[0]).includes('Could not parse CSS stylesheet')) consoleError(...args);
@@ -80,6 +82,12 @@ describe('RegionEditorComponent (DOM)', () => {
       setSelectedRegions: jest.fn(),
       getImageMeta: () => of([{ mppX: 0.5, mppY: 0.5 }]),
       getAnnotationRegions: () => store.getRegions().filter((r) => !r.isProfile()),
+      getSliceAnnotationRegions: () => store.getSliceRegions(),
+      deleteRegionsThroughStack: (classes: readonly string[] | null, also?: () => void) =>
+        store.deleteThroughStack(classes, also),
+      beginClassStep: () => store.recordClassStep(),
+      getRegionClasses3d$: () => shown3d$,
+      showRegionClasses3d: async (groups: Array<{ key: string; classes: string[] }>) => shown3d$.next(groups),
       setAnnotationRegions: (regions: Region[], show?: boolean, save?: boolean, fill?: string) =>
         store.setRegions(regions, show, save, fill),
       isStackMode: () => false,
@@ -239,6 +247,111 @@ describe('RegionEditorComponent (DOM)', () => {
     );
     expect(values).toEqual(expect.arrayContaining(['slide.geojson', 'slide_mask.png']));
   });
+  describe('deleting in a volume view', () => {
+    const settle = async () => {
+      await new Promise((r) => setTimeout(r));
+      render();
+      await fixture.whenStable();
+    };
+    const button = (label: string) =>
+      Array.from(document.querySelectorAll('.p-dialog button')).find((b) => b.textContent?.trim() === label) as
+        HTMLButtonElement | undefined;
+    const labels = () => store.getSliceRegions().map((r) => `${r.z}:${r.label}`);
+    const row = (label: string) => editor['regions'].findIndex((r) => r.label === label);
+
+    beforeEach(async () => {
+      store.enterStackMode(
+        new Map([
+          [0, [square(1, 'Object 1'), square(2, 'Object 2')]],
+          [1, [square(3, 'Object 1')]],
+        ]),
+        0,
+      );
+      editor['volumeView'] = true;
+      await settle();
+    });
+
+    it('deletes the whole volume without asking, and undo brings it back', async () => {
+      editor['deleteRegion'](row('Object 1'));
+      await settle();
+      expect(document.querySelector('.p-dialog')).toBeNull();
+      expect(labels()).toEqual(['0:Object 2']);
+      expect(editor['regions'].map((r) => r.label)).toEqual(['Object 2']);
+      store.undo();
+      await settle();
+      expect(labels()).toEqual(['0:Object 1', '0:Object 2', '1:Object 1']);
+      expect(editor['regions'].map((r) => r.label)).toEqual(['Object 1', 'Object 2']);
+      store.redo();
+      expect(labels()).toEqual(['0:Object 2']);
+    });
+
+    it('deletes the volumes of the selected rows, and a region without a class', async () => {
+      store.addRegion(square(4, ''));
+      await settle();
+      editor['selectedRegions'] = editor['regions'].filter((r) => r.label !== 'Object 2');
+      editor['deleteSelectedRegions']();
+      await settle();
+      expect(labels()).toEqual(['0:Object 2']);
+      expect(editor['selectedRegions']).toEqual([]);
+      store.undo();
+      expect(labels()).toHaveLength(4);
+    });
+
+    it('undoing the deletion of the last object shows it in 3D again', async () => {
+      for (const r of store.getSliceRegions()) r.properties = { objectId: r.label };
+      editor['recomputeClassCounts']();
+      editor['toggleObjects3d']();
+      const keys = () => shown3d$.value.map((g) => g.key).sort();
+      expect(keys()).toEqual(['Object 1', 'Object 2']);
+      for (const label of ['Object 1', 'Object 2']) {
+        editor['deleteRegion'](row(label));
+        await settle();
+      }
+      expect(keys()).toEqual([]);
+      store.undo();
+      expect(keys()).toEqual(['Object 2']);
+      store.undo();
+      expect(keys()).toEqual(['Object 1', 'Object 2']);
+    });
+
+    it('"Delete all regions" deletes every slice, and undo brings them back', async () => {
+      editor['clearAllRegions']();
+      render();
+      await fixture.whenStable();
+      button('Yes')?.click();
+      await settle();
+      expect(labels()).toEqual([]);
+      store.undo();
+      expect(labels()).toHaveLength(3);
+    });
+
+    it('deletes on the slice alone in a 2D view', async () => {
+      editor['volumeView'] = false;
+      editor['deleteRegion'](row('Object 1'));
+      await settle();
+      expect(labels()).toEqual(['0:Object 2', '1:Object 1']);
+    });
+  });
+
+  it('deleting or recolouring a class is undone with its regions', () => {
+    store.setRegions([square(1, 'Stroma')]);
+    vstore.upsertClass({ name: 'Stroma', color: '#112233' });
+    const cls = () => vstore.getPresetSet().classes.find((c) => c.name === 'Stroma');
+    editor['setClassColor']('Stroma', '#445566');
+    editor['setClassColor']('Stroma', '#778899'); // the picker being dragged: one step
+    expect(cls()?.color).toBe('#778899');
+    store.undo();
+    expect(cls()?.color).toBe('#112233');
+    editor['deleteClass']('Stroma');
+    expect(cls()).toBeUndefined();
+    expect(store.getRegions()[0].label).not.toBe('Stroma');
+    store.undo();
+    expect(cls()?.color).toBe('#112233');
+    expect(store.getRegions()[0].label).toBe('Stroma');
+    store.redo();
+    expect(cls()).toBeUndefined();
+  });
+
   it('a second region editor does not open its own "delete all regions" confirmation', async () => {
     // A host with two <visualizer>s (jit-ui's diagram and pipeline preview) has two region editors,
     // both alive while hidden and sharing the root ConfirmationService.

@@ -108,13 +108,6 @@ function mockBackend(): any {
     clearActiveWandRegion: jest.fn(),
     setBrushMode: jest.fn(),
     setBrushOptions: jest.fn(),
-    segmentRectangles: jest.fn().mockResolvedValue(0),
-    segmentRectanglesCellpose: jest.fn().mockResolvedValue(0),
-    segmentViewCellpose: jest.fn().mockResolvedValue(0),
-    setSamModel: jest.fn(),
-    setSamPointMode: jest.fn(),
-    commitSamPoints: jest.fn(),
-    clearSamPoints: jest.fn(),
     setVertexEraserMode: jest.fn(),
     setVertexEraserRadius: jest.fn(),
     setZoomToBoxMode: jest.fn(),
@@ -457,17 +450,6 @@ describe('RoutingVisualizerService (characterization)', () => {
     expect(views[views.length - 1]).toEqual({ x: null, y: null });
   });
 
-  it('segments the slice pane, not the volume, with Cellpose over the whole view (#105 review)', async () => {
-    await router.plot('div', {}, STACK, 600, PlotType.NAPARI_VOLUME);
-    await router.setSliceEditor('div-slice');
-
-    await router.segmentViewCellpose({ diameterPx: 40 });
-
-    // The regions being edited are the slice's, so its pixels are the ones to segment.
-    expect(osd.segmentViewCellpose).toHaveBeenCalledWith({ diameterPx: 40 });
-    expect(napari.segmentViewCellpose).not.toHaveBeenCalled();
-  });
-
   it('reads the pixel size from the backend Cellpose segments on (#128)', async () => {
     (napari as any).getMicronsPerPixel = jest.fn().mockReturnValue(0.48);
     (osd as any).getMicronsPerPixel = jest.fn().mockReturnValue(0.25);
@@ -548,6 +530,53 @@ describe('RoutingVisualizerService (characterization)', () => {
       regionStore.setDisplaySlice(1);
       await jest.advanceTimersByTimeAsync(1000);
       expect(build).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('takes a class deleted through the stack out of 3D, and brings it back with undo', async () => {
+    jest.useFakeTimers();
+    try {
+      napari.beginTask = jest.fn().mockReturnValue(() => undefined);
+      napari.regionVoxelStep = jest.fn().mockReturnValue(2);
+      const shown = (napari.setRegionMeshes = jest.fn());
+      // A surface with one face per slice the class is on: none once it is on no slice.
+      jest.spyOn(regionStore, 'reconstructClasses').mockImplementation(async (groups) =>
+        Promise.all(
+          groups.map(async (g) => {
+            const slices = await regionStore.classSliceOutlines(g.classes);
+            return {
+              key: g.key,
+              mesh: { vertices: new Float32Array(9), faces: new Uint32Array(3 * slices.length) },
+            };
+          }),
+        ),
+      );
+      const square = (label: string) =>
+        Object.assign(new Region(), {
+          label,
+          bounds: Object.assign(new Rectangle(), { x: 0, y: 0, width: 10, height: 10 }),
+        });
+      // HPF is not on the slice shown: only the other slices change.
+      regionStore.enterStackMode(new Map([[0, [square('CB')]], [1, [square('HPF')]], [2, [square('HPF')]]]), 0); // prettier-ignore
+      await router.plot('div', {}, STACK, 600, PlotType.NAPARI_VOLUME);
+      await router.showRegionClasses3d([{ key: 'HPF', classes: ['HPF'], color: '#7ed04b' }]);
+      const faces = () => shown.mock.lastCall?.[0][0].faces.length / 3;
+      expect(faces()).toBe(2);
+      await router.deleteRegionsThroughStack(['HPF']);
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(faces()).toBe(0);
+      regionStore.undo();
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(faces()).toBe(2);
+
+      // The toolbar's bin or the Delete key, on the slice's region of it.
+      regionStore.setDisplaySlice(1);
+      regionStore.selectRegion(regionStore.getRegions()[0]);
+      router.deleteActiveShape();
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(faces()).toBe(0);
     } finally {
       jest.useRealTimers();
     }
@@ -1092,13 +1121,6 @@ describe('RoutingVisualizerService (characterization)', () => {
     ['clearActiveWandRegion', []],
     ['setBrushMode', [true, { size: 40 }]],
     ['setBrushOptions', [{ size: 40 }]],
-    ['segmentRectangles', []],
-    ['segmentRectanglesCellpose', [{ diameterPx: 40 }]],
-    ['segmentViewCellpose', [{ diameterPx: 40 }]],
-    ['setSamModel', ['microsam-vit-b-lm']],
-    ['setSamPointMode', [true]],
-    ['commitSamPoints', []],
-    ['clearSamPoints', []],
     ['setVertexEraserMode', [true]],
     ['setVertexEraserRadius', [5]],
     ['setZoomToBoxMode', [true]],

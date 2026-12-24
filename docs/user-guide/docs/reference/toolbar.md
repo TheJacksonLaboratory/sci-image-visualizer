@@ -29,6 +29,7 @@ hide whole groups (see [Hidden groups](#hidden-groups)).
 | **Plot type** dropdown | <i class="pi pi-image"></i> Image | Chooses how the data is drawn. See [Plot types](plot-types.md). | An image or a spatial dataset is loaded |
 | **Iso** band slider | — | The intensity band drawn as surfaces (0–255, mapped onto the volume's range). See [Isosurface](stacks-3d.md#isosurface-band). | Isosurface |
 | **Channels & Histogram** | ![](../assets/icons/invert.svg){ .siv-icon } | Opens the brightness/contrast, channel and colormap dialog. See [Channels & Histogram](channels-histogram.md). | Always |
+| **Cell Segmentation** | ![](../assets/icons/cells.svg){ .siv-icon } | Opens the segmentation dialog: automatic, by clicks or rectangles, through a stack, and classifiers. See [AI segmentation](segmentation.md). | 2D views, and a volume view with the slice editor open |
 | **Spatial omics controls** | ![](../assets/icons/spatial-omics.svg){ .siv-icon } | Opens the Spatial omics panel. See [Spatial omics](spatial-omics.md). | Spatial omics plot types |
 | **Smoothen** | ![](../assets/icons/smooth.svg){ .siv-icon } | Switches between raw pixels (default, crisp blocks when zoomed in) and smoothed (bilinear) rendering. The icon turns white while smoothing is on. | Image |
 | **Slice** slider | — | Steps through the slices of a stack. See [Stacks](stacks-3d.md#the-slice-slider). | Stacks |
@@ -92,19 +93,11 @@ off.
 In the Volume and Isosurface views, with the slice editor closed, only the Region Editor, Selection,
 Undo, Redo and Delete are shown. Selection then picks class surfaces in 3D.
 
-## Segmentation group
-
-| Control | Icon | What it does |
-| --- | --- | --- |
-| **Segment with SAM (box prompt)** | ![](../assets/icons/sam-box-prompt.svg){ .siv-icon } | Replaces each drawn rectangle with the object SAM finds inside it. |
-| **SAM point prompts** | ![](../assets/icons/sam-point-prompt.svg){ .siv-icon } | Click an object to segment it; ++shift++/++alt++-click excludes; ++enter++ commits; ++esc++ undoes. |
-| **Pick the SAM model** | <i class="pi pi-chevron-down"></i> | Chooses the SAM model used by both SAM tools; <i class="pi pi-info-circle"></i> shows each model's size, speed and domain. |
-| **Cellpose-SAM** | ![](../assets/icons/cells.svg){ .siv-icon } | Segments every cell in the view, or inside each drawn rectangle if there are any. |
-| **Set cell diameter** | <i class="pi pi-chevron-down"></i> | Opens **Set cell diameter…**: the cell diameter, in µm or in pixels, which sets the resolution Cellpose-SAM segments at. |
+## Segmentation tools of your application
 
 The host application may add its own tools here (for example detection models), each with a model picker
-<i class="pi pi-chevron-down"></i> and a parameters button <i class="pi pi-sliders-h"></i>. See
-[AI segmentation](segmentation.md).
+<i class="pi pi-chevron-down"></i> and a parameters button <i class="pi pi-sliders-h"></i>. SIV's own
+segmentation is in the [Cell Segmentation](segmentation.md) dialog.
 
 ## Help
 

@@ -86,6 +86,12 @@ export const MAX_FRAME_PIXELS = 2048 * 2048;
  *   in R, G and B as micro-sam lays an image's channels (see `channelsToRgba`): so the models
  *   see those channels, whatever the display shows.
  *
+ * `factor` asks for more detail than the screen shows (zoomed out): the slices then come from the
+ * tile server's crop at that scale, up to {@link MAX_FRAME_PIXELS}; without one, from the screen.
+ *
+ * `image` (its whole extent) lets `area` reach past the view, read at `factor` whatever the zoom:
+ * from the channels, the slice files or the server's crop. Null when it has none of them.
+ *
  * `area` (image coordinates) is a drawn region: the frames cover its part inside the
  * view. Null when nothing is on screen or the area misses the view.
  */
@@ -97,22 +103,33 @@ export async function openStackFrames(
     area?: ImageRect | null;
     files?: SliceFileReader | null;
     channels?: ChannelReader | null;
+    /** Image pixels per frame pixel wanted (1: full resolution), when the screen is coarser. */
+    factor?: number;
+    /** The server's crop of the slice on screen, for `factor`: absent or null while the screen
+     *  shows other pixels than the server's (adjusted channels). */
+    screenTiles?: TileAccessPort | null;
+    image?: ImageRect | null;
   },
 ): Promise<StackFrames | null> {
+  if (opts.image) return framesPastView(viz, opts, opts.image);
   const capture = captureView(viz);
   if (!capture) return null;
   const area = opts.area ? intersectRect(opts.area, capture.rect) : capture.rect;
   if (!area) return null;
   const box = { x0: area.x, y0: area.y, x1: area.x + area.width, y1: area.y + area.height };
   const depth = Math.max(1, currentSliceCount(viz));
+  const onScreen = capture.rect.width / capture.width;
+  const finest = Math.min(onScreen, opts.factor && opts.factor > 0 ? opts.factor : onScreen);
   if (opts.channels) {
-    const factor = Math.max(
-      capture.rect.width / capture.width,
-      Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS),
-    );
+    const factor = Math.max(finest, Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS));
     return channelFrames(opts.channels, area, factor, depth, opts.current);
   }
   if (opts.files && depth > 1) return fileFrames(opts.files, area, depth, opts.current);
+
+  const served = opts.screenTiles
+    ? await servedFrames(opts.screenTiles, area, finest, onScreen, depth, opts.current)
+    : null;
+  if (served) return served;
 
   // The slice on screen: the slide-crop, else the screen readback.
   let first: FramePixels;
@@ -123,8 +140,7 @@ export async function openStackFrames(
     rect = { x: o.x, y: o.y, width: crop.width * o.scaleX, height: crop.height * o.scaleY };
     first = capFrame(crop);
   } else {
-    const screenFactor = capture.rect.width / capture.width;
-    const factor = Math.max(screenFactor, Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS));
+    const factor = Math.max(onScreen, Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS));
     const sample = await sampleCaptureRect(capture, area, factor);
     rect = sample.rect;
     first = { data: sample.data, width: sample.width, height: sample.height };
@@ -175,6 +191,61 @@ export async function openStackFrames(
   }
   // Only the slice on screen can be read: `current` still names it.
   return screenOnly;
+}
+
+/** {@link openStackFrames} with an `image`: `area` wherever it is, never from the screen. */
+async function framesPastView(
+  viz: StackSource,
+  opts: Parameters<typeof openStackFrames>[1],
+  image: ImageRect,
+): Promise<StackFrames | null> {
+  const area = opts.area ? intersectRect(opts.area, image) : image;
+  if (!area) return null;
+  const depth = Math.max(1, currentSliceCount(viz));
+  const factor = Math.max(opts.factor ?? 1, Math.sqrt((area.width * area.height) / MAX_FRAME_PIXELS));
+  if (opts.channels) return channelFrames(opts.channels, area, factor, depth, opts.current);
+  if (opts.files && depth > 1) return fileFrames(opts.files, area, depth, opts.current);
+  return opts.screenTiles ? servedFrames(opts.screenTiles, area, factor, Infinity, depth, opts.current) : null;
+}
+
+/** Every slice, the one on screen too, from the tile server's crop at `finest` image pixels per
+ *  frame pixel; null when that is no finer than the screen, or the server has no crop. */
+async function servedFrames(
+  tiles: TileAccessPort,
+  area: ImageRect,
+  finest: number,
+  onScreen: number,
+  depth: number,
+  current: number,
+): Promise<StackFrames | null> {
+  // Whole pixels, as the server crops them.
+  const x = Math.round(area.x);
+  const y = Math.round(area.y);
+  const rect = {
+    x,
+    y,
+    width: Math.max(1, Math.round(area.x + area.width) - x),
+    height: Math.max(1, Math.round(area.y + area.height) - y),
+  };
+  const factor = Math.max(finest, Math.sqrt((rect.width * rect.height) / MAX_FRAME_PIXELS));
+  if (factor >= onScreen * 0.98) return null;
+  const width = Math.max(1, Math.round(rect.width / factor));
+  const height = Math.max(1, Math.round(rect.height / factor));
+  const first = await fetchCrop(tiles, rect, width, height, current);
+  if (!first) return null;
+  const read = async (z: number): Promise<FramePixels> => {
+    if (z === current) return { ...first, data: first.data.slice() };
+    const t = await fetchCrop(tiles, rect, first.width, first.height, z);
+    if (!t) throw new Error(`Could not read slice ${z + 1} from the server.`);
+    return t.width === first.width && t.height === first.height
+      ? t
+      : {
+          data: downsampleRgba(t.data, t.width, t.height, first.width, first.height),
+          width: first.width,
+          height: first.height,
+        };
+  };
+  return { depth, current, rect, width: first.width, height: first.height, source: 'tiles', read };
 }
 
 /** Every slice from its own file: the area on whole pixels, within {@link MAX_FRAME_PIXELS}. */

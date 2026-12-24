@@ -131,7 +131,7 @@ describe('ToolbarComponent (DOM characterization)', () => {
     { type: PlotType.NAPARI_SURFACE, label: 'Surface', icon: 'pi pi-box' },
   ];
 
-  it('Image view, z-stack, brush active, SAM models and a contributed tool', async () => {
+  it('Image view, z-stack, brush active, a contributed tool', async () => {
     expect(
       await render({
         imageInfo: image({ isStack: true }),
@@ -142,14 +142,12 @@ describe('ToolbarComponent (DOM characterization)', () => {
         activeDragMode: 'brush',
         brushSize: 60,
         canUndo: true,
-        samModels: [{ id: 'vit_t', label: 'ViT-T' }],
-        samModelId: 'vit_t',
         contributedTools: [tool],
       }),
     ).toMatchSnapshot();
   });
 
-  it('Heatmap, stack in single-image mode, wand active, no SAM models', async () => {
+  it('Heatmap, stack in single-image mode, wand active', async () => {
     expect(
       await render({
         imageInfo: image({ isStack: true, showStack: false }),
@@ -192,18 +190,49 @@ describe('ToolbarComponent (DOM characterization)', () => {
     ).toMatchSnapshot();
   });
 
-  it('opens Cellpose-SAM parameters from its model menu, with no parameters button', async () => {
-    const cellpose = { ...tool, id: 'cellpose', label: 'Cellpose-SAM', paramsInModelMenu: 'Set cell diameter…' };
+  it("opens a tool's parameters from its model menu, with no parameters button", async () => {
+    const inMenu = { ...tool, id: 'count', label: 'Count', paramsInModelMenu: 'Set diameter…' };
     await render({
       imageInfo: image({}),
       plotTypeOptions,
       selectedPlotType: PlotType.IMAGE,
-      contributedTools: [cellpose, tool],
+      contributedTools: [inMenu, tool],
     });
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[aria-label="Parameters for Cellpose-SAM"]')).toBeNull();
+    expect(el.querySelector('[aria-label="Parameters for Count"]')).toBeNull();
     // A tool without it keeps its button.
     expect(el.querySelector('[aria-label="Parameters for Detect"]')).not.toBeNull();
+  });
+
+  it('puts Cell Segmentation right of Channels & Histogram, in every view with region tools', async () => {
+    const dialogTools = [
+      {
+        id: 'cells',
+        kind: 'dialog',
+        label: 'Cell Segmentation',
+        icon: { pi: 'pi-star' },
+        tooltip: 'Cells',
+        regionViews: true,
+      },
+      { id: 'host', kind: 'dialog', label: 'Host dialog', icon: { pi: 'pi-star' }, tooltip: 'Host' },
+    ];
+    const labels = async (inputs: Record<string, unknown>) => {
+      await render({ imageInfo: image({}), plotTypeOptions, dialogTools, ...inputs });
+      const el = fixture.nativeElement as HTMLElement;
+      return Array.from(el.querySelectorAll('button[aria-label]')).map((b) => b.getAttribute('aria-label')!);
+    };
+    const after = (all: string[]) => all[all.findIndex((l) => /histogram/i.test(l)) + 1];
+    const inImage = await labels({ selectedPlotType: PlotType.IMAGE });
+    expect(after(inImage)).toBe('Cell Segmentation');
+    expect(inImage).toContain('Host dialog');
+    // A host's dialog tool that says nothing stays in the Image view.
+    const inHeatmap = await labels({ selectedPlotType: PlotType.HEATMAP });
+    expect(after(inHeatmap)).toBe('Cell Segmentation');
+    expect(inHeatmap).not.toContain('Host dialog');
+    // A 3D view has no slice to click on, until its slice editor is open.
+    const volume = { selectedPlotType: PlotType.NAPARI_VOLUME, isHeatmap: false, isVolumeView: true };
+    expect(await labels({ ...volume })).not.toContain('Cell Segmentation');
+    expect(await labels({ ...volume, sliceEditor: true })).toContain('Cell Segmentation');
   });
 
   it('hides only the intensity line button with intensityLines: false', async () => {

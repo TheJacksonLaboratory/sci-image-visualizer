@@ -3,6 +3,7 @@ import * as ort from 'onnxruntime-web';
 
 import type { SamAutoSegmentParams, SamPrompt } from '../../contracts/sam.contract';
 import { flowInstanceSegmentationAsync } from '../micro-sam/unisam2-postprocess';
+import { ORT_SESSION_LOG } from './ort-runtime-config';
 import { fetchModel, type CoreMask } from './sam-onnx-core';
 import {
   PercentileBounds,
@@ -171,7 +172,10 @@ export class Sam2Graph {
   }
 
   static async create(name: string, bytes: ArrayBuffer, providers: string[]): Promise<Sam2Graph> {
-    const session = await ort.InferenceSession.create(bytes, { executionProviders: providers });
+    const session = await ort.InferenceSession.create(bytes, {
+      executionProviders: providers,
+      ...ORT_SESSION_LOG,
+    });
     return new Sam2Graph(name, session, bytes, providers.includes('webgpu'));
   }
 
@@ -224,7 +228,7 @@ export class Sam2Graph {
     const bytes = this.bytes as ArrayBuffer;
     this.bytes = null;
     void this.session.release?.();
-    this.session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
+    this.session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], ...ORT_SESSION_LOG });
   }
 
   release(): void {
@@ -306,6 +310,7 @@ export class Sam2Engine implements Sam2Graphs {
       encoder: await ort.InferenceSession.create(encBuf, {
         executionProviders: req.encoderProviders,
         graphOptimizationLevel: 'disabled',
+        ...ORT_SESSION_LOG,
       }),
       decoder: await Sam2Graph.create('mask_decoder', decBuf, gpu),
       decoderSingle: singleBuf ? await Sam2Graph.create('mask_decoder_single', singleBuf, ['wasm']) : null,

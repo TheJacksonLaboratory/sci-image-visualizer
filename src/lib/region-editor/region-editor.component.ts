@@ -656,8 +656,11 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     const next = new Map(this.shown3d);
     for (const name of before) if (!now.has(name)) next.delete(name);
     for (const name of now) if (!next.has(name)) next.set(name, [name]);
-    if (next.size !== this.shown3d.size || [...next.keys()].some((k) => !this.shown3d.has(k)))
+    if (next.size !== this.shown3d.size || [...next.keys()].some((k) => !this.shown3d.has(k))) {
       this.setShown3d(next);
+      // Showing none turns them off (see ngOnInit), but an undo can bring the last one back.
+      this.objects3d = true;
+    }
   }
 
   private setShown3d(next: Map<string, string[]>): void {
@@ -959,32 +962,74 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   }
 
   protected deleteSelectedRegions() {
-    if (this.selectedRegions && this.selectedRegions.length > 0) {
-      const fromSource = this.selectedRegions.filter((r) => this.standIns.has(r));
-      if (fromSource.length) this.regionApi.deleteSourceFeatures?.(this.sourceIds(fromSource));
-      // Filter by id — object identity isn't reliable across re-parses,
-      // and name is a user-editable label that may collide.
-      const removed = new Set(this.selectedRegions.map((r) => r.id));
-      this.selectedRegions = [];
-      this.commit(this.regions.filter((r) => !removed.has(r.id)));
-      this.clampPaginatorFirst();
-      // Sync the cleared selection with the plot's highlight state.
-      this.onSelectionChanged();
+    if (this.selectedRegions?.length) this.deleteRows([...this.selectedRegions]);
+  }
+
+  /**
+   * Delete these rows. In a volume view a row is a volume, its class's through the whole stack:
+   * that is what goes (rows of no class have no volume, only their region).
+   */
+  private deleteRows(rows: Region[]): void {
+    const classes = [...new Set(rows.flatMap((r) => (r.label ? [r.label] : [])))];
+    if (this.volumeView && classes.length && this.regionApi.deleteRegionsThroughStack) {
+      void this.deleteThroughStack(
+        classes,
+        rows.filter((r) => !r.label),
+      );
+    } else {
+      this.deleteRowsOnSlice(rows);
     }
   }
 
+  private deleteRowsOnSlice(rows: readonly Region[]): void {
+    const fromSource = rows.filter((r) => this.standIns.has(r));
+    if (fromSource.length) this.regionApi.deleteSourceFeatures?.(this.sourceIds(fromSource));
+    // Filter by id — object identity isn't reliable across re-parses,
+    // and name is a user-editable label that may collide.
+    const removed = new Set(rows.map((r) => r.id));
+    this.selectedRegions = this.selectedRegions.filter((r) => !removed.has(r.id));
+    if (fromSource.length < rows.length) this.commit(this.regions.filter((r) => !removed.has(r.id)));
+    this.clampPaginatorFirst();
+    // Re-emit the (possibly trimmed) selection so the plot's highlight stays
+    // in sync with what's still in the table.
+    this.onSelectionChanged();
+  }
+
+  private async deleteThroughStack(
+    classes: readonly string[] | null,
+    alsoHere: readonly Region[] = [],
+  ): Promise<void> {
+    try {
+      await this.regionApi.deleteRegionsThroughStack?.(classes, () => {
+        if (alsoHere.length) this.deleteRowsOnSlice(alsoHere);
+      });
+    } catch (err) {
+      this.toast('error', 'Could not delete the regions', `${(err as Error)?.message ?? err}`);
+      return;
+    }
+    this.selectedRegions = this.selectedRegions.filter((r) => classes && !(r.label && classes.includes(r.label)));
+    this.clampPaginatorFirst();
+    this.onSelectionChanged();
+  }
+
+  /** Delete every region: of the slice, or in a volume view of the whole stack. */
   protected clearAllRegions() {
     this.confirmationService.confirm({
       key: this.confirmKey,
       message: 'Are you sure you want to delete all regions?',
       accept: () => {
-        this.selectedRegions = [];
-        this.paginatorFirst = 0;
-        this.commit([]);
-        this.onSelectionChanged();
-        if (this.hasRegionSource) void this.deleteAllSourceFeatures();
+        if (this.volumeView && this.regionApi.deleteRegionsThroughStack) void this.deleteThroughStack(null);
+        else this.clearSlice();
       },
     });
+  }
+
+  private clearSlice(): void {
+    this.selectedRegions = [];
+    this.paginatorFirst = 0;
+    this.commit([]);
+    this.onSelectionChanged();
+    if (this.hasRegionSource) void this.deleteAllSourceFeatures();
   }
 
   /** Delete every feature still in the slice's region source (with "Delete all regions"). */
@@ -996,21 +1041,10 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   }
 
   protected deleteRegion(shapeIdx: number) {
-    // A row past the regions is a source feature: delete it from the source.
-    if (shapeIdx >= this.regions.length) {
-      const row = this.sourceRows[shapeIdx - Math.max(this.paginatorFirst, this.regions.length)];
-      if (row) this.regionApi.deleteSourceFeatures?.(this.sourceIds([row]));
-      return;
-    }
-    const removed = this.regions[shapeIdx];
-    if (removed) {
-      this.selectedRegions = this.selectedRegions.filter((r) => r.id !== removed.id);
-    }
-    this.commit(this.regions.filter((_, i) => i !== shapeIdx));
-    this.clampPaginatorFirst();
-    // Re-emit the (possibly trimmed) selection so the plot's highlight stays
-    // in sync with what's still in the table.
-    this.onSelectionChanged();
+    // A row past the regions is a source feature: it is deleted from the source.
+    const row =
+      this.regions[shapeIdx] ?? this.sourceRows[shapeIdx - Math.max(this.paginatorFirst, this.regions.length)];
+    if (row) this.deleteRows([row]);
   }
 
   private clampPaginatorFirst() {
@@ -1205,6 +1239,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
   /** Recolour a class from its panel swatch and repaint its (non-overridden) regions. */
   protected setClassColor(name: string, color: string): void {
     if (!color) return;
+    this.regionApi.beginClassStep?.();
     this.regionApi.setClassificationColor(name, color);
     this.commit();
   }
@@ -1213,6 +1248,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
    *  "Region" class, so they aren't orphaned (and the class isn't immediately
    *  re-added from its regions by syncClassesFromRegions). */
   protected deleteClass(name: string): void {
+    this.regionApi.beginClassStep?.();
     this.reassignRegionsToDefaultClass([name]);
     this.regionApi.removeClass(name);
     if (this.activeClass === name) this.activeClass = null;
@@ -1295,6 +1331,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     const key = presetKey(this.presetSet, name);
     const exists = this.presetSet.classes.some((c) => presetKey(this.presetSet, c.name) === key);
     if (!exists) {
+      this.regionApi.beginClassStep?.();
       this.regionApi.upsertClass({ name, color: colorForLabel(name, this.presetSet), source: 'user' });
     }
     this.applyClassToSelected(name);
@@ -1348,6 +1385,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     const removed = this.presetSet.classes
       .map((c) => c.name)
       .filter((n) => !kept.has(keyOf(n)) && !renamed.has(keyOf(n)));
+    this.regionApi.beginClassStep?.();
     this.renameRegionClasses(renamed, keyOf);
     this.reassignRegionsToDefaultClass(removed);
     this.regionApi.setPresetSet(this.presetDraft);
@@ -1372,6 +1410,7 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     try {
       const set = parsePresetSet(JSON.parse(text));
       if (!set) throw new Error('The file is not an annotation-class list (no valid classes).');
+      this.regionApi.beginClassStep?.();
       this.regionApi.setPresetSet(set);
       this.presetDraft = this.clonePresetSet(this.regionApi.getPresetSet());
       this.commit();

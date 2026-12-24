@@ -1,4 +1,5 @@
 import type { IVisualizer } from '../../contracts/visualizer.contract';
+import { withRegionZ } from '../../models/region-clone';
 import { makePolygon } from '../../models/polygon-factory';
 import { MultiPolygon, Polygon, Rectangle, Region } from '../../models/region';
 import type { ImageRect } from '../segmentation/view-at-scale';
@@ -135,8 +136,20 @@ export function regionBox(r: Region): ImageRect | null {
 /** What a commit needs from the visualizer. */
 export type SliceTarget = Pick<
   IVisualizer,
-  'getRegions' | 'setRegions' | 'isStackMode' | 'getSliceRegions' | 'enterStackMode' | 'getStackSaveLayout'
+  | 'getRegions'
+  | 'setRegions'
+  | 'isStackMode'
+  | 'getSliceRegions'
+  | 'enterStackMode'
+  | 'setStackRegions'
+  | 'getStackSaveLayout'
 >;
+
+/** Replace every slice's regions, as one undo step where the visualizer can (`setStackRegions`). */
+export function replaceSlices(viz: SliceTarget, slices: Map<number, Region[]>, current: number): void {
+  if (viz.isStackMode() && viz.setStackRegions) viz.setStackRegions(slices);
+  else viz.enterStackMode(slices, current, viz.isStackMode() ? viz.getStackSaveLayout() : 'combined');
+}
 
 /**
  * Add regions to slices of the image, and drop the ones `drop` names, against the
@@ -163,19 +176,18 @@ export function commitSlices(
     return;
   }
   const slices = new Map<number, Region[]>();
-  const all = stack ? viz.getSliceRegions() : viz.getRegions().map((r) => Object.assign(r, { z: current }));
+  const all = stack ? viz.getSliceRegions() : viz.getRegions();
   const push = (z: number, r: Region) => {
-    r.z = z;
     let list = slices.get(z);
     if (!list) slices.set(z, (list = []));
     list.push(r);
   };
   for (const r of all) {
-    const z = r.z ?? 0;
-    if (!drop(r, z)) push(z, r);
+    const z = stack ? (r.z ?? 0) : current;
+    if (!drop(r, z)) push(z, withRegionZ(r, z));
   }
-  for (const [z, regions] of added) for (const r of regions) push(z, r);
-  viz.enterStackMode(slices, current, stack ? viz.getStackSaveLayout() : 'combined');
+  for (const [z, regions] of added) for (const r of regions) push(z, Object.assign(r, { z }));
+  replaceSlices(viz, slices, current);
 }
 
 /** The regions of slice `z` (the live set when it is on screen or outside stack mode). */

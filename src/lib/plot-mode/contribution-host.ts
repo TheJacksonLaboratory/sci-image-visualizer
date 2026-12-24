@@ -34,6 +34,7 @@ export interface PlotModePanelView {
 export interface ToolDialogView {
   title: string;
   width: string;
+  position: 'left' | 'right';
   host: HTMLElement;
 }
 
@@ -50,6 +51,8 @@ export interface ContributionViewer {
   selectedId(): PlotTypeId;
   /** The built-in type being rendered. */
   renderedType(): PlotType;
+  /** Whether regions are drawn in the view on screen (see `regionViews`). */
+  regionView(): boolean;
   /** A contributed mode could not start: select its base type, already on screen. */
   selectBase(type: PlotType): void;
   notify(message: ToastMessageOptions): void;
@@ -74,7 +77,8 @@ const TOOL_DIALOG_ATTACH_FRAMES = 60;
 export class ContributionHost {
   readonly plotModes: PlotModeController;
   readonly toolDialogs: PlotModeController;
-  /** Dialog tools, sorted; their buttons show in the Image view only. */
+  /** Dialog tools, sorted; their buttons show in the Image view, or every view
+   *  with region tools (`regionViews`). */
   readonly dialogTools: ToolbarDialogToolContribution[];
   /** The live mode's panel; null while no contributed session is live. */
   plotModePanel: PlotModePanelView | null = null;
@@ -155,6 +159,21 @@ export class ContributionHost {
     this.toolDialogs.deactivate();
   }
 
+  /** The view is about to change to one that is (`image`) the Image view, or (`regions`) has
+   *  region tools: end the open dialog tool's session, and close it if it has no place there. */
+  leaveView(image: boolean, regions: boolean): void {
+    if (this.openDialogToolId && !this.fits(this.openDialogToolId, image, regions)) this.closeDialogTool();
+    else this.toolDialogs.deactivate();
+  }
+
+  private fits(id: string, image: boolean, regions: boolean): boolean {
+    return image || (regions && this.everyRegionView(id));
+  }
+
+  private everyRegionView(id: string): boolean {
+    return !!this.dialogTools.find((t) => t.id === id)?.regionViews;
+  }
+
   /** Attach a `mount` panel's host element once the panel dialog renders its slot. */
   attachPanelSlot(slot: HTMLElement | undefined): void {
     const host = this.plotModePanel?.host;
@@ -192,9 +211,10 @@ export class ContributionHost {
   private activateOpenDialogTool(): void {
     const id = this.openDialogToolId;
     const contribution = id ? this.toolDialogs.find(id) : undefined;
-    if (!id || !contribution || this.viewer.renderedType() !== PlotType.IMAGE) return;
+    if (!id || !contribution) return;
+    if (!this.fits(id, this.viewer.renderedType() === PlotType.IMAGE, this.viewer.regionView())) return;
     if (this.toolDialogs.current?.contribution === contribution || this.toolDialogs.pending) return;
-    const ctx = this.context();
+    const ctx = this.context(this.everyRegionView(id));
     if (!ctx) {
       console.error(`[visualizer] dialog tool '${id}': the backend on screen provides no viewport to draw over.`);
       this.dialogToolFailed(id);
@@ -203,10 +223,12 @@ export class ContributionHost {
     void this.toolDialogs.activate(contribution, ctx);
   }
 
-  /** A session's context over the backend on screen, or null when it has no viewport. */
-  private context(): PlotModeContext | null {
-    const visualizer = this.viewer.visualizer;
-    const viewport = visualizer.getPlotModeViewport?.() ?? null;
+  /** A session's context over the backend on screen, or null when it has no viewport.
+   *  `regions`: over the view the region tools work on, whichever backend draws it. */
+  private context(regions = false): PlotModeContext | null {
+    const { visualizer, zone } = this.viewer;
+    const own = regions ? visualizer.getToolViewport?.((fn) => zone.runOutsideAngular(fn)) : null;
+    const viewport = own ?? visualizer.getPlotModeViewport?.() ?? null;
     if (!viewport) return null;
     return { visualizer, viewport, imageInfo$: this.viewer.imageInfo$(), tools: this.viewer.tools };
   }
@@ -276,7 +298,12 @@ export class ContributionHost {
     const host = document.createElement('div');
     host.className = 'tool-dialog-body';
     this.viewer.zone.run(() => {
-      this.toolDialog = { title: tool.dialog?.title ?? tool.label, width: tool.dialog?.width ?? '22rem', host };
+      this.toolDialog = {
+        title: tool.dialog?.title ?? tool.label,
+        width: tool.dialog?.width ?? '22rem',
+        position: tool.dialog?.position ?? 'right',
+        host,
+      };
       const err = this.detectChangesSafely();
       if (err !== null) {
         this.toolDialogs.failActive(err);

@@ -34,6 +34,18 @@ file was added.
 
 ### Changed
 
+- **Segmentation reads the image at the scale its models were trained for, whatever the zoom.** In Cell
+  Segmentation, a click or a rectangle is segmented from the 768 × 768 full-resolution pixels around it (micro-sam's
+  own limit before it tiles an image), and from more when the object is larger; Cellpose-SAM reads the view at full
+  resolution in overlapping tiles with its cells at 30 px, and drops masks narrower than a third of a cell. They read
+  the screen's pixels before, so small objects were missed zoomed out. Without a tile server, or with adjusted
+  channels, the screen's pixels are still used.
+- **Cell Segmentation** is right of **Channels & Histogram** in the toolbar, and works in every view with region
+  tools: Heatmap, Contour, Spatial omics 2D and the slice editor too, not only the Image view. A contributed dialog
+  tool can do the same with `regionViews: true`. Its dialog opens on the left (a contributed tool's with
+  `dialog.position: 'left'`), clear of the Region Editor on the right.
+- Cell Segmentation has **Segment rectangles**, under Interactive segmentation: the one object in each drawn
+  rectangle, with any SAM model, micro-sam2 included.
 - Shortcuts: **P** is now **Draw a polyline** (was **L**), **L** **Draw a line**, and **H** **Pan** (was **P**)
   (#153).
 - The **brush** extends and merges regions only from a selected region: a stroke that starts inside a
@@ -44,9 +56,46 @@ file was added.
   stroke started inside it continues it. Shift-erasing works on any region under the pointer. Painting a
   pixel-classification class keeps the earlier behaviour: its strokes extend and merge the class's scribbles
   without a selection (#148).
+- The browser segmentation tools (SAM, µSAM2, micro-sam, patho-sam) log only onnxruntime-web's errors to the
+  browser console. Its warnings were notes, such as "Some nodes were not assigned to the preferred execution
+  providers" for every model loaded on WebGPU, where it runs shape calculations on the CPU on purpose.
+- **Click objects** (Cell Segmentation, Interactive segmentation) leaves no dots on the image, and the **Clear clicks** button is gone: it removed the outlines too. Undo or delete an outline to remove
+  its object; one whose outline is gone is no longer followed by **Propagate through z** or **Track forward**. Esc
+  turns **Click objects** off.
+
+- **Segment slice** and **Segment stack (3-D)** add their outlines to those already there; they replaced an earlier
+  automatic run's in the same area. Undo the earlier run, or delete its outlines in the Region Editor, to keep one.
+- **Object classification describes each object at full resolution, whatever the zoom**: it read the view as displayed,
+  so small objects were described with their neighbours, or not at all, zoomed out, and a classifier fitted only the
+  zoom it was trained at. Areas are in image pixels, overlapping outlines are each described whole, and training uses every
+  label of the slice. An object is read once, so correcting a label and training again is quick. Train again
+  the classifiers exported before. Without a tile server, or with adjusted channels, the view is still read.
+
+### Removed
+
+- The toolbar's **Segment with SAM (box prompt)**, **SAM point prompts** with its model picker, and
+  **Cellpose-SAM**: Cell Segmentation has all three, with every model. Like the toolbar's, its Cellpose-SAM adds
+  to the outlines already there.
+- Their API: `IVisualizer.segmentRectangles`, `segmentRectanglesCellpose`, `segmentViewCellpose`, `setSamModel`,
+  `setSamPointMode`, `commitSamPoints` and `clearSamPoints`, `CellposeRunOptions`, the canvas tool id `'samPoint'`,
+  and the exports `CellposeToolContribution`, `CELLPOSE_TOOL_ID` and `CELLPOSE_REGION_SOURCE`. Run tools a host
+  contributes on `TOOLBAR_TOOLS` stay in the toolbar.
 
 ### Fixed
 
+- **Deleting a region in a volume view left its volume in 3D.** A row of the Region Editor's table is then the
+  volume of its class, but only its region on the slice shown was deleted, and the surface was rebuilt from the
+  others. The row's bin, **Delete selected**, **Delete all regions**, the toolbar's bin and the Delete key now delete
+  the volume. With the slice pane open, the toolbar's bin and the Delete key still delete from the slice alone.
+  A region drawn while a large region set is still being read for the deletion is kept.
+- **Undo and redo reach every region edit on a stack.** Showing another slice, or a segmentation or object
+  classification through the stack, emptied the undo history. It now holds every slice, a run through the stack is
+  one step, and undoing an edit made on another slice shows that slice. Deleting, recolouring or renaming a class,
+  and labelling or classifying objects, are undone too: the class list, or the objects' classes, used to stay changed.
+- **Labelling a nucleus inside its cell labelled the cell** in Object classification when the cell was segmented
+  after the nucleus, and labelling a cell removed the dot of a nucleus inside it. A click now labels the smallest
+  object under it.
+- Esc while clicking objects or labelling them in Cell Segmentation closed the dialog; it now only stops the clicks.
 - **micro-sam2 propagation** through z and t follows micro-sam's memory handling: the prompted slice's mask enters
   memory unbinarised, and the pass towards slice 0 forgets only the tracked slices within 7 of the prompt instead
   of all of them. Masks away from the prompted slice can change slightly.
@@ -79,6 +128,9 @@ file was added.
   regions drawn in one view are where you left them in the other. Each view used to open on its own view (#155).
 - Clicking an open dialog brings it in front of the others. Overlapping dialogs used to stay in the order they
   were opened, so one opened earlier could not be brought back to the front (#155).
+- A dialog already in front of the others is no longer raised again when you click in it after a dropdown list
+  or a tooltip has shown above it. Each such click pushed its z-index up by about 1,100, and the raise put the
+  dialog over a tooltip still showing for the control you clicked (#155).
 - Regions drawn or painted past the image's edge stop at it, in the Image, Heatmap and Contour views: a
   rectangle, line, polyline, freeform or polygon is cut at the edge (one region per part on the image), a
   brush or wand stroke is cleared off the image, and a shape wholly off the image draws nothing (#148). New

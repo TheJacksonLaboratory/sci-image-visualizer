@@ -26,18 +26,6 @@ describe('SegmentationToolsComponent — model menus', () => {
     tools = new SegmentationToolsComponent();
   });
 
-  it('carries each SAM model description on its menu item as `tooltip`', () => {
-    tools.samModels = [{ id: 'microsam-vit-t-lm', label: 'micro-sam ViT-T' }];
-    tools.samModelId = 'microsam-vit-t-lm';
-    tools.ngOnChanges({ samModels: {} as never });
-
-    // The item template turns `tooltip` into the hover info icon, so an empty
-    // one would silently drop the icon rather than fail.
-    expect(tools['samMenuItems'][0].tooltip).toContain('TinyViT');
-    // Active model still marked, and selecting still emits.
-    expect(tools['samMenuItems'][0].icon).toBe('pi pi-check');
-  });
-
   it("builds a contributed tool's menu from the tool's own model info", () => {
     // Contributed tools describe their own checkpoints: this library ships no
     // copy for models it does not know about, so the description must come off
@@ -63,12 +51,6 @@ describe('SegmentationToolsComponent — model menus', () => {
 
     expect(picked).toEqual([{ toolId: 'detect', modelId: 'model-b' }]);
   });
-
-  it('leaves `tooltip` undefined for a model with no description', () => {
-    tools.samModels = [{ id: 'some-unregistered-model', label: 'Unknown' }];
-    tools.ngOnChanges({ samModels: {} as never });
-    expect(tools['samMenuItems'][0].tooltip).toBeUndefined();
-  });
 });
 
 describe('SegmentationToolsComponent — model info accessibility', () => {
@@ -87,11 +69,8 @@ describe('SegmentationToolsComponent — model info accessibility', () => {
   it("builds each info button's accessible name with the menu, stripped of markup", () => {
     const c = new SegmentationToolsComponent();
     c.contributedTools = [contributedTool()];
-    c.samModels = [{ id: 'some-unregistered-model', label: 'Unknown' }];
-    c.ngOnChanges({ contributedTools: {} as never, samModels: {} as never });
+    c.ngOnChanges({ contributedTools: {} as never });
     expect(c['toolMenuItems']['detect']![0]['infoLabel']).toBe('About A: the first one');
-    // No description, no info button, no label.
-    expect(c['samMenuItems'][0]['infoLabel']).toBeUndefined();
   });
 
   it('survives an empty or missing description', () => {

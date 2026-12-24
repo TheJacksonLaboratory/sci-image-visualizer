@@ -135,6 +135,30 @@ describe('micro-sam features', () => {
     expect(Array.from(features.subarray(3, 6))).toEqual([1, 3, 0]);
   });
 
+  it('objectFeatures describes each object on its own, whatever overlaps it', () => {
+    const e: EmbeddingImage = {
+      data: Float32Array.from({ length: 64 }, (_, i) => i),
+      channels: 1,
+      gridHeight: 8,
+      gridWidth: 8,
+      imageWidth: 8,
+      imageHeight: 8,
+    };
+    const sq = (x: number, y: number, s: number) => [
+      [
+        [x, y],
+        [x + s, y],
+        [x + s, y + s],
+        [x, y + s],
+      ],
+    ];
+    const [cell, nucleus] = [sq(1, 1, 6), sq(3, 3, 2)];
+    const alone = [cell, nucleus].map((o) => Array.from(objectFeatures(e, [o]).features));
+    const together = objectFeatures(e, [cell, nucleus, cell]);
+    expect(together.valid).toEqual([true, true, true]);
+    expect(Array.from(together.features)).toEqual([...alone[0], ...alone[1], ...alone[0]]);
+  });
+
   it('objectFeatures skips the padding of a non-square image', () => {
     // 4×2 image: S = 4, r = 4; rows 2-3 of the grid are padding.
     const { features, valid } = objectFeatures(ramp(4, 2), [square(0, 0, 4, 4)]);

@@ -296,8 +296,6 @@ export class MicroSamPanelComponent implements OnInit {
   readonly isStack = signal(false);
   /** Whether a click on the view prompts an object (see {@link toggleClicks}). */
   readonly clicking = signal(false);
-  /** The objects clicked on the slice on screen. */
-  readonly clickCount = signal(0);
   /** The image's channels the runs can read on their own (none for an RGB image). */
   readonly readableChannels = signal<ReadableChannel[]>([]);
   /** The channels chosen, in the order they go to R, G and B. */
@@ -595,14 +593,13 @@ export class MicroSamPanelComponent implements OnInit {
 
   // ── actions ───────────────────────────────────────────────────────────────
 
-  /** Whether Segment slice / stack segments only the drawn rectangles, as the Segment toolbar
-   *  does: a SAM1 model without an instance decoder. */
+  /** Whether Segment slice / stack segments only the drawn rectangles:
+   *  a SAM1 model without an instance decoder. */
   rectanglesOnly(): boolean {
     return this.kind() === 'sam1' && !this.decoder();
   }
 
-  /** Segment slice / stack: a model with no automatic segmentation segments the drawn rectangles,
-   *  as the Segment toolbar does. */
+  /** Segment slice / stack: a model with no automatic segmentation segments the drawn rectangles. */
   segment(dims: Dims): Promise<void> {
     const s = this.service();
     const kind = this.kind();
@@ -616,9 +613,18 @@ export class MicroSamPanelComponent implements OnInit {
               : s.segmentRectangles(this.viz, dims)
             : s.segmentAutomatically(this.viz, dims, { ...this.params[dims] }, this.imageSizes()),
       (n) =>
-        dims === '2d'
+        (dims === '2d'
           ? `${n} ${n === 1 ? 'object' : 'objects'} segmented.`
-          : `${n} ${n === 1 ? 'outline' : 'outlines'} segmented through the stack.`,
+          : `${n} ${n === 1 ? 'outline' : 'outlines'} segmented through the stack.`) +
+        (s.coarse ? ' The view was read below full resolution: zoom in for finer detail.' : ''),
+    );
+  }
+
+  /** Segment the one object in each drawn rectangle, on this slice. */
+  segmentRectangles(): Promise<void> {
+    return this.act(
+      () => this.service().segmentRectangles(this.viz, '2d'),
+      (n) => `${n} ${n === 1 ? 'object' : 'objects'} segmented.`,
     );
   }
 
@@ -627,7 +633,6 @@ export class MicroSamPanelComponent implements OnInit {
       () => this.service().propagate(this.viz, mode),
       (n) => (mode === 'z' ? `${n} outlines on the slices.` : `${n} outlines along the tracks.`),
     );
-    this.redrawClicks();
   }
 
   // ── click prompts ─────────────────────────────────────────────────────────
@@ -652,23 +657,23 @@ export class MicroSamPanelComponent implements OnInit {
     this.clicking.set(clicks.armed);
   }
 
-  /** Forget the clicks on this slice and their outlines. */
-  clearClicks(): void {
-    this.service().clearClicks(this.viz);
-    this.redrawClicks();
-  }
-
   /** Object labelling by clicks: a click on an object labels it with the armed class. */
   private setUpLabels(): void {
     const s = this.service();
     const ctx = this.ctx();
     const labels = (this.labels = new ClickPrompts(ctx.viewport, {
-      objects: () => [],
       dots: () => s.labelDots(this.viz),
       click: (x, y) => this.onLabelClick(x, y),
-      clear: () => this.stopLabelling(),
+      escape: () => this.stopLabelling(),
     }));
     this.destroyRef.onDestroy(() => labels.disarm());
+    // A label undone or redone, or an object deleted, takes or brings back its dot.
+    this.viz
+      .getRegionUpdateEvent?.()
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (labels.armed) labels.draw();
+      });
     if (s.labelArmed !== null && s.getClasses('object').some((c) => c.id === s.labelArmed) && labels.arm()) {
       this.labelling.set(s.labelArmed);
     } else {
@@ -701,14 +706,12 @@ export class MicroSamPanelComponent implements OnInit {
     const s = this.service();
     const ctx = this.ctx();
     const clicks = (this.clicks = new ClickPrompts(ctx.viewport, {
-      objects: () => s.clickObjects(this.viz),
       click: (x, y, exclude) => this.onClick(x, y, exclude),
-      clear: () => this.clearClicks(),
+      escape: () => this.toggleClicks(),
     }));
     this.destroyRef.onDestroy(() => clicks.disarm());
     // The dialog is mounted again on each slice: stay armed.
     if (s.clickArmed && clicks.arm()) this.clicking.set(true);
-    this.clickCount.set(s.clickObjects(this.viz).length);
     ctx.tools.activeTool$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((tool) => {
       if (!tool || !clicks.armed) return;
       clicks.disarm();
@@ -726,13 +729,10 @@ export class MicroSamPanelComponent implements OnInit {
       return;
     }
     this.say('');
-    this.redrawClicks();
     this.previewing++;
     s.segmentClick(this.viz, obj)
       .then((found) => {
-        if (found === false && s.clickObjects(this.viz).includes(obj)) {
-          this.say(`Nothing found for object ${obj.id}: click inside it.`, true);
-        }
+        if (found === false) this.say('Nothing found there: click inside an object.', true);
       })
       .catch((e) => {
         const abort = (e as { name?: string })?.name === 'AbortError';
@@ -740,13 +740,7 @@ export class MicroSamPanelComponent implements OnInit {
       })
       .finally(() => {
         this.previewing--;
-        this.redrawClicks();
       });
-  }
-
-  private redrawClicks(): void {
-    this.clicks?.draw();
-    this.clickCount.set(this.service().clickObjects(this.viz).length);
   }
 
   async trainPixels(): Promise<void> {

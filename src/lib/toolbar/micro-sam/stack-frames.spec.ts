@@ -1,6 +1,7 @@
 import { of } from 'rxjs';
 
 import type { TileAccessPort } from '../../contracts/ports/tile-access.port';
+import * as viewAtScale from '../segmentation/view-at-scale';
 import { MAX_FRAME_PIXELS, openStackFrames, stackBounds } from './stack-frames';
 
 /** A w×h readback over an image twice its size (2 image px per screen px). */
@@ -103,6 +104,26 @@ describe('stack frames', () => {
     expect([f.width, f.height]).toEqual([8, 8]);
   });
 
+  it('with the `image`, an area past the view is read from the server at full resolution, or not at all', async () => {
+    const crop = jest.spyOn(viewAtScale, 'fetchCrop').mockImplementation(async (_t, _r, w, h) => ({
+      data: new Uint8ClampedArray(w * h * 4),
+      width: w,
+      height: h,
+    }));
+    const tiles = {} as TileAccessPort;
+    const image = { x: 0, y: 0, width: 200, height: 200 };
+    const area = { x: 100, y: 150, width: 80, height: 80 }; // off the 64 px view, past the image's edge
+    const f = (await openStackFrames(viz(5, 32, 32), { current: 3, area, image, factor: 1, screenTiles: tiles }))!;
+    expect(f).toMatchObject({ rect: { x: 100, y: 150, width: 80, height: 50 }, width: 80, height: 50 });
+    expect(crop).toHaveBeenCalledWith(tiles, f.rect, 80, 50, 3);
+    // Zoomed in past full resolution, still full resolution.
+    const near = { x: 0, y: 0, width: 32, height: 32 };
+    const zoomedIn = { current: 0, area: near, image, factor: 1, screenTiles: tiles };
+    expect(await openStackFrames(viz(1, 256, 256), zoomedIn)).toMatchObject({ width: 32 });
+    expect(await openStackFrames(viz(1), { current: 0, area: near, image, factor: 1 })).toBeNull();
+    crop.mockRestore();
+  });
+
   it('stackBounds samples at most maxSlices slices, evenly, including both ends', async () => {
     const read = jest.fn(async (z: number) => ({
       data: new Uint8ClampedArray(16).fill(z * 10),
@@ -190,5 +211,29 @@ describe('stack frames', () => {
       { x: 0, y: 0, width: 20, height: 20 },
       1,
     );
+  });
+
+  it('zoomed out, `factor` reads every slice from the server at that scale; else the screen', async () => {
+    const crop = jest.spyOn(viewAtScale, 'fetchCrop').mockImplementation(async (_t, _r, w, h, z) => ({
+      data: new Uint8ClampedArray(w * h * 4).fill(z),
+      width: w,
+      height: h,
+    }));
+    const tiles = {} as TileAccessPort;
+    const area = { x: 10.4, y: 20, width: 40, height: 40 };
+    const opts = { current: 1, tiles, area, factor: 1 };
+    // 2 image px per screen px; full resolution asked, on whole pixels.
+    const f = (await openStackFrames(viz(3, 64, 64), { ...opts, screenTiles: tiles }))!;
+    expect(f).toMatchObject({ depth: 3, source: 'tiles', width: 40, height: 40 });
+    expect(f.rect).toEqual({ x: 10, y: 20, width: 40, height: 40 });
+    expect((await f.read(1)).data[0]).toBe(1);
+    expect((await f.read(2)).data[0]).toBe(2);
+    // The server's pixels are not the screen's (adjusted channels): the slice comes from the screen.
+    const screen = (await openStackFrames(viz(3, 64, 64), { ...opts, screenTiles: null }))!;
+    expect(screen.width).toBeLessThan(25);
+    // No crop for this image: the same.
+    crop.mockResolvedValue(null);
+    expect((await openStackFrames(viz(1, 64, 64), { ...opts, screenTiles: tiles }))!.source).toBe('screen');
+    crop.mockRestore();
   });
 });

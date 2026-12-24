@@ -1,7 +1,9 @@
 # Image-visualization MCP server — control-bridge design
 
 **Status:** proposed (SOW stage) — not implemented in this repo. The name `jax-image-visualization` below is
-the library's monorepo-era name.
+the library's monorepo-era name. The segmentation methods it lists (`segmentRectangles`,
+`segmentRectanglesCellpose`, `setSamModel`, the SAM points) were removed from `IVisualizer` in 0.26.0:
+segmentation is the Cell Segmentation dialog's `MicroSamService`.
 
 Design for a **Model Context Protocol (MCP) server** that lets a Claude (or any
 MCP client) session drive the `jax-image-visualization` viewer, per

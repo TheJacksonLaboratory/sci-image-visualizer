@@ -77,10 +77,6 @@ import {
   VISUALIZER,
   VisualizerHandle,
 } from './contracts/visualizer.contract';
-import { SAM_MODELS, getDefaultSamModelId, isSamModelReady } from './toolbar/segmentation/sam-model-registry';
-import { SamToolService } from './toolbar/segmentation/sam-tool.service';
-import { SamPointToolService } from './toolbar/segmentation/sam-point-tool.service';
-import { CellposeToolContribution } from './toolbar/segmentation/cellpose-tool.contribution';
 import { MICRO_SAM_TOOL_ID, MicroSamToolContribution } from './toolbar/micro-sam/micro-sam-tool.contribution';
 import { SegmentationRunner } from './toolbar/segmentation/segmentation-runner';
 import {
@@ -273,9 +269,7 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     this.plotService,
     this.session,
     this.ngZone,
-    (mode) => {
-      if (mode !== 'samPoint') this.segmentation.hide();
-    }, // leaving point mode drops its toast
+    () => undefined,
     () => this.changed(),
   );
   protected get activeDragMode(): string | null {
@@ -314,12 +308,6 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
   protected set displaySimplifyDialog(v: boolean) {
     this.regionActions.displaySimplifyDialog = v;
   }
-
-  /** SAM model picker options + current selection (jit-ui#90 P1). Only models
-   *  with a hosted ONNX pair (configured via setSamModelUrls at app init) are
-   *  offered, so the picker can't select a model that can't run. */
-  protected samModels = SAM_MODELS.filter(isSamModelReady).map((m) => ({ id: m.id, label: m.label }));
-  protected samModelId = getDefaultSamModelId();
 
   /**
    * No-prompt tools registered through {@link TOOLBAR_TOOLS}, filtered to those
@@ -517,6 +505,8 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     if (!this.sliceEditor) {
       await this.plotService.setSliceEditor?.(null);
       if (this.tools.active !== null && this.tools.active !== 'select') this.tools.apply(null);
+      // The pane was where a tool dialog's clicks went.
+      this.contributions.leaveView(this.plotType === PlotType.IMAGE, this.isRegionView);
       this.changed();
       return;
     }
@@ -591,6 +581,11 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     return this.basePlotType === PlotType.IMAGE;
   }
 
+  /** A view regions are drawn in: any 2D one, or a volume split with the slice editor. */
+  protected get isRegionView(): boolean {
+    return this.isHeatmap || this.sliceEditorShown;
+  }
+
   /** Isosurface band as a 0–255 slider position, mapped onto the volume's real
    *  intensity range by the renderer. Defaults to the full range. */
   protected isoRange: number[] = [0, 255];
@@ -627,10 +622,6 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     private ngZone: NgZone,
     private cdr: ChangeDetectorRef,
     private session: VisualizerStore,
-    private samTool: SamToolService,
-    // The built-in Cellpose tool, listed with the contributed run tools (#97).
-    cellposeTool: CellposeToolContribution,
-    private samPointTool: SamPointToolService,
     private regionOps: RegionOpsService,
     @Optional() @Inject(VIZ_CONFIG) private vizConfig?: VizConfig,
     // A constructor parameter rather than a field `inject()`: this component is
@@ -652,9 +643,7 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     // specs' `new` can pass one; Angular always provides it.
     private readonly destroyRef: DestroyRef = undefined as unknown as DestroyRef,
   ) {
-    // Cellpose rides the contributed tools' split button (run, model, parameters); its
-    // `order` keeps it ahead of the host's tools.
-    this.contributedTools = visibleToolContributions([cellposeTool, ...(toolContributions ?? [])]);
+    this.contributedTools = visibleToolContributions(toolContributions);
     this.toolParams = new ToolParamsModel(this.contributedTools);
     // The built-in micro-sam dialog tool (#137), ahead of the host's dialog tools. Resolved
     // through the injector, not a constructor parameter: the specs construct this
@@ -669,6 +658,7 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
       imageInfo$: () => this.state.getImageInfo$(),
       selectedId: () => this.selectedPlotTypeId,
       renderedType: () => this.plotType,
+      regionView: () => this.isRegionView,
       selectBase: (base) => {
         this.selectedPlotTypeId = base;
         this.plotType = base;
@@ -791,7 +781,7 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     // gone): its session ends before anything else draws.
     this.plotModes.deactivate();
     const base = this.plotModes.baseTypeOf(fallback);
-    if (base !== PlotType.IMAGE) this.closeDialogTool();
+    this.contributions.leaveView(base === PlotType.IMAGE, true);
     this.selectedPlotTypeId = fallback;
     this.plotType = base;
     this.isHeatmap = base === PlotType.IMAGE;
@@ -813,7 +803,7 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     this.mirror(this.state.isImageLoading$(), (v) => {
       this.imgLoading.set(v);
       // Loaded: the image's calibration is in (the tile server's pixel size), so an open tool
-      // dialog shows the fields the run will use — Cellpose's µm diameter, not px (#128 review).
+      // dialog shows the fields the run will use: a µm diameter, not px (#128 review).
       if (!v && this.toolParams.refresh(this.plotService)) this.changed();
     });
     this.mirror(this.plotService.getStackLoadingProgress(), (v) => this.loadingPercentage.set(v));
@@ -841,7 +831,6 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
       if (v) this.fileName = v;
     });
     this.regionActions.bind(this.destroyed$, () => this.changed());
-    this.segmentation.bindPointTool(this.samPointTool, this.destroyed$);
     this.mirror(this.state.getPanelWidth$(), () => {
       this.plotService.relayout();
       // The intensity inset is a separate chart in a floating panel; reflow it too.
@@ -1005,11 +994,6 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
       canStepSlice: () => !!this.imageInfo?.isStack && (this.isImageView || this.sliceEditorShown),
       wheelZooms: () => !rendererOwnsWheel(this.basePlotType) && this.isHeatmap,
       stepSlice: marked((delta: number) => this.stepSlice(delta)),
-      resolveSamPrompt: marked((commit: boolean) => {
-        if (commit) this.plotService.commitSamPoints();
-        else this.plotService.clearSamPoints();
-        this.segmentation.hide(); // prompt resolved → dismiss the status toast
-      }),
       undo: marked(() => this.undoRegion()),
       redo: marked(() => this.redoRegion()),
       deleteRegion: marked(() => this.deleteRegion()),
@@ -1251,11 +1235,21 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
   /** Undo the most recent region action (jit-ui#85). Up to 10 steps back. */
   protected undoRegion() {
     this.plotService.undo();
+    this.showRestoredSlice();
   }
 
   /** Redo the most recently undone region action (jit-ui#85). */
   protected redoRegion() {
     this.plotService.redo();
+    this.showRestoredSlice();
+  }
+
+  /** An undo or redo that changed only other slices: show one it changed, in a 2D view of the stack. */
+  private showRestoredSlice(): void {
+    const z = this.plotService.getRestoredSlice?.() ?? null;
+    if (z !== null && this.imageInfo?.isStack && (this.isImageView || this.sliceEditorShown)) {
+      this.stepSlice(z - this.zIndex);
+    }
   }
 
   // ── Region set-operations on the current selection (jit-ui#85) ──────────
@@ -1278,13 +1272,6 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     this.regionActions.openSimplifyDialog();
   }
 
-  /** Box-prompted SAM segmentation of the drawn rectangles (jit-ui#90). A sticky
-   *  `sam` toast shows live status + a download progress bar (first run pulls the
-   *  encoder, ~170 MB); it stays open until the run finishes (bar hits 100%). */
-  protected async segmentRegions() {
-    await this.segmentation.run('SAM', this.samTool, () => this.plotService.segmentRectangles());
-  }
-
   // ── contributed tool parameters (see ToolParamsModel) ─────────────────
   paramsFor(toolId: string): Record<string, unknown> {
     return this.toolParams.paramsFor(toolId);
@@ -1304,18 +1291,12 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
 
   /** Run a contributed tool over the current view. No prompt: these sweep the
    *  whole view rather than being pointed at something. Reuses the shared
-   *  segmentation toast so progress reads the same as the SAM/cellpose tools. */
+   *  segmentation toast so progress reads the same for every tool. */
   protected async runTool(toolId: string): Promise<void> {
     const tool = this.toolParams.find(toolId);
     if (!tool) return;
     const params = this.toolParams.runParams(tool);
     await this.segmentation.run(tool.label, tool.progress, () => tool.run(this.plotService, params));
-  }
-
-  /** Pick the SAM model the segment tools use (jit-ui#90 P1). */
-  protected onSamModelChange(id: string) {
-    this.samModelId = id;
-    this.plotService.setSamModel(id);
   }
 
   /** Convert the selected region to a smooth bezier curve. */
@@ -1411,10 +1392,6 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     // Everything below decides how to RENDER, so it works on the built-in type
     // that draws `selected`: a contributed mode behaves exactly like its base.
     const type = this.plotModes.baseTypeOf(selected);
-    // A dialog tool draws over the Image view: leaving it closes the dialog. Staying
-    // on it, the session ends here and restarts once the re-plot lands.
-    if (type === PlotType.IMAGE) this.contributions.toolDialogs.deactivate();
-    else this.closeDialogTool();
     this.plotType = type;
     this.selectedPlotTypeId = selected;
     const descriptor = isBuiltinPlotType(selected)
@@ -1422,6 +1399,9 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
       : getPlotTypeDescriptor(type);
     const is3d = descriptor?.dimensions === '3d';
     this.isHeatmap = !is3d;
+    // A dialog tool closes in a view it does not draw over. In one it does, its session ends
+    // here and restarts once the re-plot lands.
+    this.contributions.leaveView(type === PlotType.IMAGE, this.isRegionView);
     this.plotService.setPlotType(type);
     // Switching plot type cancels the active tool — not every type supports the
     // same tools (line/scatter charts and 3D scenes have no box zoom or region

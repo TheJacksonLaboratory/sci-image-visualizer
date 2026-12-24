@@ -1,5 +1,5 @@
 import { Inject, Injectable, NgZone, Optional, inject } from '@angular/core';
-import type { CellposeRunOptions, CropBox, ImageCrop } from '../../contracts/visualizer.contract';
+import type { CropBox, ImageCrop } from '../../contracts/visualizer.contract';
 import { Observable, BehaviorSubject, Subject, map, of } from 'rxjs';
 import { Image } from 'image-js';
 import { saveAs } from 'file-saver';
@@ -13,7 +13,6 @@ import { SpatialObservations } from '../../contracts/spatial-dataset.contract';
 import { SPATIAL_DATA_PORT, SpatialDataPort } from '../../contracts/ports/spatial-data.port';
 import { TILE_ACCESS_PORT, TileAccessPort } from '../../contracts/ports/tile-access.port';
 import { VIZ_CONFIG, VizConfig } from '../../contracts/viz-config';
-import { ICellSegmenter, CELL_SEGMENTER } from '../../contracts/cell-segmenter.contract';
 import { ViewerCapabilities, ViewerFeature, capabilitiesOf } from '../../contracts/capabilities.contract';
 import {
   PlotType,
@@ -43,9 +42,6 @@ import { RegionStore } from '../../store/region-store.service';
 import { SpatialSelectionStore } from '../../store/spatial-selection.service';
 import { CanvasToolManager } from '../../toolbar/tool-kit/canvas-tool-manager';
 import { WandService } from '../../toolbar/wand/wand.service';
-import { SamToolService } from '../../toolbar/segmentation/sam-tool.service';
-import { SamPointToolService } from '../../toolbar/segmentation/sam-point-tool.service';
-import { CellSegmentToolService } from '../../toolbar/segmentation/cell-segment-tool.service';
 import { BaseStoreVisualizer } from '../base-store-visualizer';
 import { canShareStackWindow, throwIfAborted } from '../tile-server';
 import { inNativeUnits } from './napari-helpers';
@@ -203,14 +199,10 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   }>();
 
   constructor(
-    @Inject(TILE_ACCESS_PORT) private readonly tiles: TileAccessPort,
+    @Inject(TILE_ACCESS_PORT) tiles: TileAccessPort,
     store: VisualizerStore,
     regionStore: RegionStore,
     wandService: WandService,
-    private readonly samTool: SamToolService,
-    private readonly samPointTool: SamPointToolService,
-    private readonly cellSegmentTool: CellSegmentToolService,
-    @Optional() @Inject(CELL_SEGMENTER) private readonly cellSegmenter: ICellSegmenter | null,
     private readonly simpleStack: SimpleSliceAccessService,
     @Inject(VIZ_CONFIG) config: VizConfig,
     // Optional: only a host that serves spatial-omics data provides it, and
@@ -245,7 +237,7 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
         outsideZone: (fn) => this.zone.runOutsideAngular(fn),
         inZone: (fn) => this.inZone(fn),
       },
-      { regionStore, wandService, samTool, samPointTool, cellSegmentTool, cellSegmenter },
+      { regionStore, wandService },
     );
     this.canvasTools = this.tools.canvasTools;
   }
@@ -770,27 +762,8 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   protected override beforeToolChange(next: CanvasToolId | null): boolean {
     return this.tools.beforeToolChange(next);
   }
-  segmentRectangles(): Promise<number> {
-    return this.tools.segmentRectangles();
-  }
-  /** The browser slide-crop over a fresh readback (see the tool bridge). */
   cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     return this.tools.cropImageRegion(box, z);
-  }
-  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
-    return this.tools.segmentRectanglesCellpose({ ...opts, context: () => this.segmentContext() });
-  }
-  async segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
-    const segmenter = this.cellSegmenter;
-    if (!this.viewer || !segmenter) return 0;
-    // A fresh readback, so the pixels and their rect match the camera now.
-    await this.tools.runReadback();
-    return this.cellSegmentTool.segmentView(this, segmenter, {
-      ...opts,
-      tileAccess: this.serverCropTiles(this.tiles),
-      zIndex: this.loaded?.z ?? 0,
-      context: () => this.segmentContext(),
-    });
   }
   /** The scale bar's µm per pixel: `/tiles/info`'s, else the image metadata's (see Image2dScene's
    *  installScaleBar). In Spatial omics the world is the tissue image's pixels, so this is its
@@ -798,14 +771,6 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   getMicronsPerPixel(): number | null {
     const mpp = this.tileClient.mppX(this.loaded?.imageInfo);
     return mpp > 0 ? mpp : null;
-  }
-  /** The image and slice a segmentation run belongs to (see CellSegmentRunOptions.context). */
-  private segmentContext(): string {
-    return `${this.loaded?.filename ?? ''}|${this.loaded?.z ?? 0}`;
-  }
-  setSamModel(id: string): void {
-    this.samTool.setModel(id);
-    this.samPointTool.setModel(id);
   }
 
   // ── IDisplayOptions ───────────────────────────────────────────────────────

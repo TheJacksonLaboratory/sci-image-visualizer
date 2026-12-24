@@ -173,6 +173,17 @@ export class RegionScopeCache {
     return (this.bySlice.get(next) ?? []).slice();
   }
 
+  /** A copy of the per-slice map (the arrays are shared: nothing changes one in place). The
+   *  current slice's entry can be stale: its regions are the owner's live set. */
+  slices(): ReadonlyMap<number, Region[]> {
+    return new Map(this.bySlice);
+  }
+
+  /** Replace every slice's regions, without changing the slice shown; a no-op outside stack mode. */
+  replaceSlices(slices: ReadonlyMap<number, Region[]>): void {
+    if (this.stack) this.bySlice = new Map(slices);
+  }
+
   /** Every slice's regions (current one from `live`), each tagged with its z,
    *  in slice order; `live` itself outside stack mode. */
   sliceRegions(live: Region[]): Region[] {

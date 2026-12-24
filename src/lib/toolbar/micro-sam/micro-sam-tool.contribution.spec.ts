@@ -43,7 +43,6 @@ function fakeService() {
     }),
     excludePoint: jest.fn(() => null),
     segmentClick: jest.fn(async () => true),
-    clearClicks: jest.fn(() => clicked.splice(0)),
     status: new AsyncToolStatus(),
     runProgress$: new BehaviorSubject(-1),
     running$: new BehaviorSubject(''),
@@ -402,8 +401,8 @@ describe('MicroSamToolContribution', () => {
     expect(panel.sizes).toEqual({ minSize: 50, maxSize: 0, simplify: 0 });
   });
 
-  it('Click objects: a click on the view segments an object; Clear forgets the clicks', async () => {
-    const { service, view, click, button, disarm, message, render } = mount();
+  it('Click objects: a click on the view segments an object, with nothing to clear; Esc stops', async () => {
+    const { service, host, view, click, disarm, message, render } = mount();
     jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     expect(view.querySelector('canvas')).toBeNull();
     click('Click objects');
@@ -415,18 +414,18 @@ describe('MicroSamToolContribution', () => {
     expect(service.addObject).toHaveBeenCalledWith(expect.anything(), 6, 8);
     expect(service.segmentClick).toHaveBeenCalledWith(expect.anything(), service.clicked[0]);
     await flush();
-    expect(button('Clear 1 click')).toBeDefined();
+    render();
+    expect(host.textContent).not.toMatch(/Clear \d+ click/);
     // A Shift-click before any object is clicked is refused.
     service.clicked.splice(0);
     canvas.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 3, clientY: 4, shiftKey: true }));
     expect(message()).toContain('Click an object first');
+    // Nothing under the click.
+    service.segmentClick.mockResolvedValueOnce(false);
     canvas.dispatchEvent(down);
     await flush();
-    click('Clear 1 click');
-    expect(service.clearClicks).toHaveBeenCalled();
-    render();
-    expect(button('Clear 1 click')).toBeUndefined();
-    click('Click objects');
+    expect(message()).toContain('Nothing found there');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(view.querySelector('canvas')).toBeNull();
     expect(service.clickArmed).toBe(false);
     jest.restoreAllMocks();
@@ -521,6 +520,19 @@ describe('MicroSamToolContribution', () => {
     expect(service.segmentAutomatically).not.toHaveBeenCalled();
     expect(button('Click objects')!.disabled).toBe(false);
     expect(host.textContent).toContain('carried on as the prompt of the next slice');
+  });
+
+  it('Segment rectangles works with every SAM model; a coarse run says to zoom in', async () => {
+    const { service, click, message } = mount();
+    click('Segment rectangles');
+    await flush();
+    expect(service.segmentRectangles).toHaveBeenCalledWith(expect.anything(), '2d');
+    expect(service.segmentAutomatically).not.toHaveBeenCalled();
+    expect(message()).toBe('2 objects segmented.');
+    Object.assign(service, { coarse: true });
+    click('Segment slice');
+    await flush();
+    expect(message()).toContain('zoom in for finer detail');
   });
 
   it('on a plain image: no stack runs, interactive segmentation only', async () => {

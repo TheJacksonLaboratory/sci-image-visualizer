@@ -1,9 +1,8 @@
-import { EnvironmentInjector, Type, createEnvironmentInjector } from '@angular/core';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { SamSessionService } from './sam-session.service';
-import { SamToolService } from './sam-tool.service';
-import { SamPointToolService } from './sam-point-tool.service';
+import { MicroSamService } from '../micro-sam/micro-sam.service';
 import { provideVisualization } from '../../provide-visualization';
 import { setSamModelUrls } from './sam-model-registry';
 import { ISamSession, SamEmbedding, SamModelDef } from '../../contracts/sam.contract';
@@ -157,20 +156,13 @@ describe('SamSessionService', () => {
 });
 
 describe('SamSessionService scope (one session per app, disposable per viewer)', () => {
-  it('is shared by the SAM tools of every viewer chain, so a second viewer loads no second model', () => {
+  it('is shared by the dialogs of every viewer chain, so a second viewer loads no second model', () => {
     const root = TestBed.inject(EnvironmentInjector);
     const chainA = createEnvironmentInjector(provideVisualization(), root);
     const chainB = createEnvironmentInjector(provideVisualization(), root);
-    const sessionsOf = (i: EnvironmentInjector, t: Type<SamToolService | SamPointToolService>) =>
-      (i.get(t) as unknown as { sessions: SamSessionService }).sessions;
-
-    // Each chain has its own tool feeds…
-    expect(chainA.get(SamPointToolService)).not.toBe(chainB.get(SamPointToolService));
-    // …over the one root session.
     const shared = TestBed.inject(SamSessionService);
     for (const chain of [chainA, chainB]) {
-      expect(sessionsOf(chain, SamToolService)).toBe(shared);
-      expect(sessionsOf(chain, SamPointToolService)).toBe(shared);
+      expect((chain.get(MicroSamService) as unknown as { sam: SamSessionService }).sam).toBe(shared);
     }
     chainA.destroy();
     chainB.destroy();

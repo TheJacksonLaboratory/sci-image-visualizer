@@ -17,7 +17,7 @@ export interface CellSegmentation {
  * Port for an automatic (prompt-free) cell segmenter — e.g. cellpose-SAM. The
  * library calls this on a client slide-crop of a drawn box, or on the whole view. By default the
  * {@link CELL_SEGMENTER} token resolves to the library's own cellpose-js-backed
- * {@link CellposeSegmenterService} (so the toolbar Cellpose tool works out of the
+ * {@link CellposeSegmenterService} (so the dialog's Cellpose-SAM works out of the
  * box), but a host can override the token to supply a different implementation
  * (e.g. a server-side segmenter) (jit-ui#90).
  */

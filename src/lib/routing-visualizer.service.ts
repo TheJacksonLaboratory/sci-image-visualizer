@@ -21,7 +21,6 @@ import {
   isNapariVolume,
 } from './contracts/plot-type';
 import {
-  CellposeRunOptions,
   IViewerBackend,
   IVisualizer,
   LoadedImage,
@@ -196,10 +195,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   private shown3d: ReadonlyArray<{ key: string; classes: readonly string[]; color: string; label?: string }> = [];
   /**
    * Each class's fingerprint on the live slice (see classSignatures), which image and slice, and
-   * what the region sources hold (see RegionStore.getSourceStateKey). Null while nothing follows
+   * what the region sources hold (see RegionStore.getSourceStateKey) and the last edit of the other
+   * slices (RegionStore.getStackEdit). Null while nothing follows
    * the edits (no surface built, no sections).
    */
-  private liveClasses: { at: string; signatures: Map<string, number>; sources: string } | null = null;
+  private liveClasses: { at: string; signatures: Map<string, number>; sources: string; stack: number } | null =
+    null;
   /** The pending rebuild of the surfaces an edit touched. */
   private rebuildTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly regionUpdates: Subscription;
@@ -837,7 +838,19 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   getSelectedShapeIndices$(): Observable<number[]> {
     return this.regionStore.getSelectedShapeIndices$();
   }
+  /** Delete what is selected: in a volume view, the volumes (its slice pane edits one slice). */
   deleteActiveShape(): void {
+    if (this.imageVolumeView && !this.sliceMounted && this.regionStore.isStackMode()) {
+      const ids = new Set(this.regionStore.getSelectedRegionIds());
+      const selected = this.regionStore.getRegions().filter((r) => ids.has(r.id) && r.label && !r.isProfile?.());
+      const classes = new Set([...this.regionStore.getPickedClasses(), ...selected.map((r) => r.label as string)]);
+      if (classes.size) {
+        this.regionStore
+          .deleteThroughStack([...classes])
+          .catch((err) => console.warn('[regions] could not delete the volume', err));
+        return;
+      }
+    }
     this.regionStore.deleteActiveShape();
   }
   getShowShapeLabel(): boolean {
@@ -1317,6 +1330,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   deleteSourceFeatures(ids: readonly string[]): void {
     this.regionStore.deleteSourceFeatures(ids);
   }
+  beginClassStep(): void {
+    this.regionStore.recordClassStep();
+  }
+  deleteRegionsThroughStack(classes: readonly string[] | null, also?: () => void): Promise<void> {
+    return this.regionStore.deleteThroughStack(classes, also);
+  }
   getRegionStyle$(): Observable<RegionStyle> {
     return this.regionStore.getRegionStyle$();
   }
@@ -1452,7 +1471,8 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     const changed = changedClasses(before.signatures, now.signatures);
     // Source features deleted (or that undone) change no live region, and which classes they were
     // is not known here: every class is stale. A feature taken shows as its class's change.
-    const everyClass = !changed.size && before.sources !== now.sources;
+    // Nor does an edit through the stack, on the slices not shown.
+    const everyClass = (!changed.size && before.sources !== now.sources) || before.stack !== now.stack;
     if (!changed.size && !everyClass) return;
     const touched = (c: string) => everyClass || changed.has(c);
     if (this.sliceMounted) this.sections.regionsChanged();
@@ -1470,11 +1490,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   }
 
   /** Fingerprint the live slice's classes, unless already: what the next edit is compared with. */
-  private trackLiveClasses(): { at: string; signatures: Map<string, number>; sources: string } {
+  private trackLiveClasses(): NonNullable<RoutingVisualizerService['liveClasses']> {
     this.liveClasses ??= {
       at: this.liveSliceKey(),
       signatures: classSignatures(this.regionStore.getRegions()),
       sources: this.regionStore.getSourceStateKey(),
+      stack: this.regionStore.getStackEdit(),
     };
     return this.liveClasses;
   }
@@ -1544,6 +1565,12 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
     saveLayout?: 'combined' | 'per-slice-file',
   ): void {
     this.regionStore.enterStackMode(slices, initialZ, saveLayout);
+  }
+  setStackRegions(slices: ReadonlyMap<number, Region[]>): void {
+    this.regionStore.setStackRegions(slices);
+  }
+  getRestoredSlice(): number | null {
+    return this.regionStore.getRestoredSlice();
   }
   exitStackMode(): void {
     this.regionStore.exitStackMode();
@@ -1679,18 +1706,7 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   setZoomToBoxMode(active: boolean): void {
     this.regionBackend().setZoomToBoxMode(active);
   }
-  segmentRectangles(): Promise<number> {
-    return this.regionBackend().segmentRectangles();
-  }
-  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number> {
-    return this.regionBackend().segmentRectanglesCellpose(opts);
-  }
-  /** Through the region backend, like the rectangles: with the slice pane open the view to
-   *  segment is the slice the regions belong to, not the volume on screen. */
-  segmentViewCellpose(opts?: CellposeRunOptions): Promise<number> {
-    return this.regionBackend().segmentViewCellpose(opts);
-  }
-  /** The region backend's browser slide-crop, like Cellpose's rectangles: the pixels the
+  /** The region backend's browser slide-crop: the pixels the
    *  regions are edited on (the slice pane while the volume view is split). */
   cropImageRegion(box: CropBox, z?: number): Promise<ImageCrop | null> {
     return this.regionBackend().cropImageRegion?.(box, z) ?? Promise.resolve(null);
@@ -1708,22 +1724,15 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   ): Promise<Uint8ClampedArray[] | null> {
     return this.regionBackend().readChannelRegion?.(rect, width, height, z, channels) ?? Promise.resolve(null);
   }
-  /** The region backend's, like the Cellpose runs: the pixel size of the image they segment. */
+  /** The region backend's: the pixel size of the image the segmentation reads. */
   getMicronsPerPixel(): number | null {
     return this.regionBackend().getMicronsPerPixel?.() ?? null;
   }
-  setSamModel(id: string): void {
-    this.regionBackend().setSamModel(id);
+  serverPixelsMatchDisplay(): boolean {
+    return this.regionBackend().serverPixelsMatchDisplay?.() ?? false;
   }
-  /** @deprecated Use {@link setActiveTool}. */
-  setSamPointMode(active: boolean): void {
-    this.regionBackend().setSamPointMode(active);
-  }
-  commitSamPoints(): void {
-    this.regionBackend().commitSamPoints();
-  }
-  clearSamPoints(): void {
-    this.regionBackend().clearSamPoints();
+  getToolViewport(outsideZone?: (fn: () => void) => void): PlotModeViewport | null {
+    return this.regionBackend().getToolViewport?.(outsideZone) ?? null;
   }
 
   // ── display options ──────────────────────────────────────────────────

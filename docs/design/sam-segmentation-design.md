@@ -2,7 +2,9 @@
 
 **Status:** shipped — box and point prompts, the model picker (micro-sam ViT-T/ViT-B, patho-sam fp16/int8) and
 automatic cellpose-SAM; SAM 3 is still planned. Kept as design record; the live registry is
-`src/lib/toolbar/segmentation/sam-model-registry.ts`.
+`src/lib/toolbar/segmentation/sam-model-registry.ts`. The toolbar's own SAM and Cellpose-SAM buttons, and the
+services behind them, are gone since 0.26.0: the Cell Segmentation dialog has them (see
+[the segmentation guide](../guides/segmentation.md)).
 
 Design for the client-side, promptable **Segment Anything** tooling described in
 [jit-ui#90](https://github.com/TheJacksonLaboratory/jit-ui/issues/90): the user draws

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
 import { RippleModule } from 'primeng/ripple';
 import { ToolbarModule } from 'primeng/toolbar';
@@ -44,6 +45,7 @@ import { SegmentationToolsComponent } from './segmentation-tools/segmentation-to
 @Component({
   selector: 'plotting-toolbar',
   imports: [
+    NgTemplateOutlet,
     ButtonModule,
     RippleModule,
     ToolbarModule,
@@ -109,7 +111,7 @@ export class ToolbarComponent {
   @Input() isVolumeView = false;
   /** Whether the volume view is split with the slice editor (the slice, with every region tool). */
   @Input() sliceEditor = false;
-  /** The armed tool's mode (zoom, pan, a drawing tool, `samPoint`, …), or null. */
+  /** The armed tool's mode (zoom, pan, a drawing tool, …), or null. */
   @Input() activeDragMode: string | null = null;
   /** The 3D camera mode (`turntable` / `orbit` / …). */
   @Input() activeSurface3dMode = 'turntable';
@@ -142,17 +144,14 @@ export class ToolbarComponent {
   /** Current image-smoothing state (drives the Smoothen toggle button look).
    *  `false` = nearest-neighbour (crisp raw pixels), the default. */
   @Input() imageSmoothingEnabled = false;
-  /** SAM model picker options + current selection (jit-ui#90 P1). */
-  @Input() samModels: { id: string; label: string }[] = [];
-  /** The selected SAM model id. */
-  @Input() samModelId = '';
   /**
    * Tools contributed through {@link TOOLBAR_TOOLS}, already filtered to the
    * ones with models and sorted. The host resolves them so it can own the
    * per-tool parameter state; this component only draws them.
    */
   @Input() contributedTools: ToolbarToolContribution[] = [];
-  /** Dialog tools (TOOLBAR_TOOLS, kind: 'dialog'), sorted; shown in the Image view. */
+  /** Dialog tools (TOOLBAR_TOOLS, kind: 'dialog'), sorted; in the Image view, or with
+   *  `regionViews` in every view with region tools. */
   @Input() dialogTools: ToolbarDialogToolContribution[] = [];
   /** Id of the dialog tool whose dialog is open, or null. */
   @Input() openDialogToolId: string | null = null;
@@ -213,8 +212,6 @@ export class ToolbarComponent {
   @Output() undoRegion = new EventEmitter<void>();
   /** Redo the last undone region action (jit-ui#85). */
   @Output() redoRegion = new EventEmitter<void>();
-  /** Run box-prompted SAM segmentation on the drawn rectangles (jit-ui#90). */
-  @Output() segmentRegions = new EventEmitter<void>();
   /** Run a contributed tool over the current view, by tool id. */
   @Output() runTool = new EventEmitter<string>();
   /** A dialog tool's button was clicked: open its dialog, or close it if open. */
@@ -223,8 +220,6 @@ export class ToolbarComponent {
   @Output() toolModelChange = new EventEmitter<{ toolId: string; modelId: string }>();
   /** Open a contributed tool's parameter dialog, by tool id. */
   @Output() openToolParams = new EventEmitter<string>();
-  /** SAM model picker (jit-ui#90 P1). */
-  @Output() samModelChange = new EventEmitter<string>();
   /** The wand sensitivity slider moved. */
   @Output() wandSensitivityChange = new EventEmitter<number | undefined>();
   /** The brush size slider moved. */

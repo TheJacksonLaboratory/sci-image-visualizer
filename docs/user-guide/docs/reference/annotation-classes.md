@@ -14,8 +14,9 @@ annotation type looks the same on every image and in every session.
 
 Changing a class colour recolours every region of that class at once.
 
-New regions drawn with the tools get the class **Region**. Regions from AI segmentation get **sam** (SAM)
-or **cell** (Cellpose-SAM), and are coloured like any other class.
+New regions drawn with the tools get the class **Region**. Regions from AI segmentation are
+named **Object 1**, **Object 2**…, each in a colour of its own, or take the label and colour of the rectangle
+they came from.
 
 ## The Classes panel
 

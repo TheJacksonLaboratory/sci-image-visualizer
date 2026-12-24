@@ -311,6 +311,12 @@ export interface IRegionStore {
     initialZ?: number,
     saveLayout?: 'combined' | 'per-slice-file',
   ): void;
+  /** Replace every slice's regions as one undo step, during a per-slice session (a segmentation's
+   *  result through the stack, say): the slice shown and the save layout stay. */
+  setStackRegions?(slices: ReadonlyMap<number, Region[]>): void;
+  /** The nearest slice the last undo or redo changed when it changed nothing on the slice shown
+   *  (a 2D view then shows it); null otherwise. */
+  getRestoredSlice?(): number | null;
   /** End the per-slice session (single-plane image, or the stack was closed). */
   exitStackMode(): void;
   /** True while a per-slice z-stack session is active. */
@@ -353,20 +359,8 @@ export interface IToolController {
   setVertexEraserRadius(radius: number): void;
   /** @deprecated Use `setActiveTool('zoomToBox')` / `setActiveTool(null)`. */
   setZoomToBoxMode(active: boolean): void;
-  /** Box-prompted SAM segmentation: segment every rectangle region into masks.
-   *  Returns the number of mask regions added. (jit-ui#90) */
-  segmentRectangles(): Promise<number>;
-  /** Cellpose-on-crop: client slide-crop each rectangle and segment cells in it
-   *  (cellpose-SAM via the host's CELL_SEGMENTER). Returns regions added.
-   *  `diameterPx`: typical cell diameter in full-resolution image pixels, so each crop
-   *  is rescaled to the size the segmenter works best at; omitted, crops go as they are. */
-  segmentRectanglesCellpose(opts?: CellposeRunOptions): Promise<number>;
-  /** Cellpose over the whole view (sci-image-visualizer#97): every cell in the view of the
-   *  backend regions are edited on (the slice pane while the volume view is split), read
-   *  at the scale `diameterPx` asks for rather than the zoom's (#98). Returns regions added. */
-  segmentViewCellpose(opts?: CellposeRunOptions): Promise<number>;
   /**
-   * The browser slide-crop (`cropImageRegion`, the crop Cellpose-SAM's rectangles use) as a
+   * The browser slide-crop (`cropImageRegion`) as a
    * service: the box (image data coordinates) cut from the pixels the backend regions are
    * edited on already holds — a fresh viewport readback (OpenSeadragon, napari-js) or the
    * loaded frame (Plotly) — with where the cut-out sits in the image. `z` names a slice of
@@ -402,14 +396,18 @@ export interface IToolController {
    * none; the image metadata's `mppX` is then the fallback. Optional: Plotly has no scale bar.
    */
   getMicronsPerPixel?(): number | null;
-  /** Choose the registered SAM model the segment tools use (jit-ui#90 P1). */
-  setSamModel(id: string): void;
-  /** Toggle the interactive SAM point-prompt tool (click = +point, Shift = -).
-   *  @deprecated Use `setActiveTool('samPoint')` / `setActiveTool(null)`. */
-  setSamPointMode(active: boolean): void;
-  /** Finalise / discard the in-progress SAM point object. */
-  commitSamPoints(): void;
-  clearSamPoints(): void;
+  /**
+   * Whether the tile server's pixels look like the view: false while channels, contrast or
+   * inversion are adjusted. The segmentation then reads the screen instead of the server's crop.
+   * Optional: absent is false.
+   */
+  serverPixelsMatchDisplay?(): boolean;
+  /**
+   * The view the region tools work on (the slice pane while the volume view is split), for a
+   * dialog tool shown in every such view (`ToolbarDialogToolContribution.regionViews`), on any
+   * backend. `outsideZone` runs its frame loop outside the host's change detection.
+   */
+  getToolViewport?(outsideZone?: (fn: () => void) => void): PlotModeViewport | null;
 }
 
 /**
@@ -709,16 +707,6 @@ export interface IVolumeResolution {
   /** Set the factor (rounded, at least 1). Takes effect on the next (re)load —
    *  the host re-plots after calling it, since it changes the fetched data. */
   set(scale: number): void;
-}
-
-/** A Cellpose-SAM run's options (see {@link IVisualizer.segmentViewCellpose}). */
-export interface CellposeRunOptions {
-  /** Typical cell diameter in full-resolution image pixels; omitted or 0: the pixels as displayed. */
-  diameterPx?: number | null;
-  /** Cells with a smaller area, in full-resolution image pixels, are dropped. */
-  minAreaPx?: number | null;
-  /** Cells with a larger area, in full-resolution image pixels, are dropped; omitted or 0: none. */
-  maxAreaPx?: number | null;
 }
 
 /**

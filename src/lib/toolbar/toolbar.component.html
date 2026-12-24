@@ -9,27 +9,12 @@
     only, the view their dialog draws over. Highlighted while the dialog is open. -->
     @if (isImageView) {
       @for (tool of dialogTools; track trackToolById($index, tool)) {
-        <p-button
-          size="small"
-          [text]="openDialogToolId !== tool.id"
-          [pTooltip]="tool.tooltip"
-          tooltipPosition="bottom"
-          [ariaLabel]="tool.label"
-          [attr.aria-pressed]="openDialogToolId === tool.id"
-          (onClick)="toggleDialogTool.emit(tool.id)"
-        >
-          @if (tool.icon.src) {
-            <img
-              [src]="tool.icon.src"
-              style="width: 1rem"
-              [alt]="tool.label"
-              [class]="openDialogToolId === tool.id ? 'toolbar-icon-active' : 'toolbar-icon-dark'"
-            />
-          }
-          @if (tool.icon.pi) {
-            <i class="pi {{ tool.icon.pi }}"></i>
-          }
-        </p-button>
+        @if (!tool.regionViews) {
+          <ng-container
+            [ngTemplateOutlet]="dialogTool"
+            [ngTemplateOutletContext]="{ $implicit: tool }"
+          ></ng-container>
+        }
       }
     }
 
@@ -62,6 +47,18 @@
       >
         <img src="assets/plotting/invert.svg" class="toolbar-icon-dark" style="width: 1rem" />
       </p-button>
+    }
+
+    <!-- The dialog tools for every view with region tools: Cell Segmentation. -->
+    @if (isHeatmap || (isVolumeView && sliceEditor)) {
+      @for (tool of dialogTools; track trackToolById($index, tool)) {
+        @if (tool.regionViews) {
+          <ng-container
+            [ngTemplateOutlet]="dialogTool"
+            [ngTemplateOutletContext]="{ $implicit: tool }"
+          ></ng-container>
+        }
+      }
     }
 
     <!-- Spatial-omics controls. Only meaningful in the spatial mode, which is
@@ -228,20 +225,16 @@
         (vertexEraserRadiusChange)="vertexEraserRadiusChange.emit($event)"
       >
       </toolbar-region-tools>
-      <toolbar-segmentation-tools
-        [activeDragMode]="activeDragMode"
-        [samModels]="samModels"
-        [samModelId]="samModelId"
-        [contributedTools]="contributedTools"
-        [toolModelIds]="toolModelIds"
-        (segmentRegions)="segmentRegions.emit()"
-        (toggleDragMode)="toggleDragMode.emit($event)"
-        (samModelChange)="samModelChange.emit($event)"
-        (runTool)="runTool.emit($event)"
-        (toolModelChange)="toolModelChange.emit($event)"
-        (openToolParams)="openToolParams.emit($event)"
-      >
-      </toolbar-segmentation-tools>
+      @if (contributedTools.length) {
+        <toolbar-segmentation-tools
+          [contributedTools]="contributedTools"
+          [toolModelIds]="toolModelIds"
+          (runTool)="runTool.emit($event)"
+          (toolModelChange)="toolModelChange.emit($event)"
+          (openToolParams)="openToolParams.emit($event)"
+        >
+        </toolbar-segmentation-tools>
+      }
     }
 
     @if (tools.help) {
@@ -261,3 +254,28 @@
     }
   </div>
 </p-toolbar>
+
+<!-- A dialog tool's button, highlighted while its dialog is open. -->
+<ng-template #dialogTool let-tool>
+  <p-button
+    size="small"
+    [text]="openDialogToolId !== tool.id"
+    [pTooltip]="tool.tooltip"
+    tooltipPosition="bottom"
+    [ariaLabel]="tool.label"
+    [attr.aria-pressed]="openDialogToolId === tool.id"
+    (onClick)="toggleDialogTool.emit(tool.id)"
+  >
+    @if (tool.icon.src) {
+      <img
+        [src]="tool.icon.src"
+        style="width: 1rem"
+        [alt]="tool.label"
+        [class]="openDialogToolId === tool.id ? 'toolbar-icon-active' : 'toolbar-icon-dark'"
+      />
+    }
+    @if (tool.icon.pi) {
+      <i class="pi {{ tool.icon.pi }}"></i>
+    }
+  </p-button>
+</ng-template>

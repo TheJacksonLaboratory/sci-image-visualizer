@@ -147,30 +147,31 @@ you do not want with their trash icon.
 
 ### The first segmentation takes a long time
 
-The first run downloads the model (14 MB to about 600 MB). The toast shows the download progress. Later
+The first run downloads the model (14 MB to about 600 MB). The dialog shows the download progress. Later
 runs use the browser's cache.
 
-### "SAM model unavailable" or a download error
+### A model does not download
 
 - **Cause:** the model could not be downloaded (network, firewall, or no model URL configured).
 - **Fix:** check your connection and try again. On a restricted network ask your administrator to allow
   `huggingface.co`, or to host the models internally.
 
-### "No masks found" or "No cells found"
+### No object is found
 
 - Make sure the rectangles are on screen: only the visible part is segmented.
 - Improve the contrast so objects stand out.
 - For SAM, try another model (patho-sam for stained histology).
 - For Cellpose-SAM, make sure the rectangle contains whole cells, and that the cell diameter
-  (<i class="pi pi-chevron-down"></i> → **Set cell diameter…**) matches your cells.
+  (**Parameters** → **Cell diameter**) matches your cells.
 
 ### Segmentation is slow on a large model
 
 The ViT-B models run best with WebGPU. Without it, use **micro-sam ViT-T** or **patho-sam ViT-B (int8)**.
 
-### SAM re-encodes the image every time
+### SAM encodes the image again
 
-Panning or zooming changes what SAM sees, so it encodes again. Keep the view still while you place prompts.
+SAM reads the area around each prompt, so an object far from the last one is encoded again. Work through
+objects near each other before moving on.
 
 ## Spatial omics
 

@@ -289,17 +289,13 @@ describe('NapariVisualizerService', () => {
     });
   });
 
-  it('tool controls are safe no-ops before a plot is mounted', async () => {
+  it('tool controls are safe no-ops before a plot is mounted', () => {
     expect(() => {
       service.setWandMode(true);
       service.setBrushMode(false);
       service.setVertexEraserMode(true);
       service.setZoomToBoxMode(false);
-      service.setSamPointMode(true);
-      service.clearSamPoints();
     }).not.toThrow();
-    expect(await service.segmentRectangles()).toBe(0);
-    expect(await service.segmentRectanglesCellpose()).toBe(0);
   });
 
   it('exposes no 3D controls until a volume is mounted', () => {

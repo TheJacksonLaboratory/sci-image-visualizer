@@ -22,7 +22,7 @@ page (waiting at most 3 seconds). Without WebGPU:
 | Spatial omics 3D | Needs WebGPU |
 
 AI segmentation runs on the GPU (WebGPU) or the CPU (WebAssembly), depending on the model. See
-[AI segmentation](segmentation.md#choosing-the-sam-model).
+[AI segmentation](segmentation.md#models).
 
 ## Images
 
@@ -74,5 +74,5 @@ first to take it.
 | --- | --- |
 | Regions | In memory, per image, until you reload. Export or save them. |
 | Annotation class list | Per user on the server when the host stores preferences; otherwise for the session |
-| Display settings, plot type, tool sizes, SAM model, toolbar position | For the session only |
+| Display settings, plot type, tool sizes, segmentation model, toolbar position | For the session only |
 | AI models | In the browser cache, until site data is cleared |

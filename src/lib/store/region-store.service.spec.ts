@@ -1382,15 +1382,53 @@ describe('RegionStore', () => {
 
     // Characterization (§6 RegionStore split): pins the scope cache's coupling
     // to history, selection and the per-image cache before it moves.
-    it('setDisplaySlice resets the undo history and clears the selection', () => {
+    it('the undo history goes on across slices, telling which slice a step changed', () => {
+      const labels = () => store.getSliceRegions().map((r) => `${r.z}:${r.name}`);
       store.enterStackMode(new Map<number, Region[]>([[0, [rectRegion(0, 0, 5, 5)]]]), 0);
+      const start = labels();
       store.addRegion(rectRegion(1, 1, 5, 5));
-      expect(store.canUndo()).toBe(true);
       expect(store.getSelectedShapeIndices()).toEqual([1]);
-      store.setDisplaySlice(1);
-      expect(store.canUndo()).toBe(false);
-      expect(store.canRedo()).toBe(false);
+      const first = labels();
+      store.setDisplaySlice(3); // within the history's coalescing window: still two steps
       expect(store.getSelectedShapeIndices()).toEqual([]);
+      store.addRegion(rectRegion(2, 2, 5, 5));
+      const second = labels();
+
+      store.undo();
+      expect(labels()).toEqual(first);
+      expect(store.getRegions()).toEqual([]);
+      expect(store.getRestoredSlice()).toBeNull(); // on the slice shown
+      store.undo();
+      expect(labels()).toEqual(start);
+      expect(store.getRestoredSlice()).toBe(0); // on another one
+      store.redo();
+      expect(labels()).toEqual(first);
+      expect(store.getRestoredSlice()).toBe(0);
+      store.redo();
+      expect(labels()).toEqual(second);
+      expect(store.getRestoredSlice()).toBeNull();
+    });
+
+    it('setStackRegions replaces every slice as one undo step, on the slice shown', () => {
+      store.enterStackMode(new Map<number, Region[]>([[0, [rectRegion(0, 0, 5, 5)]]]), 1, 'per-slice-file');
+      store.addRegion(rectRegion(1, 1, 5, 5));
+      const before = store.getSliceRegions();
+      store.setStackRegions(
+        new Map([
+          [1, [rectRegion(9, 9, 5, 5)]],
+          [2, [rectRegion(8, 8, 5, 5)]],
+        ]),
+      );
+      expect(store.getSliceRegions().map((r) => r.z)).toEqual([1, 2]);
+      expect(store.getRegions()).toHaveLength(1);
+      expect(store.getDisplaySlice()).toBe(1);
+      expect(store.getStackSaveLayout()).toBe('per-slice-file');
+      const after = store.getSliceRegions();
+      store.addRegion(rectRegion(3, 3, 5, 5)); // right after: a step of its own
+      store.undo();
+      expect(store.getSliceRegions()).toEqual(after);
+      store.undo();
+      expect(store.getSliceRegions()).toEqual(before);
     });
 
     it('enterStackMode resets the undo history and clears the selection', () => {
