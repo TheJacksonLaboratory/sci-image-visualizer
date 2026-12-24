@@ -1311,8 +1311,8 @@ describe('the scale the models read at, whatever the zoom', () => {
   });
 
   describe('object classification', () => {
-    /** Cells of 40 px on a 4096² image, A left and B right of the middle; the first of each labelled. */
-    const cells = (service: MicroSamService) => {
+    /** Cells of `side` px on a 4096² image, A left and B right of the middle; the first of each labelled. */
+    const cells = (service: MicroSamService, side = 40) => {
       const [a, b] = service.getClasses('object');
       const at = [
         [300, 300],
@@ -1322,18 +1322,26 @@ describe('the scale the models read at, whatever the zoom', () => {
         [300, 3000],
         [3900, 3900],
       ];
-      const regions = at.map(([x, y]) => square(x, y, 40, 40));
+      const regions = at.map(([x, y]) => square(x, y, side, side));
       [a, b].forEach((c, i) => {
         regions[i].label = c.name;
         regions[i].properties = { microSam: LABELLED };
       });
       return { a, b, regions };
     };
+    /** With a tile server, whose pixels are those shown unless `display.adjusted`. */
+    const withServer = () => {
+      const { sam, session } = setup();
+      const f = wide();
+      const display = { adjusted: false };
+      Object.assign(f.viz, { serverPixelsMatchDisplay: () => !display.adjusted });
+      return { ...f, session, display, service: new MicroSamService(sam, {} as TileAccessPort) };
+    };
     /** Feature 0 of the area last read: 1 left of the image's middle, else 0. */
     const sided = (session: ReturnType<typeof fakeSession>) => {
       session.featureMap = async () => {
-        const area = asked[asked.length - 1].area!;
-        const left = area.x + area.width / 2 < VIEW / 2;
+        const area = asked[asked.length - 1]?.area; // none: the view
+        const left = !!area && area.x + area.width / 2 < VIEW / 2;
         return { data: new Float32Array(2 * G * G).fill(left ? 1 : 0), dims: [1, 2, G, G], geometry: {} as never };
       };
     };
@@ -1342,9 +1350,8 @@ describe('the scale the models read at, whatever the zoom', () => {
       Object.assign(viz, { getDisplayedSourceRect: () => ({ x, y, width: side, height: side }) });
 
     it('reads fields fixed to the image, whatever the view, each object once', async () => {
-      const { service, session } = setup();
+      const { service, session, viz, live } = withServer();
       sided(session);
-      const { viz, live } = wide();
       const { a, b, regions } = cells(service);
       viz.setRegions(regions);
       expect(await service.trainObjects(viz)).toBe(4);
@@ -1372,9 +1379,8 @@ describe('the scale the models read at, whatever the zoom', () => {
     });
 
     it('trains on every label of the slice as it is now, on screen or not', async () => {
-      const { service, session } = setup();
+      const { service, session, viz, live } = withServer();
       sided(session);
-      const { viz, live } = wide();
       const { a, b, regions } = cells(service);
       viz.setRegions(regions);
       look(viz, 200, 200, 400); // B's label is off screen
@@ -1388,11 +1394,52 @@ describe('the scale the models read at, whatever the zoom', () => {
     });
 
     it('says two classes are needed before reading anything', async () => {
-      const { service, session } = setup();
-      const { viz } = wide();
+      const { service, session, viz } = withServer();
+
       viz.setRegions(cells(service).regions.slice(2));
       await expect(service.trainObjects(viz)).rejects.toThrow('at least two classes');
       expect(session.embed).not.toHaveBeenCalled();
+    });
+
+    it('reads the screen again once the display is adjusted, and the image again once it is not', async () => {
+      const { service, session, display, viz } = withServer();
+      sided(session);
+      viz.setRegions(cells(service, 300).regions); // large enough to describe from the whole view
+      const embed = session.embed as jest.Mock;
+      await service.trainObjects(viz);
+      const fields = embed.mock.calls.length;
+
+      // Contrast changed, the same outlines and view: what was read no longer is what is shown.
+      display.adjusted = true;
+      asked.length = 0;
+      expect(await service.classifyObjects(viz)).toBe(4);
+      expect(embed).toHaveBeenCalledTimes(fields + 1); // the view, once
+      expect(asked.every((q) => !q.area)).toBe(true);
+      // Training on the screen's pixels leaves out the samples of the image's.
+      const samples = (service as unknown as { samples: { object: Map<string, unknown> } }).samples.object;
+      await service.trainObjects(viz);
+      expect([...samples.keys()].filter((key) => key.endsWith('|objects'))).toEqual([]);
+      expect(samples.size).toBe(1);
+
+      // Back as it was: the image's pixels again, kept from before.
+      display.adjusted = false;
+      const n = embed.mock.calls.length;
+      expect(await service.classifyObjects(viz)).toBe(4);
+      expect(embed).toHaveBeenCalledTimes(n);
+    });
+
+    it('keeps to the pixels it began with when the display is adjusted during a run', async () => {
+      const { service, session, display, viz } = withServer();
+      sided(session);
+      viz.setRegions(cells(service).regions);
+      const embed = session.embed as jest.Mock;
+      const real = embed.getMockImplementation()!;
+      embed.mockImplementationOnce((...a: unknown[]) => {
+        display.adjusted = true;
+        return real(...a);
+      });
+      expect(await service.trainObjects(viz)).toBe(4);
+      expect(embed).toHaveBeenCalledTimes(4);
     });
   });
 

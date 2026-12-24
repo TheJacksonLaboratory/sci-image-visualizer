@@ -76,7 +76,7 @@ import { regionAreaPx } from '../../region-editor/region-metrics';
 import { regionContains } from '../../region-overlay/region-geometry';
 import type { IImageInfo } from '../../contracts/image.contract';
 import { SimpleSliceAccessService } from '../../implementations/simple-slice-access.service';
-import { sliceFileReader } from './slice-files';
+import { type SliceFileReader, sliceFileReader } from './slice-files';
 import { ChannelReader, FramePixels, StackFrames, openStackFrames, stackBounds } from './stack-frames';
 import { autoSegmentDefaults } from './unisam2-postprocess';
 import { type ImageSizes, inFramePixels } from './object-sizes';
@@ -1640,9 +1640,10 @@ export class MicroSamService {
           return x ? [{ x, y: classOf(r) }] : [];
         });
         const dim = read.dim || ([...samples.values()].find((s) => s.y.length)?.dim ?? 0);
-        // Read from the image, the slice's labels are all there; from the screen, the view's.
-        if (!read.view) {
-          for (const key of [...samples.keys()]) if (key.startsWith(prefix)) samples.delete(key);
+        // Read from the image, the slice's labels are all there; from the screen, the view's, which
+        // do not mix with those of the image's own pixels.
+        for (const key of [...samples.keys()]) {
+          if (read.view ? key === `${prefix}objects` : key.startsWith(prefix)) samples.delete(key);
         }
         samples.set(`${prefix}${read.view ?? 'objects'}`, {
           X: rows(
@@ -2062,7 +2063,8 @@ export class MicroSamService {
    * and its area. The image is read at full resolution in fields round the objects
    * ({@link objectFields}), all normalised with the whole slice's intensities, so an object is
    * described alike at any zoom; its features are kept until its outline, the model or the
-   * channels change. Without finer pixels than the screen's, the view is read as displayed.
+   * pixels read change. Where only the screen has the pixels shown ({@link pixelSource}), the
+   * view is read as displayed, and nothing is kept.
    */
   private async describeObjects(
     viz: MicroSamTarget,
@@ -2087,10 +2089,12 @@ export class MicroSamService {
       members.forEach((r, k) => features.set(r, f.valid[k] ? f.features.slice(k * dim, (k + 1) * dim) : null));
     };
 
-    const key = [this.samModelId(), this.getChannels().join(), this.viewKey(z)].join('|');
+    // Before what is kept is used: the display may have changed since.
+    const source = this.pixelSource(viz);
+    const key = [this.samModelId(), source?.key, this.viewKey(z)].join('|');
     const size = viz.getTrueImageSize?.() ?? null;
     const image = size && { x: 0, y: 0, width: size.width, height: size.height };
-    for (const r of objects) {
+    for (const r of source ? objects : []) {
       const kept = r.bounds && this.described.get(r.bounds);
       if (kept?.key !== key) continue;
       features.set(r, kept.features);
@@ -2100,7 +2104,7 @@ export class MicroSamService {
     if (!left.length) return { features, dim };
 
     say('Reading the image…');
-    const whole = image && (await this.framesPastView(viz, image, z, image));
+    const whole = source && image && (await this.framesPastView(viz, source, image, z, image));
     if (!whole) {
       features.clear(); // one scale for all of them
       let view: Pick<EncodedView, 'frame'> & { image: EmbeddingImage; key?: string };
@@ -2127,8 +2131,8 @@ export class MicroSamService {
       signal.throwIfAborted();
       progress(fields.length > 1 ? i / fields.length : -1);
       say(fields.length > 1 ? `Reading the objects… area ${i + 1} of ${fields.length}` : 'Reading the objects…');
-      const frames = await this.framesPastView(viz, field, z, image);
-      if (!frames) throw new Error('Could not read the image from the server.');
+      const frames = await this.framesPastView(viz, source, field, z, image);
+      if (!frames) throw new Error('Could not read the image at full resolution.');
       const pixels = await frames.read(z);
       const frame = { rect: frames.rect, width: pixels.width, height: pixels.height };
       const embedding = await session.embed(pixels, { signal, bounds });
@@ -2141,10 +2145,25 @@ export class MicroSamService {
     return { features, dim };
   }
 
-  /** `area` of slice `z` at full resolution, or as fine as a SAM model reads it when it is larger,
-   *  on screen or not; null when only the screen can be read. */
+  /**
+   * Where the image can be read past the view: the chosen channels, the slice files, or the tile
+   * server while its pixels are those displayed (no contrast, channel or inversion set). `key`
+   * tells their pixels apart. Null when only the screen shows what the user sees.
+   */
+  private pixelSource(viz: MicroSamTarget): PixelSource | null {
+    const channels = this.channelReader(viz);
+    if (channels) return { key: `channels ${this.getChannels().join()}`, channels, files: null, tiles: null };
+    const files = sliceFileReader(this.image, (url) => this.fetchSlice(url));
+    if (files) return { key: 'files', channels: null, files, tiles: null };
+    const tiles = viz.serverPixelsMatchDisplay?.() ? this.tiles : null;
+    return tiles ? { key: 'server', channels: null, files: null, tiles } : null;
+  }
+
+  /** `area` of slice `z` from `source`, at full resolution, or as fine as a SAM model reads it when
+   *  it is larger, on screen or not; null when it cannot be read there. */
   private framesPastView(
     viz: MicroSamTarget,
+    source: PixelSource,
     area: ImageRect,
     z: number,
     image: ImageRect,
@@ -2153,10 +2172,10 @@ export class MicroSamService {
       current: z,
       area,
       image,
-      files: sliceFileReader(this.image, (url) => this.fetchSlice(url)),
-      channels: this.channelReader(viz),
+      files: source.files,
+      channels: source.channels,
       factor: Math.max(1, Math.max(area.width, area.height) / SAM_INPUT_PX),
-      screenTiles: viz.serverPixelsMatchDisplay?.() ? this.tiles : null,
+      screenTiles: source.tiles,
     });
   }
 
@@ -2168,6 +2187,14 @@ export class MicroSamService {
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
+
+/** Where the image is read past the view (one of the three), see {@link MicroSamService.pixelSource}. */
+interface PixelSource {
+  key: string;
+  channels: ChannelReader | null;
+  files: SliceFileReader | null;
+  tiles: TileAccessPort | null;
+}
 
 /** What {@link MicroSamService.describeObjects} read: each object's features (null: too small for
  *  any), `dim` values each. `view`: they are the screen's, of the view with this key. */
