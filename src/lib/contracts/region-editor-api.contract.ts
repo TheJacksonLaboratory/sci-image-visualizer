@@ -166,8 +166,9 @@ export interface IRegionEditorApi {
   /**
    * Delete every region of these classes (null: every region) on every slice of the stack, the
    * region sources' features too: their volumes (one undo step).
+   * Regions added while the sources are read stay. `also` runs right after, in the same undo step.
    */
-  deleteRegionsThroughStack?(classes: readonly string[] | null): Promise<void>;
+  deleteRegionsThroughStack?(classes: readonly string[] | null, also?: () => void): Promise<void>;
   /** Start an undo step that changes the class list too (call it before the change). */
   beginClassStep?(): void;
   /**

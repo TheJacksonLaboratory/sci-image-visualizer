@@ -730,6 +730,7 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
     for (const [z, regions] of slices) admitted.set(z, this.normalizeSlice(regions, z));
     this.history.closeStep(); // a run's result is a step of its own
     this.recordUndoSnapshot();
+    this.history.closeStep(); // the next edit is not part of it
     this.stackEdit++;
     this.scope.replaceSlices(admitted);
     this.regions = (admitted.get(shown) ?? []).slice();
@@ -1429,13 +1430,23 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
   /**
    * Delete every region of these classes (null: every region) on every slice of the stack, the
    * region sources' features too, as one undo step: their volumes. Profile lines are kept. Outside
-   * a stack, the slice's.
+   * a stack, the slice's. Only what is there when this is called goes: the sources can take a while
+   * to read, and a region drawn or given one of the classes meanwhile stays. `also` runs once they
+   * are deleted, its edits in the same undo step.
    */
-  async deleteThroughStack(classes: readonly string[] | null): Promise<void> {
+  async deleteThroughStack(classes: readonly string[] | null, also?: () => void): Promise<void> {
     const image = this.scope.activeImage;
     const { stackMode } = this.scope;
     const slice = this.sourceSlice;
     const { sourcesVersion } = this;
+    const wanted = classes && new Set(classes);
+    const matches = (r: Region) => !r.isProfile?.() && (!wanted || (!!r.label && wanted.has(r.label)));
+    const targets = new Map(
+      [...new Map(this.scope.slices()).set(slice, this.regions)].map(([z, regions]) => [
+        z,
+        new Set(regions.filter(matches).map((r) => r.id)),
+      ]),
+    );
     const fromSources = await this.sourceFeatures(classes);
     // Another image, slice or source came up while the sources were read: not what was asked.
     if (
@@ -1446,27 +1457,41 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
     ) {
       throw new Error('The image or slice changed before the regions were deleted; nothing was deleted.');
     }
-    const wanted = classes && new Set(classes);
-    const kept = (r: Region) => !!r.isProfile?.() || !(wanted ? r.label && wanted.has(r.label) : true);
+    const remaining = (z: number, regions: Region[]) => {
+      const ids = targets.get(z);
+      const features = new Set(fromSources.get(z)); // one selected meanwhile is a region by now
+      return regions.filter(
+        (r) => !matches(r) || !(ids?.has(r.id) || (r.sourceId !== undefined && features.has(r.sourceId))),
+      );
+    };
 
-    this.history.closeStep(); // a deletion is a step of its own
-    this.recordUndoSnapshot();
-    this.stackEdit++;
-    this.scope.replaceSlices(new Map([...this.scope.slices()].map(([z, regions]) => [z, regions.filter(kept)])));
-    this.regions = this.regions.filter(kept);
-    for (const [z, ids] of fromSources) {
-      const taken = new Set([...this.sources.taken(image, z), ...ids]);
-      if (z === slice) this.setTaken(taken);
-      else this.sources.setTaken(image, z, taken);
+    this.beginGesture(); // a step of its own, apart from the edits just before and after
+    try {
+      this.recordUndoSnapshot();
+      this.stackEdit++;
+      this.scope.replaceSlices(
+        new Map([...this.scope.slices()].map(([z, regions]) => [z, remaining(z, regions)])),
+      );
+      this.regions = remaining(slice, this.regions);
+      for (const [z, ids] of fromSources) {
+        const taken = new Set([...this.sources.taken(image, z), ...ids]);
+        if (z === slice) this.setTaken(taken);
+        else this.sources.setTaken(image, z, taken);
+      }
+      this.syncCache();
+      this.emitSelection();
+      this.emit();
+      also?.();
+    } finally {
+      this.endGesture();
     }
-    this.syncCache();
-    this.emitSelection();
-    this.emit();
   }
 
-  /** The ids of these classes' features (null: every class's) still in the region sources, by slice. */
+  /** The ids of these classes' features (null: every class's) in the region sources, by slice, as
+   *  they are when this is called: one taken while the sources are read is still listed. */
   private async sourceFeatures(classes: readonly string[] | null): Promise<Map<number, string[]>> {
     const image = this.scope.activeImage;
+    const taken = this.sources.takenBySlice(image);
     const out = new Map<number, string[]>();
     const slices = new Set(this.sources.slicesWithSource(image));
     if (this.sources.hasPlanesSource(image)) {
@@ -1480,7 +1505,7 @@ export class RegionStore implements IRegionStore, IRegionEditApi, IRegionSourceA
         offset: 0,
         limit: Number.MAX_SAFE_INTEGER,
         ...(classes ? { classes } : {}),
-        exclude: Array.from(this.sources.taken(image, z)),
+        exclude: Array.from(taken.get(z) ?? []),
       });
       if (rows.length)
         out.set(

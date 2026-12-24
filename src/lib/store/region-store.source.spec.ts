@@ -792,6 +792,80 @@ describe('RegionStore region sources', () => {
       expect(view?.taken.size).toBe(0);
     });
 
+    it('keeps the next edit out of its undo step', async () => {
+      store.enterStackMode(stack(), 1);
+      const before = labels();
+      await store.deleteThroughStack(['A']);
+      store.addRegion(drawn('C', 40)); // within the undo history's coalescing window
+      store.undo();
+      expect(labels()).toEqual(['0:B', '2:B']); // C alone
+      store.undo();
+      expect(labels()).toEqual(before);
+    });
+
+    it('takes the edits of `also` into its undo step', async () => {
+      store.enterStackMode(stack(), 0);
+      const before = labels();
+      const b = store.getRegions().find((r) => r.label === 'B')!;
+      await store.deleteThroughStack(['A'], () => store.removeRegion(b.id));
+      expect(labels()).toEqual(['2:B']);
+      store.undo();
+      expect(labels()).toEqual(before);
+      expect(store.canUndo()).toBe(false);
+    });
+
+    describe('while the sources are read', () => {
+      let answer: () => void;
+
+      /** Slice 0 shown, its source holding a0 and b0, answering only once `answer` is called. */
+      async function slowSource() {
+        const source = tableSource([feature('a0', 60), feature('b0', 80, 'B')]);
+        const { getIndex } = source;
+        const ready = new Promise<void>((r) => (answer = r));
+        source.getIndex = async (z, q) => {
+          await ready;
+          return getIndex(z, q);
+        };
+        store.enterStackMode(stack(), 0);
+        store.attachRegionSource(source, { slice: 0 });
+        await flush();
+      }
+
+      it.each([[['A']], [null]])('keeps a region drawn meanwhile (classes: %j)', async (classes) => {
+        await slowSource();
+        const pending = store.deleteThroughStack(classes);
+        const added = store.addRegion(drawn('A', 40));
+        answer();
+        await pending;
+        expect(store.getRegions().filter((r) => r.label === 'A')).toEqual([
+          expect.objectContaining({ id: added }),
+        ]);
+        expect(labels()).toEqual(classes ? ['0:B', '0:A', '2:B'] : ['0:A']);
+        store.undo();
+        expect(labels()).toEqual(['0:A', '0:B', '0:A', '1:A', '2:A', '2:B']); // the drawn one still there
+      });
+
+      it('keeps a region given another class meanwhile', async () => {
+        await slowSource();
+        const pending = store.deleteThroughStack(['A']);
+        store.setRegions(
+          store.getRegions().map((r) => (r.label === 'A' ? Object.assign(new Region(), r, { label: 'C' }) : r)),
+        );
+        answer();
+        await pending;
+        expect(labels()).toEqual(['0:C', '0:B', '2:B']);
+      });
+
+      it('deletes a feature that was selected, so made a region, meanwhile', async () => {
+        await slowSource();
+        const pending = store.deleteThroughStack(['A']);
+        await store.takeSourceFeatures(['a0', 'b0']);
+        answer();
+        await pending;
+        expect(labels()).toEqual(['0:B', '0:B', '2:B']);
+      });
+    });
+
     it('deletes nothing when another slice came up while the sources were read', async () => {
       store.enterStackMode(stack(), 0);
       const pending = store.deleteThroughStack(['A']);

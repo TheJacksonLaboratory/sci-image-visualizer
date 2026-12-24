@@ -78,6 +78,7 @@ file was added.
   volume of its class, but only its region on the slice shown was deleted, and the surface was rebuilt from the
   others. The row's bin, **Delete selected**, **Delete all regions**, the toolbar's bin and the Delete key now delete
   the volume. With the slice pane open, the toolbar's bin and the Delete key still delete from the slice alone.
+  A region drawn while a large region set is still being read for the deletion is kept.
 - **Undo and redo reach every region edit on a stack.** Showing another slice, or a segmentation or object
   classification through the stack, emptied the undo history. It now holds every slice, a run through the stack is
   one step, and undoing an edit made on another slice shows that slice. Deleting, recolouring or renaming a class,

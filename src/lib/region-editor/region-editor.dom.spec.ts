@@ -83,7 +83,8 @@ describe('RegionEditorComponent (DOM)', () => {
       getImageMeta: () => of([{ mppX: 0.5, mppY: 0.5 }]),
       getAnnotationRegions: () => store.getRegions().filter((r) => !r.isProfile()),
       getSliceAnnotationRegions: () => store.getSliceRegions(),
-      deleteRegionsThroughStack: (classes: readonly string[] | null) => store.deleteThroughStack(classes),
+      deleteRegionsThroughStack: (classes: readonly string[] | null, also?: () => void) =>
+        store.deleteThroughStack(classes, also),
       beginClassStep: () => store.recordClassStep(),
       getRegionClasses3d$: () => shown3d$,
       showRegionClasses3d: async (groups: Array<{ key: string; classes: string[] }>) => shown3d$.next(groups),

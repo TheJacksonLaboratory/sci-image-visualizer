@@ -1423,6 +1423,10 @@ describe('RegionStore', () => {
       expect(store.getRegions()).toHaveLength(1);
       expect(store.getDisplaySlice()).toBe(1);
       expect(store.getStackSaveLayout()).toBe('per-slice-file');
+      const after = store.getSliceRegions();
+      store.addRegion(rectRegion(3, 3, 5, 5)); // right after: a step of its own
+      store.undo();
+      expect(store.getSliceRegions()).toEqual(after);
       store.undo();
       expect(store.getSliceRegions()).toEqual(before);
     });

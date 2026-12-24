@@ -1000,12 +1000,13 @@ export class RegionEditorComponent implements OnInit, OnDestroy {
     alsoHere: readonly Region[] = [],
   ): Promise<void> {
     try {
-      await this.regionApi.deleteRegionsThroughStack?.(classes);
+      await this.regionApi.deleteRegionsThroughStack?.(classes, () => {
+        if (alsoHere.length) this.deleteRowsOnSlice(alsoHere);
+      });
     } catch (err) {
       this.toast('error', 'Could not delete the regions', `${(err as Error)?.message ?? err}`);
       return;
     }
-    if (alsoHere.length) this.deleteRowsOnSlice(alsoHere);
     this.selectedRegions = this.selectedRegions.filter((r) => classes && !(r.label && classes.includes(r.label)));
     this.clampPaginatorFirst();
     this.onSelectionChanged();

@@ -1333,8 +1333,8 @@ export class RoutingVisualizerService implements IVisualizer, IRegionEditorApi, 
   beginClassStep(): void {
     this.regionStore.recordClassStep();
   }
-  deleteRegionsThroughStack(classes: readonly string[] | null): Promise<void> {
-    return this.regionStore.deleteThroughStack(classes);
+  deleteRegionsThroughStack(classes: readonly string[] | null, also?: () => void): Promise<void> {
+    return this.regionStore.deleteThroughStack(classes, also);
   }
   getRegionStyle$(): Observable<RegionStyle> {
     return this.regionStore.getRegionStyle$();
