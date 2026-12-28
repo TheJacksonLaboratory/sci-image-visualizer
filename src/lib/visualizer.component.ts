@@ -1069,6 +1069,7 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
   @ViewChild(ChannelHistogramComponent) private channelHistogram?: ChannelHistogramComponent;
   @ViewChild(SpatialControlsComponent) private spatialControls?: SpatialControlsComponent;
   @ViewChild('regionEditorPanel') private regionEditorPanel?: VizPanelComponent;
+  @ViewChild('toolDialogPanel') private toolDialogPanel?: VizPanelComponent;
 
   /** Open the Channels & Histogram panel, or bring it to the front (toolbar button). */
   protected openChannelHistogram() {
@@ -1449,9 +1450,10 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
 
   // ── dialog tools (TOOLBAR_TOOLS, kind: 'dialog') ─────────────────────────
 
-  /** The toolbar button: open the tool's dialog, or close it if it is open. */
-  protected toggleDialogTool(id: string): void {
-    this.contributions.toggleDialogTool(id);
+  /** Open the tool's dialog, or bring it to the front (toolbar button). */
+  protected openDialogTool(id: string): void {
+    if (this.openDialogToolId === id) this.toolDialogPanel?.reveal();
+    else this.contributions.openDialogTool(id);
   }
 
   /** Close the open dialog tool: its body is torn down, then its session ends. */

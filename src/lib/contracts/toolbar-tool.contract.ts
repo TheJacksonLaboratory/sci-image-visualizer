@@ -226,7 +226,7 @@ export type ToolDialogSession = PlotModeSession;
 /**
  * A toolbar tool that opens a dialog instead of running once (see DIALOG TOOLS
  * above). Clicking its button opens the dialog and starts a session; clicking it
- * again, or closing the dialog, ends it.
+ * again brings the dialog to the front. Closing the dialog ends the session.
  *
  * The session is bound to the Image view on screen. When that view is re-rendered
  * (another image, another slice) the session ends and, with the dialog still

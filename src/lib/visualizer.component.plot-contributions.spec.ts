@@ -834,7 +834,7 @@ describe('dialog tools (TOOLBAR_TOOLS, kind: dialog)', () => {
     const h = harness(undefined, mockViewport(), [d.tool]);
     h.imageInfo$.next(infoFor('a.tif'));
     h.finish();
-    h.component['toggleDialogTool']('dianne');
+    h.component['openDialogTool']('dianne');
     const attachHost = () => {
       const host = h.component['toolDialog']?.host;
       if (host) document.body.appendChild(host);
@@ -916,19 +916,22 @@ describe('dialog tools (TOOLBAR_TOOLS, kind: dialog)', () => {
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('teardown threw'), expect.any(Error));
   });
 
-  it('clicking again closes it: body torn down, then the session ends, once', () => {
-    const { component, sessions } = opened();
-    events = [];
-    component['toggleDialogTool']('dianne');
-    expect(events).toEqual(['teardown', 'deactivate']);
-    expect(sessions[0].deactivate).toHaveBeenCalledTimes(1);
-    expect(component['openDialogToolId']).toBeNull();
-    expect(component['toolDialog']).toBeNull();
+  it('clicking again brings it to the front and keeps the session', () => {
+    const { component, tool, sessions } = opened();
+    const reveal = jest.fn();
+    component['toolDialogPanel'] = { reveal } as unknown as (typeof component)['toolDialogPanel'];
+    component['openDialogTool']('dianne');
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(tool.activate).toHaveBeenCalledTimes(1);
+    expect(sessions[0].deactivate).not.toHaveBeenCalled();
+    expect(component['openDialogToolId']).toBe('dianne');
   });
 
-  it('closing the dialog (X) ends the session', () => {
+  it('closing the dialog (X) tears the body down, then ends the session, once', () => {
     const { component, sessions } = opened();
+    events = [];
     component['closeDialogTool']();
+    expect(events).toEqual(['teardown', 'deactivate']);
     expect(sessions[0].deactivate).toHaveBeenCalledTimes(1);
     expect(component['toolDialog']).toBeNull();
   });
@@ -961,7 +964,7 @@ describe('dialog tools (TOOLBAR_TOOLS, kind: dialog)', () => {
     h.plot.getToolViewport = jest.fn(() => viewport);
     h.imageInfo$.next(infoFor('a.tif'));
     h.finish();
-    h.component['toggleDialogTool']('dianne');
+    h.component['openDialogTool']('dianne');
     expect(h.plot.getToolViewport).toHaveBeenCalled();
     h.component.onSelectPlotType(PlotType.HEATMAP);
     expect(h.component['openDialogToolId']).toBe('dianne'); // still open
@@ -990,7 +993,7 @@ describe('dialog tools (TOOLBAR_TOOLS, kind: dialog)', () => {
     const h = harness(undefined, null, [d.tool]);
     h.imageInfo$.next(infoFor('a.tif'));
     h.finish();
-    h.component['toggleDialogTool']('dianne');
+    h.component['openDialogTool']('dianne');
     expect(d.tool.activate).not.toHaveBeenCalled();
     expect(h.component['openDialogToolId']).toBeNull();
   });
@@ -1054,7 +1057,7 @@ describe('dialog tools — rendering', () => {
       const component = fixture.componentInstance;
       imageInfo$.next(infoFor('a.tif'));
       orchestratorHosts[orchestratorHosts.length - 1].finished(false);
-      component['toggleDialogTool']('dianne');
+      component['openDialogTool']('dianne');
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
@@ -1068,6 +1071,12 @@ describe('dialog tools — rendering', () => {
       expect(document.body.querySelector(`.p-dialog-${side} .tool-dialog`)).toBe(dialog);
       expect(dialog?.textContent).toContain('Digital Pathology - DIANNE');
       expect(dialog?.querySelector('.tool-dialog-slot .dialog-body')?.textContent).toBe('hi');
+
+      // The button again: the rendered panel comes to the front, still open.
+      const reveal = jest.spyOn(component['toolDialogPanel']!, 'reveal');
+      component['openDialogTool']('dianne');
+      expect(reveal).toHaveBeenCalledTimes(1);
+      expect(teardown).not.toHaveBeenCalled();
 
       component['closeDialogTool']();
       fixture.detectChanges();

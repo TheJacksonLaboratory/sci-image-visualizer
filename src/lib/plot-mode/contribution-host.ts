@@ -140,12 +140,9 @@ export class ContributionHost {
     this.endSessions();
   }
 
-  /** The toolbar button: open the tool's dialog, or close it if it is open. */
-  toggleDialogTool(id: string): void {
-    if (this.openDialogToolId === id) {
-      this.closeDialogTool();
-      return;
-    }
+  /** Open the tool's dialog in place of any other's; one already open keeps its session. */
+  openDialogTool(id: string): void {
+    if (this.openDialogToolId === id) return;
     this.closeDialogTool();
     if (!this.dialogTools.some((t) => t.id === id)) return;
     this.openDialogToolId = id;

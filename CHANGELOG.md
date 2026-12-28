@@ -21,6 +21,8 @@ file was added.
 
 - The toolbar buttons of Channels & Histogram, the Region Editor and Spatial omics bring their panel to the front
   when it is already open.
+- So do **Cell Segmentation**'s button and those of contributed dialog tools. A second click used to close the
+  dialog; close it with its ✕ instead. These buttons are no longer highlighted while their dialog is open.
 
 ## [0.26.0] — 2026-12-24
 

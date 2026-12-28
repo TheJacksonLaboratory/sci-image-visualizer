@@ -6,7 +6,7 @@
 
     <!-- Contributed dialog tools (TOOLBAR_TOOLS, kind: 'dialog'): app-level actions
     like the host's own buttons above, so they sit right beside them. Image view
-    only, the view their dialog draws over. Highlighted while the dialog is open. -->
+    only, the view their dialog draws over. -->
     @if (isImageView) {
       @for (tool of dialogTools; track trackToolById($index, tool)) {
         @if (!tool.regionViews) {
@@ -255,24 +255,18 @@
   </div>
 </p-toolbar>
 
-<!-- A dialog tool's button, highlighted while its dialog is open. -->
+<!-- A dialog tool's button: opens its dialog, or brings it to the front. -->
 <ng-template #dialogTool let-tool>
   <p-button
     size="small"
-    [text]="openDialogToolId !== tool.id"
+    [text]="true"
     [pTooltip]="tool.tooltip"
     tooltipPosition="bottom"
     [ariaLabel]="tool.label"
-    [attr.aria-pressed]="openDialogToolId === tool.id"
-    (onClick)="toggleDialogTool.emit(tool.id)"
+    (onClick)="openDialogTool.emit(tool.id)"
   >
     @if (tool.icon.src) {
-      <img
-        [src]="tool.icon.src"
-        style="width: 1rem"
-        [alt]="tool.label"
-        [class]="openDialogToolId === tool.id ? 'toolbar-icon-active' : 'toolbar-icon-dark'"
-      />
+      <img [src]="tool.icon.src" class="toolbar-icon-dark" style="width: 1rem" [alt]="tool.label" />
     }
     @if (tool.icon.pi) {
       <i class="pi {{ tool.icon.pi }}"></i>

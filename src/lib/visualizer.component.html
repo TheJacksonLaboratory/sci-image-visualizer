@@ -72,8 +72,7 @@ it into a floating, movable window (frees the top row for the image). -->
     [brushSize]="brushSize"
     [contributedTools]="contributedTools"
     [dialogTools]="dialogTools"
-    [openDialogToolId]="openDialogToolId"
-    (toggleDialogTool)="toggleDialogTool($event)"
+    (openDialogTool)="openDialogTool($event)"
     [toolModelIds]="toolParams.toolModelIds"
     [vertexEraserRadius]="vertexEraserRadius"
     [canUndo]="regionActions.canUndo"
@@ -289,6 +288,7 @@ tool renders its body into a host element attached to the slot below (see
 toolDialogSlot); closing the dialog ends the tool's session. -->
 @if (toolDialog; as dlg) {
   <viz-panel
+    #toolDialogPanel
     [kind]="'dialog-tool:' + openDialogToolId"
     [title]="dlg.title"
     [visible]="true"

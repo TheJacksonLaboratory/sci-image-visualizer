@@ -43,7 +43,8 @@ providers: [{ provide: TOOLBAR_TOOLS, useValue: myTool, multi: true }];
 
 **Lifecycle:**
 
-- Clicking the button again, or closing the dialog, tears the body down and then
+- Clicking the button again brings the dialog to the front; the session carries on.
+- Closing the dialog, or opening another dialog tool, tears the body down and then
   calls `session.deactivate()`, exactly once.
 - Re-rendering the Image view (another image or slice) ends the session. The
   dialog stays open, and a fresh session starts on the new view.

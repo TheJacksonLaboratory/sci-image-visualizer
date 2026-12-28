@@ -248,8 +248,7 @@ describe('ToolbarComponent — dialog tools', () => {
     template: ` <plotting-toolbar
       [selectedPlotType]="type"
       [dialogTools]="dialogTools"
-      [openDialogToolId]="openId"
-      (toggleDialogTool)="toggled.push($event)"
+      (openDialogTool)="opened.push($event)"
     >
       <button class="host-pipeline">pipeline</button>
     </plotting-toolbar>`,
@@ -258,8 +257,7 @@ describe('ToolbarComponent — dialog tools', () => {
   })
   class HostComponent {
     type: PlotTypeId = PlotType.IMAGE;
-    openId: string | null = null;
-    toggled: string[] = [];
+    opened: string[] = [];
     dialogTools: ToolbarDialogToolContribution[] = [
       {
         kind: 'dialog',
@@ -274,8 +272,8 @@ describe('ToolbarComponent — dialog tools', () => {
   }
 
   let fixture: ComponentFixture<HostComponent>;
-  // Only a dialog tool's button carries aria-pressed.
-  const button = (): HTMLElement | null => fixture.nativeElement.querySelector('p-button[aria-pressed]');
+  const button = (): HTMLElement | null =>
+    fixture.nativeElement.querySelector('i.pi-pencil')?.closest('p-button') ?? null;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -309,13 +307,9 @@ describe('ToolbarComponent — dialog tools', () => {
     expect(button()).toBeNull();
   });
 
-  it('marks it pressed while its dialog is open, and emits its id on click', () => {
-    expect(button()!.getAttribute('aria-pressed')).toBe('false');
-    fixture.componentInstance.openId = 'dianne';
-    fixture.detectChanges();
-    expect(button()!.getAttribute('aria-pressed')).toBe('true');
-
+  it('emits its id on click, and is not a toggle', () => {
+    expect(button()!.hasAttribute('aria-pressed')).toBe(false);
     button()!.dispatchEvent(new CustomEvent('onClick'));
-    expect(fixture.componentInstance.toggled).toEqual(['dianne']);
+    expect(fixture.componentInstance.opened).toEqual(['dianne']);
   });
 });
