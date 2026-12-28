@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { CommonModule } from '@angular/common';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { DialogModule } from 'primeng/dialog';
+import { VizPanelComponent } from './panels/viz-panel.component';
 import { MessageService } from 'primeng/api';
 
 // Capture the RenderOrchestrator host config so a test can land a render
@@ -203,7 +204,7 @@ afterEach(() => jest.restoreAllMocks());
  *  the panels, the other PrimeNG elements) stays an unknown element. */
 function shallowVisualizer(): void {
   TestBed.overrideComponent(VisualizerComponent, {
-    set: { imports: [CommonModule, DialogModule], schemas: [NO_ERRORS_SCHEMA] },
+    set: { imports: [CommonModule, DialogModule, VizPanelComponent], schemas: [NO_ERRORS_SCHEMA] },
   });
 }
 

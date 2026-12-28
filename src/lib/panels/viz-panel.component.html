@@ -1,0 +1,33 @@
+<!-- One slot, used by whichever branch renders: with a slot in each, Angular would project
+the content into only one of them. -->
+<ng-template #content><ng-content></ng-content></ng-template>
+
+@if (port) {
+  @if (visible()) {
+    <div #body class="viz-panel-body" [class]="styleClass()" [style]="contentStyle()">
+      <ng-container [ngTemplateOutlet]="content"></ng-container>
+    </div>
+  }
+} @else {
+  <p-dialog
+    vizFrontOnClick
+    [header]="title()"
+    [visible]="visible()"
+    (visibleChange)="visibleChange.emit($event)"
+    [modal]="false"
+    [closable]="closable()"
+    [resizable]="true"
+    [draggable]="true"
+    [maximizable]="maximizable()"
+    [appendTo]="appendTo()"
+    [position]="position()"
+    [style]="dialogStyle()"
+    [contentStyle]="contentStyle()"
+    [breakpoints]="breakpoints()"
+    [styleClass]="styleClass()"
+    (onShow)="shown.emit()"
+    (onResizeEnd)="resizeEnd.emit()"
+  >
+    <ng-container [ngTemplateOutlet]="content"></ng-container>
+  </p-dialog>
+}

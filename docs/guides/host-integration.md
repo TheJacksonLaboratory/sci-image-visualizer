@@ -115,6 +115,7 @@ tokens, which you provide at the root or on the component that embeds
 | `REGION_IO_PORT`          | for `<region-editor>` | Saving and checking ROI GeoJSON files                                                                     |
 | `VIZ_CONFIG`              | yes                   | `{ slideCropServer, regionEditorWidthSelector?, useNapariRenderer? }`                                     |
 | `PREFERENCES_PORT`        | no                    | Persists class presets                                                                                    |
+| `PANEL_DOCK_PORT`         | no                    | Places the viewer's modeless panels in your own layout; see below                                         |
 | `SPATIAL_DATA_PORT`       | no                    | Spatial-omics datasets; see [spatial-omics.md](./spatial-omics.md)                                        |
 | `CELL_SEGMENTER`          | no                    | Override the automatic segmenter (defaults to `CellposeSegmenterService`)                                 |
 | `TOOLBAR_TOOLS`           | no                    | Contributed tools; see [dialog-tools.md](./dialog-tools.md)                                               |
@@ -146,13 +147,25 @@ import {
 export class ViewerPageComponent {}
 ```
 
+### Docking the panels
+
+Channels & Histogram, the Region Editor, Spatial omics, contributed plot modes' panels and dialog tools are
+floating dialogs by default. Provide `PANEL_DOCK_PORT` to place them yourself, as tabs for example: the library
+calls `dock(panel)` with a live DOM element, and your layout moves it around. Call `panel.setActive(true)` once the
+element is on screen (charts are drawn then) and `panel.close()` when the user closes it.
+
+`examples/browser-image/dockview-panel-dock.ts` is a complete host over [dockview](https://dockview.dev/); see it
+with `npm run start:example` and `?dock=1`. The reasons behind it are in
+[dockable-panels-design.md](../design/dockable-panels-design.md).
+
 ### A second, isolated viewer
 
 The services behind the viewer are root singletons, so every `<visualizer>` in
 the app shares regions, image and display state by default. A view that needs
 its own state, such as a modal over the main viewer, spreads
 `...provideVisualization()` into its component `providers` together with its
-own ports.
+own ports. If the app docks panels, give that view `{ provide: PANEL_DOCK_PORT, useValue: null }`, or its
+panels open in the main layout, behind the modal.
 
 ## 6. Components
 

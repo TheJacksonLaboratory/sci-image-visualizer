@@ -1,3 +1,7 @@
+// What the `::ng-deep` rules hang from. A component whose content a host can dock elsewhere in
+// the document sets it to a class around that content, since `:host` is then no ancestor of it.
+$scope: ':host' !default;
+
 // Shared look of the spatial-omics dialog and its child panels.
 //
 // Each panel is its own component with emulated encapsulation, so the rules every panel
@@ -43,11 +47,11 @@
   }
 }
 
-:host ::ng-deep .sc-row p-slider .p-slider {
+#{$scope} ::ng-deep .sc-row p-slider .p-slider {
   width: 100%;
 }
-:host ::ng-deep .sc-row p-select .p-select,
-:host ::ng-deep .sc-row p-treeSelect .p-treeselect {
+#{$scope} ::ng-deep .sc-row p-select .p-select,
+#{$scope} ::ng-deep .sc-row p-treeSelect .p-treeselect {
   width: 100%;
 }
 
@@ -92,10 +96,10 @@
   white-space: nowrap;
 }
 
-:host ::ng-deep .sc-full,
-:host ::ng-deep .sc-full .p-select,
-:host ::ng-deep .sc-full .p-autocomplete,
-:host ::ng-deep .sc-full input {
+#{$scope} ::ng-deep .sc-full,
+#{$scope} ::ng-deep .sc-full .p-select,
+#{$scope} ::ng-deep .sc-full .p-autocomplete,
+#{$scope} ::ng-deep .sc-full input {
   width: 100%;
 }
 
@@ -197,7 +201,7 @@
   border-left: 2px solid var(--p-content-border-color, #dee2e6);
 }
 
-:host ::ng-deep .sc-buttons .p-button {
+#{$scope} ::ng-deep .sc-buttons .p-button {
   padding: 0.35rem 0.75rem;
   font-size: 0.85rem;
 }
@@ -210,20 +214,20 @@
     flex: 1 1 0;
     min-width: 0;
   }
-  :host ::ng-deep & .sc-variant {
+  #{$scope} ::ng-deep & .sc-variant {
     width: 6.5rem;
   }
 }
-:host ::ng-deep .sc-row-picker p-multiselect .p-multiselect {
+#{$scope} ::ng-deep .sc-row-picker p-multiselect .p-multiselect {
   width: 100%;
 }
-:host ::ng-deep .sc-row-picker p-select:has(.sc-variant) {
+#{$scope} ::ng-deep .sc-row-picker p-select:has(.sc-variant) {
   flex: 0 0 6.5rem;
 }
-:host ::ng-deep .sc-row-picker p-treeselect:has(.sc-palette) {
+#{$scope} ::ng-deep .sc-row-picker p-treeselect:has(.sc-palette) {
   flex: 0 0 3rem;
 }
-:host ::ng-deep .sc-palette .p-treeselect-label {
+#{$scope} ::ng-deep .sc-palette .p-treeselect-label {
   width: 0;
   padding: 0;
 }
@@ -263,7 +267,7 @@
   cursor: pointer;
 }
 
-:host ::ng-deep .sc-group-heading {
+#{$scope} ::ng-deep .sc-group-heading {
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -326,7 +330,7 @@
   fill: currentColor;
 }
 
-:host ::ng-deep .sc-glyph-pick .p-select-label {
+#{$scope} ::ng-deep .sc-glyph-pick .p-select-label {
   padding: 0.2rem 0.4rem;
 }
 
@@ -347,13 +351,13 @@
     min-width: 0;
   }
 }
-:host ::ng-deep .sc-num {
+#{$scope} ::ng-deep .sc-num {
   width: 4.5rem;
   padding: 0.3rem 0.4rem;
   text-align: center;
 }
-:host ::ng-deep .sc-row-number p-inputnumber,
-:host ::ng-deep .sc-row-range p-inputnumber {
+#{$scope} ::ng-deep .sc-row-number p-inputnumber,
+#{$scope} ::ng-deep .sc-row-range p-inputnumber {
   flex: 0 0 auto;
 }
 

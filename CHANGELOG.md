@@ -9,6 +9,19 @@ file was added.
 
 ## [Unreleased]
 
+### Added
+
+- **Dockable panels** (#112): a host can place the viewer's modeless panels in its own layout, as tabs, split panes or
+  floating windows, by providing the new optional `PANEL_DOCK_PORT`. It covers Channels & Histogram, the Region
+  Editor, Spatial omics and its chart windows, contributed plot modes' panels and dialog tools. The host gets a
+  plain DOM element per panel (`DockablePanel`). Without the port the panels are floating dialogs, as before.
+- Example: `?dock=1` docks the panels with dockview.
+
+### Changed
+
+- The toolbar buttons of Channels & Histogram, the Region Editor and Spatial omics bring their panel to the front
+  when it is already open.
+
 ## [0.26.0] — 2026-12-24
 
 ### Added

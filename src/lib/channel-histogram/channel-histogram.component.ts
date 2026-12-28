@@ -8,6 +8,7 @@ import {
   Input,
   OnDestroy,
   OnInit,
+  ViewChild,
   Output,
   inject,
   NgZone,
@@ -20,8 +21,7 @@ import { Subscription } from 'rxjs';
 import { SharedModule, TreeNode } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
-import { DialogModule } from 'primeng/dialog';
-import { DialogFrontOnClickDirective } from '../visualizer/dialog-front-on-click.directive';
+import { VizPanelComponent } from '../panels/viz-panel.component';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { SliderModule } from 'primeng/slider';
 import { TableModule } from 'primeng/table';
@@ -85,8 +85,7 @@ const BUSY_SPINNER_MS = 200;
     SharedModule,
     ButtonModule,
     CheckboxModule,
-    DialogModule,
-    DialogFrontOnClickDirective,
+    VizPanelComponent,
     InputNumberModule,
     SliderModule,
     TableModule,
@@ -242,13 +241,20 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     }
   }
 
+  @ViewChild(VizPanelComponent) private panel?: VizPanelComponent;
+
+  /** Bring the open panel to the front. */
+  reveal(): void {
+    this.panel?.reveal();
+  }
+
   protected onVisibleChange(v: boolean): void {
     this.visible = v;
     this.visibleChange.emit(v);
     if (!v) this.teardownResize();
   }
 
-  /** p-dialog (onShow): the plot div now exists, so draw the histogram and keep
+  /** The panel is on screen: the plot div now exists, so draw the histogram and keep
    *  it sized to the dialog (which is resizable) via a ResizeObserver. */
   protected onShow(): void {
     this.histRetries = 0;

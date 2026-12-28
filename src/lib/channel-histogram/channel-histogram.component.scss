@@ -142,11 +142,11 @@
 }
 
 // The inputNumber inside the rows should fill its narrow column.
-:host ::ng-deep .ch-num .p-inputnumber-input {
+.ch-body ::ng-deep .ch-num .p-inputnumber-input {
   width: 100%;
 }
 // The slider track must fill the (now flex) host element.
-:host ::ng-deep .ch-row p-slider .p-slider {
+.ch-body ::ng-deep .ch-row p-slider .p-slider {
   width: 100%;
 }
 

@@ -18,8 +18,7 @@ import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { SliderModule } from 'primeng/slider';
-import { DialogModule } from 'primeng/dialog';
-import { DialogFrontOnClickDirective } from '../visualizer/dialog-front-on-click.directive';
+import { VizPanelComponent } from '../panels/viz-panel.component';
 import { TooltipModule } from 'primeng/tooltip';
 import { combineLatest } from 'rxjs';
 
@@ -71,8 +70,7 @@ let controlsInstanceSeq = 0;
     ButtonModule,
     CheckboxModule,
     SliderModule,
-    DialogModule,
-    DialogFrontOnClickDirective,
+    VizPanelComponent,
     TooltipModule,
     SpatialCellsPanelComponent,
     SpatialTranscriptsPanelComponent,
@@ -98,6 +96,13 @@ export class SpatialControlsComponent implements OnInit {
    */
   protected onResizeEnd(): void {
     this.charts?.resize();
+  }
+
+  @ViewChild(VizPanelComponent) private panel?: VizPanelComponent;
+
+  /** Bring the open panel to the front. */
+  reveal(): void {
+    this.panel?.reveal();
   }
 
   /** Dialog visibility, two-way bound so a toolbar button can open it. */

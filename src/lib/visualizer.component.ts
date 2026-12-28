@@ -102,6 +102,7 @@ import { SpatialDatasetBinder } from './visualizer/spatial-dataset-binder';
 import { SpatialRegionSetLink } from './visualizer/spatial-region-set';
 import { ToolbarComponent } from './toolbar/toolbar.component';
 import { RegionEditorComponent } from './region-editor/region-editor.component';
+import { VizPanelComponent } from './panels/viz-panel.component';
 import { ChannelHistogramComponent } from './channel-histogram/channel-histogram.component';
 import { SpatialControlsComponent } from './spatial-controls/spatial-controls.component';
 
@@ -133,6 +134,7 @@ let plotInstanceSeq = 0;
     ContextMenuModule,
     DialogModule,
     DialogFrontOnClickDirective,
+    VizPanelComponent,
     SelectModule,
     InputNumberModule,
     ProgressBarModule,
@@ -1063,13 +1065,20 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     return options ? this.plotService.getRegionPolygons(options) : this.plotService.getRegionPolygons();
   }
 
-  /** Open the Channels & Histogram dialog (toolbar button). */
+  // The panels, so a second press of a toolbar button brings an open one to the front.
+  @ViewChild(ChannelHistogramComponent) private channelHistogram?: ChannelHistogramComponent;
+  @ViewChild(SpatialControlsComponent) private spatialControls?: SpatialControlsComponent;
+  @ViewChild('regionEditorPanel') private regionEditorPanel?: VizPanelComponent;
+
+  /** Open the Channels & Histogram panel, or bring it to the front (toolbar button). */
   protected openChannelHistogram() {
+    if (this.showChannelHistogram) this.channelHistogram?.reveal();
     this.showChannelHistogram = true;
   }
 
   /** Open the spatial-omics controls: the toolbar button, and each dataset opened. */
   protected openSpatialControls(): void {
+    if (this.showSpatialControls) this.spatialControls?.reveal();
     this.showSpatialControls = true;
     this.changed();
   }
@@ -1078,6 +1087,10 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
    *  this plotting instance through the root RegionStore singleton, so it works
    *  the same as the former right-panel Regions tab. */
   protected openRegionEditor() {
+    if (this.showRegionEditor) {
+      this.regionEditorPanel?.reveal();
+      return;
+    }
     // Size the dialog to match the host's configured element (e.g. the app's
     // right panel) at open time. Measured once — it intentionally does not
     // track later browser/split resizes. Falls back to a quarter of the page

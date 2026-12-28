@@ -1,6 +1,5 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
-import { DialogModule } from 'primeng/dialog';
-import { DialogFrontOnClickDirective } from '../../../visualizer/dialog-front-on-click.directive';
+import { VizPanelComponent } from '../../../panels/viz-panel.component';
 
 /**
  * The detached chart window: a non-modal, draggable, resizable dialog beside the
@@ -12,7 +11,7 @@ import { DialogFrontOnClickDirective } from '../../../visualizer/dialog-front-on
  */
 @Component({
   selector: 'spatial-chart-window',
-  imports: [DialogModule, DialogFrontOnClickDirective],
+  imports: [VizPanelComponent],
   templateUrl: './spatial-chart-window.component.html',
   styleUrls: ['./spatial-chart-window.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
