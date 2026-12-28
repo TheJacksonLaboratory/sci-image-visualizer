@@ -1,7 +1,16 @@
 import { Injectable, NgZone, OnDestroy, inject } from '@angular/core';
-import { DockviewApi, IContentRenderer, createDockview, themeLight } from 'dockview';
+import {
+  DockviewApi,
+  IContentRenderer,
+  IDockviewPanel,
+  ITabRenderer,
+  TabPartInitParameters,
+  createDockview,
+  themeLight,
+} from 'dockview';
 import 'dockview/dist/styles/dockview.css';
 import './dockview-panel-dock.css';
+import { connectPanelWindow } from '@jax-data-science/sci-image-visualizer';
 import type { DockablePanel, PanelDockPort } from '@jax-data-science/sci-image-visualizer';
 
 const VIEWER = 'viewer';
@@ -17,9 +26,57 @@ class ElementRenderer implements IContentRenderer {
   init(): void {}
 }
 
+/** The browser window a panel was opened in, if it is not in the page. */
+function windowOf(panel?: IDockviewPanel): Window | undefined {
+  const location = panel?.api.location;
+  return location?.type === 'popout' ? location.getWindow() : undefined;
+}
+
+/** A tab with a button that opens its panel in a window of its own, or puts it back. */
+class PanelTab implements ITabRenderer {
+  readonly element = document.createElement('div');
+  constructor(
+    private readonly closable: boolean,
+    private readonly popOut: () => void,
+  ) {
+    this.element.className = 'panel-tab';
+  }
+  init({ title, api }: TabPartInitParameters): void {
+    const label = document.createElement('span');
+    label.textContent = title;
+    api.onDidTitleChange((e) => (label.textContent = e.title));
+    this.element.append(label);
+    const move = this.button(() => this.popOut());
+    const describe = () => {
+      const out = api.location.type === 'popout';
+      move.className = out ? 'pi pi-sign-in' : 'pi pi-external-link';
+      move.title = out ? 'Back to the main window' : 'Open in a new window';
+      move.setAttribute('aria-label', move.title);
+    };
+    api.onDidLocationChange(describe);
+    describe();
+    if (!this.closable) return;
+    const close = this.button(() => api.close());
+    close.className = 'pi pi-times';
+    close.setAttribute('aria-label', 'Close panel');
+  }
+  private button(action: () => void): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    // Pressing it must neither select the tab nor start dragging it.
+    button.addEventListener('pointerdown', (event) => event.stopPropagation());
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      action();
+    });
+    this.element.append(button);
+    return button;
+  }
+}
+
 /**
  * A {@link PanelDockPort} over dockview: the viewer is a fixed panel, and the library's panels
- * are tabs in a group on its right, which the user can drag, split off or float.
+ * are tabs in a group on its right, which the user can drag, split off, float or open in a window.
  */
 @Injectable()
 export class DockviewPanelDock implements PanelDockPort, OnDestroy {
@@ -43,8 +100,10 @@ export class DockviewPanelDock implements PanelDockPort, OnDestroy {
         // Hidden and floating panels keep their place in the document, so plots keep their state.
         defaultRenderer: 'always',
         floatingGroupBounds: 'boundedWithinViewport',
-        createComponent: ({ id }) =>
-          new ElementRenderer(id === VIEWER ? viewer : this.open.get(id)?.element),
+        defaultTabComponent: 'panel-tab',
+        createTabComponent: ({ id }) =>
+          new PanelTab(this.open.get(id)?.closable ?? false, () => void this.popOut(id)),
+        createComponent: ({ id }) => new ElementRenderer(id === VIEWER ? viewer : this.open.get(id)?.element),
       });
       // The viewer has no tab, and nothing can be dropped into its group.
       const group = this.api.addGroup({ id: VIEWER, direction: 'right', hideHeader: true });
@@ -76,8 +135,10 @@ export class DockviewPanelDock implements PanelDockPort, OnDestroy {
       });
       added.api.onDidVisibilityChange(({ isVisible }) => panel.setActive(isVisible));
       // dockview floats a tab at 300 x 300, too small for these panels.
+      let from = added.api.location.type;
       added.api.onDidLocationChange(({ location }) => {
-        if (location.type === 'floating') added.group.api.setSize(FLOATING_SIZE);
+        if (location.type === 'floating' && from === 'grid') added.group.api.setSize(FLOATING_SIZE);
+        from = location.type;
       });
       // Once dockview has laid the new panel out.
       requestAnimationFrame(() => panel.setActive(added.api.isVisible));
@@ -92,7 +153,34 @@ export class DockviewPanelDock implements PanelDockPort, OnDestroy {
   }
 
   reveal(id: string): void {
-    this.api?.getPanel(id)?.api.setActive();
+    const panel = this.api?.getPanel(id);
+    panel?.api.setActive();
+    windowOf(panel)?.focus();
+  }
+
+  /** Open a panel in a browser window of its own, or put it back if it is in one. */
+  private async popOut(id: string): Promise<void> {
+    const panel = this.api?.getPanel(id);
+    if (!panel) return;
+    const own = windowOf(panel);
+    if (own) return own.close(); // dockview puts the panel back
+    let disconnect: (() => void) | undefined;
+    const { width, height } = panel.view.content.element.getBoundingClientRect();
+    await this.api!.addPopoutGroup(panel, {
+      popoutUrl: new URL('popout.html', document.baseURI).pathname,
+      position: {
+        left: window.screenX + 80,
+        top: window.screenY + 80,
+        width: Math.max(width, FLOATING_SIZE.width),
+        height: Math.max(height, FLOATING_SIZE.height),
+      },
+      onWillClose: () => disconnect?.(),
+    });
+    const opened = windowOf(panel); // none if the browser blocked it
+    if (!opened) return;
+    disconnect = connectPanelWindow(opened);
+    opened.document.title = panel.title ?? '';
+    opened.document.body.classList.add('dock-root');
   }
 
   retitle(id: string, title: string): void {

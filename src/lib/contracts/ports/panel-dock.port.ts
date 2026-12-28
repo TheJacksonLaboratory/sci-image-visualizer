@@ -3,7 +3,8 @@ import { InjectionToken } from '@angular/core';
 /**
  * One of the library's modeless panels (Channels & Histogram, the Region Editor, …), handed
  * to the host to place in its own layout. No framework or layout-library types: `element`
- * is a live DOM element the host may move around the document, but must not clone or empty.
+ * is a live DOM element the host may move around the document, or to another browser window (see
+ * `connectPanelWindow`), but must not clone or empty.
  */
 export interface DockablePanel {
   /** Unique among the panels open on the page (two viewers can each open one of a kind). */

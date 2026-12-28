@@ -20,7 +20,7 @@ import { CheckboxModule } from 'primeng/checkbox';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectButtonModule } from 'primeng/selectbutton';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../../panels/panel-tooltip.directive';
 import { PLASMA_LUT, RDBU_LUT } from 'napari-js/colormaps';
 
 import type { SpatialGeneHeatmapAccess } from '../../../contracts/visualizer.contract';
@@ -107,7 +107,7 @@ interface HoverLine {
     SelectModule,
     InputTextModule,
     SelectButtonModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
   ],
   templateUrl: './spatial-gene-heatmap.component.html',
   styleUrls: ['./spatial-gene-heatmap.component.scss'],

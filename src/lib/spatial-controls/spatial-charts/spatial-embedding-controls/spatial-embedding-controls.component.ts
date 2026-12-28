@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { ProgressBarModule } from 'primeng/progressbar';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../../panels/panel-tooltip.directive';
 
 import type { SpatialEmbeddingMeta } from '../../../contracts/spatial-dataset.contract';
 import type { EmbeddingComputeState } from '../../../spatial/embedding-compute-coordinator';
@@ -19,7 +19,7 @@ const IDLE: EmbeddingComputeState = { running: false, fraction: null, backend: n
  */
 @Component({
   selector: 'spatial-embedding-controls',
-  imports: [FormsModule, ButtonModule, SelectModule, ProgressBarModule, TooltipModule],
+  imports: [FormsModule, ButtonModule, SelectModule, ProgressBarModule, PANEL_TOOLTIP],
   templateUrl: './spatial-embedding-controls.component.html',
   styleUrls: ['./spatial-embedding-controls.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

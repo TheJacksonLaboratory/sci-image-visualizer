@@ -13,3 +13,20 @@
 .dv-render-overlay-float {
   clip-path: inset(0 4px 4px 4px);
 }
+
+.panel-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 100%;
+  white-space: nowrap;
+}
+
+.panel-tab button {
+  padding: 0.2rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+}

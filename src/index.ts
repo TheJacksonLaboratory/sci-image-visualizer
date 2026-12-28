@@ -16,6 +16,7 @@ export * from './lib/contracts/ports/tile-access.port';
 export * from './lib/contracts/ports/region-io.port';
 export * from './lib/contracts/ports/preferences.port';
 export * from './lib/contracts/ports/panel-dock.port';
+export { connectPanelWindow } from './lib/panels/panel-window';
 export * from './lib/contracts/ports/spatial-data.port';
 export * from './lib/contracts/spatial-dataset.contract';
 export * from './lib/contracts/channel-histogram-api.contract';

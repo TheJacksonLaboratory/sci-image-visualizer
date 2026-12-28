@@ -15,7 +15,10 @@ file was added.
   floating windows, by providing the new optional `PANEL_DOCK_PORT`. It covers Channels & Histogram, the Region
   Editor, Spatial omics and its chart windows, contributed plot modes' panels and dialog tools. The host gets a
   plain DOM element per panel (`DockablePanel`). Without the port the panels are floating dialogs, as before.
-- Example: `?dock=1` docks the panels with dockview.
+- **Panels in their own browser windows:** a host whose layout can move a docked panel to another window (dockview's
+  popout windows) calls the new `connectPanelWindow(window)`. It gives the window the page's styles and theme and
+  keeps them in step. A panel's dropdowns, menus, dialogs, tooltips and charts work in the window it is in.
+- Example: `?dock=1` docks the panels with dockview; a button on each tab opens it in a new window.
 
 ### Changed
 

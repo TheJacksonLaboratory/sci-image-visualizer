@@ -25,7 +25,7 @@ import { VizPanelComponent } from '../panels/viz-panel.component';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { SliderModule } from 'primeng/slider';
 import { TableModule } from 'primeng/table';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../panels/panel-tooltip.directive';
 import { TreeSelectModule } from 'primeng/treeselect';
 import * as Plotly from 'plotly.js-dist-min';
 import { ChannelGroupRow, ChannelTreeRow, channelTreeRows } from './channel-tree';
@@ -39,6 +39,7 @@ import {
 } from '../contracts/channel-histogram-api.contract';
 import { autoWindowFromHistogram } from '../contracts/intensity';
 import { HexColorPickerComponent } from '../hex-color-picker/hex-color-picker.component';
+import { panelElementById, plotTarget } from '../panels/panel-document';
 
 /** Delay between retries while the histogram sampling resolves. */
 const HIST_RETRY_MS = 400;
@@ -89,7 +90,7 @@ const BUSY_SPINNER_MS = 200;
     InputNumberModule,
     SliderModule,
     TableModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
     TreeSelectModule,
     HexColorPickerComponent,
   ],
@@ -235,7 +236,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     clearTimeout(this.adjustTimer);
     this.teardownResize();
     try {
-      Plotly.purge(this.histogramDiv);
+      Plotly.purge(plotTarget(this.histogramDiv));
     } catch {
       /* never rendered */
     }
@@ -260,7 +261,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     this.histRetries = 0;
     requestAnimationFrame(() => {
       this.loadHistogram();
-      const el = document.getElementById(this.histogramDiv);
+      const el = panelElementById(this.histogramDiv);
       if (el && !this.resizeObserver && typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(() => {
           try {
@@ -515,7 +516,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
   }
 
   private renderHistogram(): void {
-    const el = document.getElementById(this.histogramDiv);
+    const el = panelElementById(this.histogramDiv);
     if (!el || !this.selected) return;
     const h = this.hist;
     if (!h) {
@@ -544,7 +545,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
 
   /** Move only the min/max marker lines (cheap) without recomputing counts. */
   private updateMarkers(): void {
-    const el = document.getElementById(this.histogramDiv);
+    const el = panelElementById(this.histogramDiv);
     if (!el || !this.selected || el.getAttribute('data-empty') === 'true') return;
     try {
       Plotly.relayout(el, { shapes: this.markerShapes() } as any);

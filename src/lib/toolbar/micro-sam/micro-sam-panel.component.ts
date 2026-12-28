@@ -20,7 +20,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { SliderModule } from 'primeng/slider';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 import { merge } from 'rxjs';
 
 import {
@@ -250,7 +250,7 @@ function modelInfo(id: string, label: string): { info?: string; infoLabel?: stri
     MultiSelectModule,
     CheckboxModule,
     SliderModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
     HexColorPickerComponent,
   ],
   templateUrl: './micro-sam-panel.component.html',

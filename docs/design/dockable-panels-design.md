@@ -37,6 +37,21 @@ content into one element and calls `dock()`; without one it renders the dialog.
 - **Several viewers.** `id` is unique per open panel; `kind` is stable and is what a saved layout is keyed on. A
   viewer outside the docked layout (in a modal) gets `{ provide: PANEL_DOCK_PORT, useValue: null }`.
 
+## Panels in a browser window of their own
+
+dockview moves the panel's live element to the new window (`addPopoutGroup`); the code keeps running in the page. What
+that breaks, and what the library does about it (`src/lib/panels/`):
+
+- **Dropdowns, menus and dialogs** are appended to the injected `DOCUMENT`. `<viz-panel>` provides one that forwards
+  to the document its body is in at the time (`documentOf`), so they need no change. Overlays go in an element the
+  page made, since PrimeNG rejects another window's `<body>` (its `instanceof Element` fails across windows).
+- **Tooltips** use the global `document`. Components shown in a panel import `PANEL_TOOLTIP`, not `TooltipModule`.
+- **Charts** are looked up by id with `panelElementById`, not `document.getElementById`.
+- **`connectPanelWindow`**, called by the host, mirrors styles and theme, keeps overlays inside the window, passes
+  Escape to the viewer and relays chart drags, which Plotly follows on the page's document.
+
+The viewer itself stays in the page: its GPU contexts belong to the main window.
+
 ## Host side: what the spike found
 
 `examples/browser-image/dockview-panel-dock.ts` is a working host: run the example with `?dock=1`. Tested with
@@ -65,5 +80,6 @@ dockview owns the **left pane, the viewer and the right pane**, replacing `as-sp
 - The active tab stays in `MainFacade` (`selectTabMenuItemL$` / `R$`), as other components switch tabs through it.
   The Upload tab's disabled state and tooltip need a custom tab renderer.
 - `setPanelWidth` is fed from dockview's layout event instead of the splitter's.
-- Popout windows stay off: PrimeNG overlays and GPU contexts belong to the main window.
+- The library's panels have a tab button that opens them in a browser window. The app's own panes do not yet: their
+  dropdowns would open in the main window.
 - The layout is saved per user, keyed on `kind`, and ignored if it does not load.

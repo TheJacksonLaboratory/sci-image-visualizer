@@ -15,6 +15,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Dialog, DialogModule } from 'primeng/dialog';
 
 import { PANEL_DOCK_PORT } from '../contracts/ports/panel-dock.port';
+import { PANEL_DOCUMENT_PROVIDERS, PanelBody } from './panel-document';
 import { DialogFrontOnClickDirective, bringDialogToFront } from '../visualizer/dialog-front-on-click.directive';
 
 /** Quiet time after a docked panel's last size change before it re-fits its content. */
@@ -34,6 +35,7 @@ let nextId = 0;
   imports: [NgTemplateOutlet, DialogModule, DialogFrontOnClickDirective],
   templateUrl: './viz-panel.component.html',
   styleUrls: ['./viz-panel.component.scss'],
+  providers: PANEL_DOCUMENT_PROVIDERS,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VizPanelComponent {
@@ -63,6 +65,7 @@ export class VizPanelComponent {
 
   protected readonly port = inject(PANEL_DOCK_PORT, { optional: true });
   private readonly zone = inject(NgZone);
+  private readonly place = inject(PanelBody);
   private readonly id = `viz-panel-${nextId++}`;
   private readonly body = viewChild<ElementRef<HTMLElement>>('body');
   private readonly dialog = viewChild(Dialog);
@@ -118,7 +121,9 @@ export class VizPanelComponent {
       observer?.disconnect();
       port.undock(this.id);
       element.remove();
+      this.place.element = null;
     };
+    this.place.element = element;
     port.dock({
       id: this.id,
       kind: this.kind(),

@@ -12,7 +12,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InputTextModule } from 'primeng/inputtext';
 import { ButtonModule } from 'primeng/button';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 
 import { ClassPreset, MatchMode } from '../../models/class-preset';
 import { presetKey } from '../../store/class-color.util';
@@ -40,7 +40,7 @@ interface ClassRow {
  */
 @Component({
   selector: 'region-classes-panel',
-  imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, TooltipModule, HexColorPickerComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, PANEL_TOOLTIP, HexColorPickerComponent],
   templateUrl: './classes-panel.component.html',
   styleUrls: ['./classes-panel.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -11,7 +11,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InputTextModule } from 'primeng/inputtext';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 
 import type { RegionClassNode } from '../../region-source/region-tiles';
 import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker.component';
@@ -36,7 +36,7 @@ export type ClassVisibility = 'shown' | 'hidden' | 'partial';
  */
 @Component({
   selector: 'region-class-tree',
-  imports: [CommonModule, FormsModule, InputTextModule, TooltipModule, HexColorPickerComponent],
+  imports: [CommonModule, FormsModule, InputTextModule, PANEL_TOOLTIP, HexColorPickerComponent],
   templateUrl: './class-tree.component.html',
   styleUrls: ['./class-tree.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

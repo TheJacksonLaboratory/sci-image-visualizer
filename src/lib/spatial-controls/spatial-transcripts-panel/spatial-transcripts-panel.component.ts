@@ -21,7 +21,7 @@ import { MenuModule } from 'primeng/menu';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { SliderModule } from 'primeng/slider';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 import { TreeSelectModule } from 'primeng/treeselect';
 
 import type { ISpatialControls } from '../../contracts/visualizer.contract';
@@ -83,7 +83,7 @@ export interface GeneMenuItem {
     MultiSelectModule,
     SelectButtonModule,
     SliderModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
     TreeSelectModule,
     SpatialGeneTreeComponent,
     SpatialMarkerGenesFormComponent,

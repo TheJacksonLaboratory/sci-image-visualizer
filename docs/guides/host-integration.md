@@ -158,6 +158,19 @@ element is on screen (charts are drawn then) and `panel.close()` when the user c
 with `npm run start:example` and `?dock=1`. The reasons behind it are in
 [dockable-panels-design.md](../design/dockable-panels-design.md).
 
+A panel can also move to a browser window of its own, such as dockview's popout windows. The window must be a page
+of your own site (dockview's default is `/popout.html`, an empty page you serve). Once it is open, call
+`connectPanelWindow(window)`, and the function it returns when the window closes:
+
+```ts
+let disconnect: (() => void) | undefined;
+await api.addPopoutGroup(panel, { onWillClose: () => disconnect?.() });
+const { location } = panel.api;
+if (location.type === 'popout') disconnect = connectPanelWindow(location.getWindow());
+```
+
+Open it from a click, or the browser blocks it.
+
 ### A second, isolated viewer
 
 The services behind the viewer are root singletons, so every `<visualizer>` in

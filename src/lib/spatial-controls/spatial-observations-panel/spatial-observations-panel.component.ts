@@ -16,7 +16,7 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { PopoverModule } from 'primeng/popover';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { SliderModule } from 'primeng/slider';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 
 import type { ISpatialControls } from '../../contracts/visualizer.contract';
 import type { SpatialDataset } from '../../contracts/spatial-dataset.contract';
@@ -65,7 +65,7 @@ import { SpatialSelectionObservationsComponent } from '../spatial-selection-obse
     PopoverModule,
     SelectButtonModule,
     SliderModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
     SpatialColorByComponent,
     SpatialGeneStyleComponent,
     SpatialSelectionObservationsComponent,
