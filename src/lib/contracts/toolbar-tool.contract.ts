@@ -270,7 +270,8 @@ export interface ToolbarDialogToolContribution {
   /**
    * Render the dialog body into `host`; return its teardown (called before
    * `deactivate()`). Called after `activate` resolves, once the dialog has rendered and
-   * `host` is in the document, so the body can measure itself.
+   * `host` is in the document, so the body can measure itself. Where the host docks the panels
+   * (`PANEL_DOCK_PORT`), that is once the panel is first on screen in its place.
    */
   mount(host: HTMLElement, ctx: ToolDialogContext, session: ToolDialogSession): () => void;
 }

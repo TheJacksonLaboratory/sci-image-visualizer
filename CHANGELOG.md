@@ -14,7 +14,8 @@ file was added.
 - **Dockable panels** (#112): a host can place the viewer's modeless panels in its own layout, as tabs, split panes or
   floating windows, by providing the new optional `PANEL_DOCK_PORT`. It covers Channels & Histogram, the Region
   Editor, Spatial omics and its chart windows, contributed plot modes' panels and dialog tools. The host gets a
-  plain DOM element per panel (`DockablePanel`). Without the port the panels are floating dialogs, as before.
+  plain DOM element per panel (`DockablePanel`). A docked dialog tool's `mount` runs once its panel is first on
+  screen, at its docked size. Without the port the panels are floating dialogs, as before.
 - **Panels in their own browser windows:** a host whose layout can move a docked panel to another window (dockview's
   popout windows) calls the new `connectPanelWindow(window)`. It gives the window the page's styles and theme and
   keeps them in step. A panel's dropdowns, menus, dialogs, tooltips and charts work in the window it is in.

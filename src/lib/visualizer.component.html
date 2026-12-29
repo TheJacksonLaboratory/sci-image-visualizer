@@ -293,6 +293,7 @@ toolDialogSlot); closing the dialog ends the tool's session. -->
     [title]="dlg.title"
     [visible]="true"
     (visibleChange)="$event || closeDialogTool()"
+    (shown)="toolDialogShown()"
     appendTo="body"
     [position]="dlg.position"
     styleClass="tool-dialog"

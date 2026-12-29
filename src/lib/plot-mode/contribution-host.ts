@@ -17,6 +17,7 @@ import {
   ToolbarDialogToolContribution,
   dialogToolContributions,
 } from '../contracts/toolbar-tool.contract';
+import { PANEL_DOCK_PORT } from '../contracts/ports/panel-dock.port';
 import { IVisualizer } from '../contracts/visualizer.contract';
 import { ActivePlotMode, PlotModeController } from './plot-mode-controller';
 
@@ -44,7 +45,7 @@ export interface ContributionViewer {
   readonly zone: NgZone;
   /** The toolbar tools a contribution may arm (`PlotModeContext.tools`). */
   readonly tools: PlotModeTools;
-  /** Parent of a component panel's injector. */
+  /** Parent of a component panel's injector; also tells whether the host docks the panels. */
   readonly injector?: Injector;
   imageInfo$(): Observable<IImageInfo | null>;
   /** The selector's id (a built-in type or a contributed mode). */
@@ -91,6 +92,8 @@ export class ContributionHost {
   /** The live dialog body's teardown, and a pending wait for its host to connect. */
   private toolDialogTeardown: (() => void) | null = null;
   private toolDialogFrame: number | null = null;
+  /** Mounts the body of a docked dialog that is not on screen yet ({@link toolDialogShown}). */
+  private toolDialogMount: (() => void) | null = null;
 
   constructor(
     plotTypeContributions: readonly PlotTypeContribution[] | null | undefined,
@@ -287,14 +290,18 @@ export class ContributionHost {
   /**
    * The dialog-tool session is live: render the dialog, then mount the tool's body
    * once the host element is in the document, so `mount()` can measure it and start
-   * widgets that need a connected element.
+   * widgets that need a connected element. A docked dialog is connected before the host's
+   * layout has given it its place and size, so there the body waits for {@link toolDialogShown}.
    */
   private showToolDialog(active: ActivePlotMode): void {
     const tool = this.dialogTools.find((t) => t.id === active.contribution.descriptor.type);
     if (!tool) return;
     const host = document.createElement('div');
     host.className = 'tool-dialog-body';
+    const mount = () => this.mountToolDialogBody(tool, active, host, 0);
+    const docked = !!this.viewer.injector?.get(PANEL_DOCK_PORT, null);
     this.viewer.zone.run(() => {
+      if (docked) this.toolDialogMount = mount;
       this.toolDialog = {
         title: tool.dialog?.title ?? tool.label,
         width: tool.dialog?.width ?? '22rem',
@@ -306,8 +313,15 @@ export class ContributionHost {
         this.toolDialogs.failActive(err);
         return;
       }
-      this.mountToolDialogBody(tool, active, host, 0);
+      if (!docked) mount();
     });
+  }
+
+  /** The open dialog tool's panel is on screen, at its size: mount a body that waited for it. */
+  toolDialogShown(): void {
+    const mount = this.toolDialogMount;
+    this.toolDialogMount = null;
+    mount?.();
   }
 
   /**
@@ -347,6 +361,7 @@ export class ContributionHost {
   private hideToolDialog(): void {
     if (this.toolDialogFrame !== null) cancelAnimationFrame(this.toolDialogFrame);
     this.toolDialogFrame = null;
+    this.toolDialogMount = null;
     const teardown = this.toolDialogTeardown;
     this.toolDialogTeardown = null;
     if (teardown) {

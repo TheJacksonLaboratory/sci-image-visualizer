@@ -1,5 +1,5 @@
 import { BehaviorSubject, Subject } from 'rxjs';
-import { Component, Inject, Injector, NO_ERRORS_SCHEMA } from '@angular/core';
+import { Component, Inject, Injector, NO_ERRORS_SCHEMA, NgZone } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { CommonModule } from '@angular/common';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
@@ -35,6 +35,7 @@ import {
   PlotTypeContribution,
 } from './contracts/plot-type-contribution.contract';
 import { IMAGE_STATE_PORT } from './contracts/ports/image-state.port';
+import { DockablePanel, PANEL_DOCK_PORT, PanelDockPort } from './contracts/ports/panel-dock.port';
 import { TOOLBAR_TOOLS, ToolbarDialogToolContribution } from './contracts/toolbar-tool.contract';
 import { VISUALIZER } from './contracts/visualizer.contract';
 import { VisualizerStore } from './store/visualizer-store.service';
@@ -559,6 +560,22 @@ describe('contributed plot types — panel state', () => {
  * session from its injector. Registered exactly as a contributing package would
  * — a plain object on the multi token, no decorators on the contributor's side.
  */
+/** A host layout that puts each panel in a box, and says it is on screen only when told to. */
+class FakeDock implements PanelDockPort {
+  readonly box = document.body.appendChild(document.createElement('div'));
+  readonly panels: DockablePanel[] = [];
+  readonly undock = jest.fn();
+  readonly reveal = jest.fn();
+  readonly retitle = jest.fn();
+  dock(panel: DockablePanel): void {
+    this.panels.push(panel);
+    this.box.appendChild(panel.element);
+  }
+}
+
+/** Panels dock after a render of the whole application, not of one fixture. */
+const appTick = () => TestBed.inject(NgZone).run(() => TestBed.tick());
+
 describe('contributed plot types — panel rendering', () => {
   @Component({
     selector: 'test-mode-panel',
@@ -578,7 +595,7 @@ describe('contributed plot types — panel rendering', () => {
     return mountWith([], panel);
   }
 
-  async function mountWith(extra: any[], panel: PlotTypeContribution['panel']) {
+  async function mountWith(extra: any[], panel: PlotTypeContribution['panel'], dock: PanelDockPort | null = null) {
     const mode = dianne({ panel });
     const plot = selfCompleting(plotBase(mockViewport()));
     const imageInfo$ = new BehaviorSubject<any>(null);
@@ -595,6 +612,7 @@ describe('contributed plot types — panel rendering', () => {
         { provide: IMAGE_STATE_PORT, useValue: state },
         { provide: VISUALIZER, useValue: plot },
         { provide: PLOT_TYPE_CONTRIBUTIONS, useValue: mode, multi: true },
+        { provide: PANEL_DOCK_PORT, useValue: dock },
         { provide: MessageService, useValue: { add: jest.fn(), clear: jest.fn() } },
       ],
       schemas: [NO_ERRORS_SCHEMA],
@@ -650,6 +668,25 @@ describe('contributed plot types — panel rendering', () => {
     expect(document.body.querySelector('.plot-mode-panel')).toBeNull();
     errors.mockRestore();
     fixture.destroy();
+  });
+
+  it('docks as a panel the user may not close, and is taken back when the mode is left', async () => {
+    const dock = new FakeDock();
+    const { fixture, component } = await mountWith([], { title: 'DIANNE', component: ModePanelComponent }, dock);
+    appTick();
+    expect(dock.panels).toHaveLength(1);
+    expect(dock.panels[0]).toMatchObject({ kind: 'plot-mode:dianne', title: 'DIANNE', closable: false });
+    expect(dock.box.querySelector('.probe')).toBeTruthy();
+    expect(dock.undock).not.toHaveBeenCalled();
+
+    component.onSelectPlotType(PlotType.HEATMAP);
+    fixture.detectChanges();
+    appTick();
+    expect(dock.undock).toHaveBeenCalledTimes(1);
+    expect(dock.undock).toHaveBeenCalledWith(dock.panels[0].id);
+    expect(dock.box.querySelector('.probe')).toBeNull();
+    fixture.destroy();
+    dock.box.remove();
   });
 
   it("attaches a mount panel's host inside the dialog", async () => {
@@ -1085,4 +1122,116 @@ describe('dialog tools — rendering', () => {
       fixture.destroy();
     },
   );
+
+  describe('docked', () => {
+    let dock: FakeDock;
+    beforeEach(() => (dock = new FakeDock()));
+    afterEach(() => dock.box.remove());
+
+    async function openDocked() {
+      const widths: number[] = [];
+      const teardown = jest.fn();
+      const mount = jest.fn((host: HTMLElement) => {
+        widths.push(host.closest<HTMLElement>('.tool-dialog')?.clientWidth ?? -1);
+        return teardown;
+      });
+      const deactivate = jest.fn();
+      const tool: ToolbarDialogToolContribution = {
+        kind: 'dialog',
+        id: 'dianne',
+        label: 'DIANNE',
+        icon: { pi: 'pi-pencil' },
+        tooltip: 't',
+        activate: () => ({ deactivate }),
+        mount,
+      };
+      const imageInfo$ = new BehaviorSubject<any>(null);
+      const state = selfCompleting({
+        getImageInfo$: () => imageInfo$,
+        getCacheProgress$: () => new BehaviorSubject(null),
+        getFilename$: () => new BehaviorSubject(undefined),
+        getImageLoadingMessage$: () => new BehaviorSubject(''),
+      });
+      shallowVisualizer();
+      await TestBed.configureTestingModule({
+        imports: [VisualizerComponent, NoopAnimationsModule],
+        providers: [
+          { provide: IMAGE_STATE_PORT, useValue: state },
+          { provide: VISUALIZER, useValue: selfCompleting(plotBase(mockViewport())) },
+          { provide: TOOLBAR_TOOLS, useValue: tool, multi: true },
+          { provide: PANEL_DOCK_PORT, useValue: dock },
+          { provide: MessageService, useValue: { add: jest.fn(), clear: jest.fn() } },
+        ],
+        schemas: [NO_ERRORS_SCHEMA],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(VisualizerComponent);
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+      const land = () => {
+        orchestratorHosts[orchestratorHosts.length - 1].finished(false);
+        fixture.detectChanges();
+        appTick();
+      };
+      imageInfo$.next(infoFor('a.tif'));
+      land();
+      component['openDialogTool']('dianne');
+      fixture.detectChanges();
+      appTick();
+      return { fixture, component, mount, widths, teardown, deactivate, imageInfo$, land };
+    }
+
+    /** The host lays the panel out (jsdom has no layout of its own), then says it is on screen. */
+    function layOut(panel: DockablePanel, width: number): void {
+      Object.defineProperty(panel.element, 'clientWidth', { configurable: true, value: width });
+      panel.setActive(true);
+    }
+    const someFrames = async () => {
+      for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(r));
+    };
+
+    it('mounts the body once, when the panel is first on screen at its docked size', async () => {
+      const { fixture, mount, widths } = await openDocked();
+      const [panel] = dock.panels;
+      expect(panel).toMatchObject({ kind: 'dialog-tool:dianne', closable: true });
+      expect(panel.element.isConnected).toBe(true);
+      await someFrames(); // in the document, but not laid out yet
+      expect(mount).not.toHaveBeenCalled();
+
+      layOut(panel, 420);
+      expect(mount).toHaveBeenCalledTimes(1);
+      expect(widths).toEqual([420]);
+
+      panel.setActive(false); // behind another tab, and back
+      panel.setActive(true);
+      await someFrames();
+      expect(mount).toHaveBeenCalledTimes(1);
+      fixture.destroy();
+    });
+
+    it('never mounts if it is closed before it is on screen', async () => {
+      const { fixture, component, mount, deactivate } = await openDocked();
+      component['closeDialogTool']();
+      fixture.detectChanges();
+      dock.panels[0].setActive(true);
+      await someFrames();
+      expect(mount).not.toHaveBeenCalled();
+      expect(deactivate).toHaveBeenCalledTimes(1);
+      fixture.destroy();
+    });
+
+    it('waits again for the new panel when an image switch restarts the session', async () => {
+      const { fixture, mount, widths, teardown, imageInfo$, land } = await openDocked();
+      layOut(dock.panels[0], 420);
+      imageInfo$.next(infoFor('b.tif'));
+      land();
+      expect(teardown).toHaveBeenCalledTimes(1);
+      expect(dock.panels).toHaveLength(2);
+      expect(mount).toHaveBeenCalledTimes(1);
+
+      layOut(dock.panels[1], 380);
+      expect(mount).toHaveBeenCalledTimes(2);
+      expect(widths).toEqual([420, 380]);
+      fixture.destroy();
+    });
+  });
 });

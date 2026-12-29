@@ -1461,6 +1461,11 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     this.contributions.closeDialogTool();
   }
 
+  /** The open dialog tool's panel is on screen, where the host docked it. */
+  protected toolDialogShown(): void {
+    this.contributions.toolDialogShown();
+  }
+
   /** Where the open dialog tool's host element is attached once its dialog renders. */
   @ViewChild('toolDialogSlot')
   set toolDialogSlot(ref: ElementRef<HTMLElement> | undefined) {
