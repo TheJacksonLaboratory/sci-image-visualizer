@@ -16,7 +16,11 @@ export interface DockablePanel {
   readonly kind: string;
   /** The panel's title when it is docked; {@link PanelDockPort.retitle} reports later changes. */
   readonly title: string;
-  /** Whether the user may close it. A contributed plot mode's panel is closed by leaving the mode. */
+  /**
+   * Whether the user may close it. A contributed plot mode's panel is closed by leaving the mode.
+   * Hiding the tab's close button may not be enough: dockview, for one, also closes the focused tab
+   * on Delete and Backspace.
+   */
   readonly closable: boolean;
   /** The width the panel was designed for, as a CSS length, e.g. to size it when floating. */
   readonly width?: string;

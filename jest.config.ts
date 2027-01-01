@@ -3,11 +3,12 @@ export default {
   displayName: 'sci-image-visualizer',
   preset: 'jest-preset-angular',
   setupFilesAfterEnv: ['<rootDir>/src/test-setup.ts'],
-  // The library's specs only: examples/tile-server has its own `node --test` suite (test:server).
-  roots: ['<rootDir>/src'],
+  // The library's specs and the browser example's: examples/tile-server has its own `node --test`
+  // suite (test:server).
+  roots: ['<rootDir>/src', '<rootDir>/examples/browser-image'],
   coverageDirectory: '<rootDir>/coverage',
   // testing/ holds test doubles (fake OSD viewer, port stubs), not library code.
-  coveragePathIgnorePatterns: ['/node_modules/', '<rootDir>/src/lib/testing/'],
+  coveragePathIgnorePatterns: ['/node_modules/', '<rootDir>/src/lib/testing/', '<rootDir>/examples/'],
   // The current floor: `npm run test:coverage` fails if a change drops below it.
   coverageThreshold: {
     global: { lines: 80, branches: 65 },
@@ -36,6 +37,9 @@ export default {
   // with `Viewer` bound to `HeadlessViewer` (the real model, layers and canvas maths, no
   // device). Every entry imports the one shared chunk, so classes are identical across them.
   moduleNameMapper: {
+    // The browser example imports the library by its package name, and its own style sheets.
+    '^@jax-data-science/sci-image-visualizer$': '<rootDir>/src/index.ts',
+    '\\.css$': '<rootDir>/examples/browser-image/style-stub.js',
     '^napari-js$': '<rootDir>/node_modules/napari-js/dist/testing.js',
     '^napari-js/(testing|overlays|colormaps|geometry)$': '<rootDir>/node_modules/napari-js/dist/$1.js',
   },

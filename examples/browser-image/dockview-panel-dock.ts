@@ -133,6 +133,9 @@ export class DockviewPanelDock implements PanelDockPort, OnDestroy {
           ? { referencePanel: neighbour.id, direction: 'within' }
           : { referencePanel: VIEWER, direction: 'right' },
       });
+      // No ✕ is not enough: dockview also closes a focused tab on Delete and Backspace, through this
+      // method. undock() does not use it, so the library still takes the panel back.
+      if (!panel.closable) added.api.close = () => undefined;
       added.api.onDidVisibilityChange(({ isVisible }) => panel.setActive(isVisible));
       // dockview floats a tab at 300 x 300, too small for these panels.
       let from = added.api.location.type;
