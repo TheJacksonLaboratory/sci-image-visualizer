@@ -1428,9 +1428,11 @@ describe('NapariVisualizerService', () => {
 
   describe('a volume on a bright background', () => {
     /** Plot `type` with every assembled volume replaced by a box of `inside` in `outside`. */
-    const plotBox = async (type: PlotType, outside: number, inside: number) => {
+    const plotBox = async (type: PlotType, outside: number | ((i: number) => number), inside: number) => {
       const [width, height, depth] = [12, 12, 12];
-      const data = new Uint8Array(width * height * depth).fill(outside);
+      const data = new Uint8Array(width * height * depth).map((_, i) =>
+        typeof outside === 'number' ? outside : outside(i),
+      );
       for (let z = 3; z < 9; z++) {
         for (let y = 3; y < 9; y++) for (let x = 3; x < 9; x++) data[(z * height + y) * width + x] = inside;
       }
@@ -1462,6 +1464,27 @@ describe('NapariVisualizerService', () => {
         expect([data[0], data[centre]]).toEqual([255, 60]);
       },
     );
+
+    it.each<[string, (i: number) => number]>([
+      ['light grey', () => 225],
+      ['noisy', (i) => 225 + (((i * 7919) >>> 3) % 20)],
+    ])('a %s background is empty too: rays through it alone are at 0', async (_, outside) => {
+      const { data, drawn, layer } = await plotBox(PlotType.NAPARI_VOLUME, outside, 90);
+      store.setChannelStates([channel(0, 255)]);
+      expect(layer.contrastLimits).toEqual([0, 255]);
+      // The brightest voxel along z, as the MIP picks it: the shader drops a ray only at 0.
+      const mip = (x: number, y: number) =>
+        Math.max(...Array.from({ length: 12 }, (_v, z) => drawn[(z * 12 + y) * 12 + x]));
+      for (let y = 0; y < 12; y++) {
+        for (let x = 0; x < 12; x++) {
+          expect(mip(x, y)).toBe(x >= 3 && x < 9 && y >= 3 && y < 9 ? 165 : 0);
+        }
+      }
+      // The histogram and the sections still read the image, noise included.
+      const scene = (service as unknown as { scene: VolumeScene }).scene;
+      expect(scene.volumeVoxels()!.channels.get(0)).toBe(data);
+      expect(data[0]).toBe(outside(0));
+    });
 
     it("keeps the window, the iso range, the histogram and the sections in the image's values", async () => {
       const { data, layer } = await plotBox(PlotType.NAPARI_VOLUME, 255, 60);

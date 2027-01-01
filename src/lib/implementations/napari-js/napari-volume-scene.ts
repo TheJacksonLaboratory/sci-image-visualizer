@@ -9,7 +9,7 @@ import type { AxisLabelSpec } from 'napari-js/overlays';
 import { IImageInfo } from '../../contracts/image.contract';
 import { IHistogram } from '../../contracts/channel-histogram-api.contract';
 import { IIsosurfaceControls, ISurface3dControls } from '../../contracts/visualizer.contract';
-import { hasBrightBackground, negativeOf } from './bright-background';
+import { brightBackground, negativeOf } from './bright-background';
 import { NapariVolumeZHandle } from './napari-volume-z-handle';
 import { AssembledVolume } from './napari-tile-client';
 import { TileDescriptor } from '../tile-server';
@@ -323,10 +323,11 @@ export class VolumeScene implements NapariScene {
         if (vol) {
           dims = vol;
           this.channelData.set(0, vol.data);
-          this.negative = hasBrightBackground(vol);
+          const background = brightBackground(vol);
+          this.negative = background !== null;
           const st = states[0];
           channels.push({
-            data: this.negative ? negativeOf(vol.data) : vol.data,
+            data: background === null ? vol.data : negativeOf(vol.data, background),
             width: vol.width,
             height: vol.height,
             depth: vol.depth,

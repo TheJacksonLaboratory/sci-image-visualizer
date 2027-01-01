@@ -18,19 +18,20 @@ function between(histogram: Uint32Array, lo: number, hi: number): number {
 }
 
 /**
- * Whether a uint8 volume is a dark object on a bright background, as a brightfield scan is: its
- * outer faces are mostly one bright grey, and what differs from that grey is mostly darker.
+ * The darkest grey of a uint8 volume's background when it is a dark object on a bright one, as a
+ * brightfield scan is: its outer faces are mostly one bright grey, and what differs from that grey
+ * is mostly darker. Null for any other volume.
  *
  * A volume is drawn with its value as its opacity, so such a background is a solid box around the
  * object. A stack whose tissue fills the frame (faces of many greys) and a bright object on a
  * mid-grey background are not one.
  */
-export function hasBrightBackground(vol: {
+export function brightBackground(vol: {
   data: Uint8Array;
   width: number;
   height: number;
   depth: number;
-}): boolean {
+}): number | null {
   const { data, width: w, height: h, depth: d } = vol;
   const plane = w * h;
   const faces = new Uint32Array(256);
@@ -43,16 +44,20 @@ export function hasBrightBackground(vol: {
   for (let seen = faces[0]; seen * 2 < total; seen += faces[background]) background++;
   const lo = background - BACKGROUND_SPREAD;
   const hi = background + BACKGROUND_SPREAD;
-  if (background < 128 || between(faces, lo, hi) * 2 < total) return false;
+  if (background < 128 || between(faces, lo, hi) * 2 < total) return null;
 
   const all = new Uint32Array(256);
   sample(all, data, plane * d, (i) => i);
-  return between(all, 0, lo - 1) > 4 * between(all, hi + 1, 255);
+  return between(all, 0, lo - 1) > 4 * between(all, hi + 1, 255) ? lo : null;
 }
 
-/** The negative of a uint8 volume, as a copy. */
-export function negativeOf(data: Uint8Array): Uint8Array {
+/**
+ * The negative of a uint8 volume, as a copy, with its background (`background` and brighter, see
+ * {@link brightBackground}) at 0. Subtracting alone would leave a light grey or noisy background
+ * above 0, and a ray is only empty when every voxel on it is 0.
+ */
+export function negativeOf(data: Uint8Array, background: number): Uint8Array {
   const out = new Uint8Array(data.length);
-  for (let i = 0; i < data.length; i++) out[i] = 255 - data[i];
+  for (let i = 0; i < data.length; i++) out[i] = data[i] >= background ? 0 : 255 - data[i];
   return out;
 }
