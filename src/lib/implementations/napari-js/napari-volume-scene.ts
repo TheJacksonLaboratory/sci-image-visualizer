@@ -207,9 +207,7 @@ export class VolumeScene implements NapariScene {
       const b = this.worldBase;
       return b ? boxRadius(b.width, b.height, b.depth * ctx.settings.volumeZScale) : null;
     });
-    // TODO: the isosurface too, once napari-js lights it from the camera: it is lit from the last
-    // slice's side only, so from slice 0 it would be almost black.
-    if (this.rendering !== 'iso') startUpright(ctx.viewer.camera3d);
+    startUpright(ctx.viewer.camera3d);
     const loading = ctx.loading(); // bail before rendering on a Cancel / new plot
     const desc = await ctx.tiles.ensureDescriptor(ctx.info());
     // Serverless multichannel (tiled:false + channelUrls): no tile descriptor, so

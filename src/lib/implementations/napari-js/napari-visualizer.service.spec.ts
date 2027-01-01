@@ -298,7 +298,7 @@ describe('NapariVisualizerService', () => {
     }).not.toThrow();
   });
 
-  it.each([PlotType.NAPARI_VOLUME, PlotType.NAPARI_SCATTER3D])(
+  it.each([PlotType.NAPARI_VOLUME, PlotType.NAPARI_ISOSURFACE, PlotType.NAPARI_SCATTER3D])(
     'opens the right way up, as the 2D slices are (%s)',
     async (type) => {
       const div = document.createElement('div');
