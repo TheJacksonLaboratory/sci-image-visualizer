@@ -10,6 +10,7 @@ import { saveAs } from 'file-saver';
 
 import { NapariVisualizerService } from './napari-visualizer.service';
 import { NapariTileClient, bitmapToLuminance } from './napari-tile-client';
+import type { VolumeScene } from './napari-volume-scene';
 import type { TileDescriptor } from '../tile-server/tile-protocol';
 import { Image2dScene } from './napari-image-2d-scene';
 import { NapariToolBridge } from './napari-tool-bridge';
@@ -1423,6 +1424,65 @@ describe('NapariVisualizerService', () => {
 
     service.unsubscribe();
     document.body.removeChild(div);
+  });
+
+  describe('a volume on a bright background', () => {
+    /** Plot `type` with every assembled volume replaced by a box of `inside` in `outside`. */
+    const plotBox = async (type: PlotType, outside: number, inside: number) => {
+      const [width, height, depth] = [12, 12, 12];
+      const data = new Uint8Array(width * height * depth).fill(outside);
+      for (let z = 3; z < 9; z++) {
+        for (let y = 3; y < 9; y++) for (let x = 3; x < 9; x++) data[(z * height + y) * width + x] = inside;
+      }
+      const tiles = (service as unknown as { tileClient: NapariTileClient }).tileClient;
+      jest.spyOn(tiles, 'assembleVolume').mockResolvedValue({ data, width, height, depth });
+      const addVolume = jest.spyOn(Viewer.prototype, 'addVolume') as jest.SpiedFunction<Viewer['addVolume']>;
+      addVolume.mockClear();
+      const div = document.createElement('div');
+      div.id = 'bright-host';
+      document.body.appendChild(div);
+      const loaded = await service.load(imageInfo(), 0);
+      await service.plot('bright-host', loaded, imageInfo(), 600, type);
+      return { data, drawn: addVolume.mock.calls[0][0] as Uint8Array, layer: addVolume.mock.results[0].value };
+    };
+    const centre = (6 * 12 + 6) * 12 + 6;
+    const channel = (min: number, max: number) =>
+      ({ index: 0, name: 'v', color: '#ffffff', min, max, gamma: 1, visible: true }) as IChannelState;
+
+    afterEach(() => {
+      service.unsubscribe();
+      document.getElementById('bright-host')?.remove();
+    });
+
+    it.each([PlotType.NAPARI_VOLUME, PlotType.NAPARI_ISOSURFACE])(
+      'is drawn from its negative, so the background is empty (%s)',
+      async (type) => {
+        const { data, drawn } = await plotBox(type, 255, 60);
+        expect([drawn[0], drawn[centre]]).toEqual([0, 195]);
+        expect([data[0], data[centre]]).toEqual([255, 60]);
+      },
+    );
+
+    it("keeps the window, the iso range, the histogram and the sections in the image's values", async () => {
+      const { data, layer } = await plotBox(PlotType.NAPARI_VOLUME, 255, 60);
+      store.setChannelStates([channel(20, 240)]);
+      expect(layer.contrastLimits).toEqual([15, 235]);
+      const scene = (service as unknown as { scene: VolumeScene }).scene;
+      expect(scene.volumeVoxels()!.channels.get(0)).toBe(data);
+      const counts = scene.histogram(0, 256)!.counts;
+      expect([counts[60], counts[195], counts[255]]).toEqual([216, 0, 12 ** 3 - 216]);
+      service.getIsosurfaceControls()!.setIsoRange(50, 200);
+      expect(layer.contrastLimits).toEqual([55, 205]);
+      // The user's setting is left alone.
+      expect(store.currentInvert()).toBe(false);
+    });
+
+    it('a dark background is drawn as it is', async () => {
+      const { data, drawn, layer } = await plotBox(PlotType.NAPARI_VOLUME, 0, 200);
+      expect(drawn).toBe(data);
+      store.setChannelStates([channel(20, 240)]);
+      expect(layer.contrastLimits).toEqual([20, 240]);
+    });
   });
 
   it('mounts a 3D scatter voxel cloud via addPoints3D', async () => {

@@ -108,6 +108,10 @@ list is grouped, with a preview of each colormap:
 **Invert** (all images) inverts the displayed intensities. To reverse a colormap, pick its "Inv" variant
 where one exists.
 
+In the Volume and Isosurface views, a grayscale stack with a white or light background is drawn as a negative, so
+that the background is empty instead of a solid box: the darkest tissue is the brightest. Min, Max and the
+histogram still use the image's own values. Tick **Invert** to give the tissue its original shades.
+
 ![A grayscale image with the Viridis colormap](../assets/screenshots/channels-colormap-applied.png)
 
 ## Export
