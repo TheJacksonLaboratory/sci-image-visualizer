@@ -2,7 +2,13 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "./dist/out-tsc",
-    "types": ["jest", "node"]
+    "types": ["jest", "node"],
+    // Replaces tsconfig.json's paths, so its entries are repeated here.
+    "paths": {
+      "plotly.js-dist-min": ["src/lib/implementations/plotly/plotly.d.ts"],
+      "napari-js/*": ["node_modules/napari-js/dist/*/index.d.ts"],
+      "@jax-data-science/sci-image-visualizer": ["./src/index.ts"]
+    }
   },
   "files": ["src/test-setup.ts"],
   "include": ["jest.config.ts", "**/*.test.ts", "**/*.spec.ts", "**/*.d.ts"]
