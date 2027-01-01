@@ -298,6 +298,35 @@ describe('NapariVisualizerService', () => {
     }).not.toThrow();
   });
 
+  it.each([PlotType.NAPARI_VOLUME, PlotType.NAPARI_SCATTER3D])(
+    'opens the right way up, as the 2D slices are (%s)',
+    async (type) => {
+      const div = document.createElement('div');
+      div.id = 'upright-host';
+      document.body.appendChild(div);
+      const loaded = await service.load(imageInfo(), 0);
+      await service.plot('upright-host', loaded, imageInfo(), 600, type);
+
+      const { camera3d } = (service as unknown as { viewer: Viewer }).viewer;
+      const [tx, ty, tz] = camera3d.target;
+      const m = camera3d.viewProjection(800, 600);
+      /** Where a point beside the centre is on the screen (right, up) and how far from the eye. */
+      const seen = (x: number, y: number, z: number) => {
+        const p = [tx + x, ty + y, tz + z, 1];
+        const row = (r: number) => p.reduce((sum, v, c) => sum + v * m[c * 4 + r], 0);
+        const w = row(3);
+        return { right: row(0) / w, up: row(1) / w, far: w };
+      };
+      const d = camera3d.distance / 20;
+      expect(seen(0, -d, 0).up).toBeGreaterThan(seen(0, d, 0).up); // the first rows on top
+      expect(seen(d, 0, 0).right).toBeGreaterThan(seen(-d, 0, 0).right); // columns to the right
+      expect(seen(0, 0, -d).far).toBeLessThan(seen(0, 0, d).far); // the first slice in front
+
+      service.unsubscribe();
+      document.body.removeChild(div);
+    },
+  );
+
   it('exposes no 3D controls until a volume is mounted', () => {
     expect(service.getSurface3dControls()).toBeNull();
     expect(service.getIsosurfaceControls()).toBeNull();

@@ -9,6 +9,12 @@ file was added.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Volumes and 3D scatters opened upside down** (#168) compared with the 2D slices, seen from behind the last slice
+  (napari-js). They now open from the first slice's side, with the image's top on top. The specimen is turned,
+  not mirrored. Isosurface follows once napari-js lights it from the camera.
+
 ## [0.26.0] — 2026-12-24
 
 ### Added

@@ -44,3 +44,15 @@ export function keepSceneInDepth(camera: Camera3D, radius: () => number | null):
 export function boxRadius(w: number, h: number, d: number): number {
   return Math.hypot(w, h, d) / 2;
 }
+
+/**
+ * Start the 3D camera on the image's own side of a stack: looking from slice 0, with the rows going
+ * down the screen and the columns to the right, as the 2D view of a slice shows them.
+ *
+ * napari-js's camera has the world's +y up, while an image's first row is at the smallest y, so its
+ * own starting pose shows a stack upside down, from behind the last slice. This is that pose turned
+ * half a turn around x. Turned, not mirrored: left and right stay the specimen's.
+ */
+export function startUpright(camera: Camera3D): void {
+  camera.elevation = Math.PI + 0.5; // from a little above, as napari-js's own 0.5
+}
