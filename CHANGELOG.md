@@ -13,7 +13,7 @@ file was added.
 
 - **Volumes, isosurfaces and 3D scatters opened upside down** (#168) compared with the 2D slices, seen from behind the last slice
   (napari-js). They now open from the first slice's side, with the image's top on top. The specimen is turned,
-  not mirrored.
+  not mirrored. Going back from Orbital to Turntable rotation levels them the same way up.
 - **An isosurface was almost black from one side** (#168): it is now lit from the camera (napari-js 0.21.1), so its
   shading follows the view.
 

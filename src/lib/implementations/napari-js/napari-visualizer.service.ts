@@ -54,6 +54,7 @@ import { NapariDisplayState } from './napari-display-state';
 import { LoadingBadgeState } from './napari-loading-state';
 import { NapariToolBridge } from './napari-tool-bridge';
 import { cameraDragMode } from './napari-axes-gizmo';
+import { setCameraDrag } from './napari-camera-depth';
 import { NapariScene, NapariSettings, SceneContext, VolumeVoxelsOnScreen } from './napari-scene';
 import type { PlaneAxis, SlicePlanes } from './napari-volume-slice-planes';
 import type { RegionMesh3D } from './napari-volume-region-meshes';
@@ -678,7 +679,7 @@ export class NapariVisualizerService extends BaseStoreVisualizer implements IVie
   /** Map a Plotly-style 3D drag mode onto napari-js's camera drag mode. */
   setSurfaceDragMode(mode: string): void {
     this.settings.surfaceDragMode = cameraDragMode(mode);
-    this.viewer?.setCameraDragMode(this.settings.surfaceDragMode);
+    if (this.viewer) setCameraDrag(this.viewer.camera3d, this.settings.surfaceDragMode);
   }
 
   /** Re-frame the 3D camera on the scene: napari-js frames the union of every 3D layer's bounds

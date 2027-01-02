@@ -309,7 +309,7 @@ describe('NapariVisualizerService', () => {
 
       const { camera3d } = (service as unknown as { viewer: Viewer }).viewer;
       const [tx, ty, tz] = camera3d.target;
-      const m = camera3d.viewProjection(800, 600);
+      let m = camera3d.viewProjection(800, 600);
       /** Where a point beside the centre is on the screen (right, up) and how far from the eye. */
       const seen = (x: number, y: number, z: number) => {
         const p = [tx + x, ty + y, tz + z, 1];
@@ -321,6 +321,18 @@ describe('NapariVisualizerService', () => {
       expect(seen(0, -d, 0).up).toBeGreaterThan(seen(0, d, 0).up); // the first rows on top
       expect(seen(d, 0, 0).right).toBeGreaterThan(seen(-d, 0, 0).right); // columns to the right
       expect(seen(0, 0, -d).far).toBeLessThan(seen(0, 0, d).far); // the first slice in front
+
+      // Orbital, a small drag, back to Turntable: levelled the right way up, from the same eye.
+      const controls = service.getSurface3dControls();
+      controls?.setSurfaceDragMode('orbit');
+      camera3d.orbitFree(0.01, 0);
+      const eye = camera3d.eye();
+      controls?.setSurfaceDragMode('turntable');
+      expect(camera3d.roll).toBe(0);
+      camera3d.eye().forEach((v, i) => expect(v).toBeCloseTo(eye[i], 6));
+      m = camera3d.viewProjection(800, 600);
+      expect(seen(0, -d, 0).up).toBeGreaterThan(seen(0, d, 0).up);
+      expect(seen(d, 0, 0).right).toBeGreaterThan(seen(-d, 0, 0).right);
 
       service.unsubscribe();
       document.body.removeChild(div);

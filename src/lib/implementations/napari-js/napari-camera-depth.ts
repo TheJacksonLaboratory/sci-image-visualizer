@@ -1,4 +1,4 @@
-import type { Camera3D } from 'napari-js';
+import type { Camera3D, CameraDragMode } from 'napari-js';
 
 /**
  * Keep the whole scene within the 3D camera's depth range, however close the camera comes.
@@ -55,4 +55,21 @@ export function boxRadius(w: number, h: number, d: number): number {
  */
 export function startUpright(camera: Camera3D): void {
   camera.elevation = Math.PI + 0.5; // from a little above, as napari-js's own 0.5
+  imageUp.add(camera);
+}
+
+/** The cameras {@link startUpright} turned: what is up in their scene is the image's first row (-y). */
+const imageUp = new WeakSet<Camera3D>();
+
+/**
+ * Set what a drag does. Going back to the turntable levels a camera that a free rotation rolled;
+ * napari-js levels it with the world's +y up, which would put an image stack upside down. Such a
+ * camera is first given the same eye from over the pole, where level means the first row on top.
+ */
+export function setCameraDrag(camera: Camera3D, mode: CameraDragMode): void {
+  if (mode === 'rotate' && camera.roll !== 0 && imageUp.has(camera) && Math.cos(camera.elevation) > 0) {
+    camera.azimuth += Math.PI;
+    camera.elevation = Math.PI - camera.elevation;
+  }
+  camera.dragMode = mode; // clears the roll and redraws
 }
