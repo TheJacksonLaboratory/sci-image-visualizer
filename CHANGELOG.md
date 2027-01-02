@@ -40,6 +40,10 @@ file was added.
   not mirrored. Going back from Orbital to Turntable rotation levels them the same way up.
 - **An isosurface was almost black from one side** (#168): it is now lit from the camera (napari-js 0.21.1), so its
   shading follows the view.
+- **Volumes and isosurfaces changed look along the edges of their box**, as if the 3D axes altered them (napari-js
+  0.21.2). They are now sampled evenly across the picture. Isosurfaces are also smoother, without the wood-grain
+  pattern, and a little darker.
+- **Spatial omics 3D** drew its volumes too dark (napari-js 0.21.2): the reference, density and gene volumes are brighter.
 
 ## [0.26.0] — 2026-12-24
 
