@@ -9,6 +9,8 @@ file was added.
 
 ## [Unreleased]
 
+## [0.27.0] — 2027-01-01
+
 ### Added
 
 - **Dockable panels** (#112): a host can place the viewer's modeless panels in its own layout, as tabs, split panes or
@@ -3472,7 +3474,8 @@ Backfilled: 0.3.1 was published without an entry.
   napari-js WebGPU renderings, regions & annotation, channels/colormaps, and
   browser-side SAM and cellpose segmentation.
 
-[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/TheJacksonLaboratory/sci-image-visualizer/compare/v0.23.0...v0.24.0
