@@ -3,6 +3,7 @@ import { AxesLabelsOverlay } from 'napari-js/overlays';
 import type { AxisLabelSpec } from 'napari-js/overlays';
 
 import { ISurface3dControls } from '../../contracts/visualizer.contract';
+import { setCameraDrag } from './napari-camera-depth';
 import type { SceneContext } from './napari-scene';
 
 /** A centred world box. */
@@ -77,7 +78,7 @@ export function surface3dControls(
   return {
     setSurfaceDragMode: (mode: string): void => {
       settings.surfaceDragMode = cameraDragMode(mode);
-      viewer.setCameraDragMode(settings.surfaceDragMode);
+      setCameraDrag(viewer.camera3d, settings.surfaceDragMode);
     },
     // napari-js frames the union of every 3D layer's bounds, with its adders' framing.
     resetSurfaceCamera: (): void => {

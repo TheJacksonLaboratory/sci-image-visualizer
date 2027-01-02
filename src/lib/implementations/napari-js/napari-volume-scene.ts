@@ -1,4 +1,4 @@
-import { boxRadius, keepSceneInDepth } from './napari-camera-depth';
+import { boxRadius, keepSceneInDepth, startUpright } from './napari-camera-depth';
 import { placeInWorker } from '../../region-source/worker-region-source';
 import { Subscription } from 'rxjs';
 import { MultiChannelVolumeView, histogramScalar } from 'napari-js';
@@ -9,6 +9,7 @@ import type { AxisLabelSpec } from 'napari-js/overlays';
 import { IImageInfo } from '../../contracts/image.contract';
 import { IHistogram } from '../../contracts/channel-histogram-api.contract';
 import { IIsosurfaceControls, ISurface3dControls } from '../../contracts/visualizer.contract';
+import { brightBackground, negativeOf } from './bright-background';
 import { NapariVolumeZHandle } from './napari-volume-z-handle';
 import { AssembledVolume } from './napari-tile-client';
 import { TileDescriptor } from '../tile-server';
@@ -70,6 +71,10 @@ export class VolumeScene implements NapariScene {
   /** Assembled uint8 volume data per channel (key = channel index), kept for the volume intensity
    *  histogram. Key 0 holds the grayscale/composite volume in the single-channel case. */
   private readonly channelData = new Map<number, Uint8Array>();
+  /** The single grayscale volume has a bright background, so its layer holds the negative: a
+   *  volume is as opaque as it is bright, and the background would be a solid box around the
+   *  object. {@link channelData}, and so the histogram and the sections, keep the image's values. */
+  private negative = false;
   gizmo: Axes3dGizmo | null = null;
   private zHandle: NapariVolumeZHandle | null = null;
   private displaySub: Subscription | null = null;
@@ -177,6 +182,11 @@ export class VolumeScene implements NapariScene {
     );
   }
 
+  /** The layer's contrast limits for a window in the image's values (see {@link negative}). */
+  private layerLimits(min: number, max: number): [number, number] {
+    return this.negative ? [255 - max, 255 - min] : [min, max];
+  }
+
   /** Image px per voxel of the assembled volume (in-plane), or null before it is assembled. */
   voxelStep(): number | null {
     return this.fullSize && this.dims ? this.fullSize[0] / Math.max(1, this.dims.width) : null;
@@ -207,6 +217,7 @@ export class VolumeScene implements NapariScene {
       const b = this.worldBase;
       return b ? boxRadius(b.width, b.height, b.depth * ctx.settings.volumeZScale) : null;
     });
+    startUpright(ctx.viewer.camera3d);
     const loading = ctx.loading(); // bail before rendering on a Cancel / new plot
     const desc = await ctx.tiles.ensureDescriptor(ctx.info());
     // Serverless multichannel (tiled:false + channelUrls): no tile descriptor, so
@@ -218,6 +229,7 @@ export class VolumeScene implements NapariScene {
 
     this.channelData.clear();
     this.multichannel = multichannel;
+    this.negative = false;
     const view = new MultiChannelVolumeView(ctx.viewer);
     this.view = view;
     const { dims, channels } = await this.assembleChannels(desc, channelCount, loading);
@@ -312,14 +324,16 @@ export class VolumeScene implements NapariScene {
         if (vol) {
           dims = vol;
           this.channelData.set(0, vol.data);
+          const background = brightBackground(vol);
+          this.negative = background !== null;
           const st = states[0];
           channels.push({
-            data: vol.data,
+            data: background === null ? vol.data : negativeOf(vol.data, background),
             width: vol.width,
             height: vol.height,
             depth: vol.depth,
             colormap: ctx.display.volumeColormap(st),
-            contrastLimits: [st?.min ?? 0, st?.max ?? 255],
+            contrastLimits: this.layerLimits(st?.min ?? 0, st?.max ?? 255),
             gamma: toNapariGamma(st?.gamma), // ImageJ γ → napari-js γ
             invert: ctx.display.invert,
           });
@@ -401,7 +415,7 @@ export class VolumeScene implements NapariScene {
       setIsoRange: (isoMin: number, isoMax: number): void => {
         // Apply to every channel's volume layer.
         for (const layer of this.view?.layers ?? []) {
-          layer.contrastLimits = [isoMin, isoMax];
+          layer.contrastLimits = this.layerLimits(isoMin, isoMax);
           layer.rendering = 'iso';
           layer.isoThreshold = 0.5;
         }
@@ -542,7 +556,7 @@ export class VolumeScene implements NapariScene {
         view.updateChannel(0, {
           colormap: display.volumeColormap(st),
           invert: display.invert,
-          ...(st ? { contrastLimits: [st.min, st.max] as [number, number], gamma: toNapariGamma(st.gamma) } : {}),
+          ...(st ? { contrastLimits: this.layerLimits(st.min, st.max), gamma: toNapariGamma(st.gamma) } : {}),
         });
       }
     });
@@ -584,6 +598,7 @@ export class Scatter3dScene implements NapariScene {
     }
     if (!vol || ctx.signal.aborted) return;
 
+    startUpright(ctx.viewer.camera3d);
     const { data, width, height, depth } = vol;
     const zScale = Math.max(width, height) / Math.max(1, depth); // ≈ cubic aspect
     const total = width * height * depth;

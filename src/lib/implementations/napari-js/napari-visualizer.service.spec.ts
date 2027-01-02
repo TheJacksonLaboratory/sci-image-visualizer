@@ -10,6 +10,7 @@ import { saveAs } from 'file-saver';
 
 import { NapariVisualizerService } from './napari-visualizer.service';
 import { NapariTileClient, bitmapToLuminance } from './napari-tile-client';
+import type { VolumeScene } from './napari-volume-scene';
 import type { TileDescriptor } from '../tile-server/tile-protocol';
 import { Image2dScene } from './napari-image-2d-scene';
 import { NapariToolBridge } from './napari-tool-bridge';
@@ -297,6 +298,47 @@ describe('NapariVisualizerService', () => {
       service.setZoomToBoxMode(false);
     }).not.toThrow();
   });
+
+  it.each([PlotType.NAPARI_VOLUME, PlotType.NAPARI_ISOSURFACE, PlotType.NAPARI_SCATTER3D])(
+    'opens the right way up, as the 2D slices are (%s)',
+    async (type) => {
+      const div = document.createElement('div');
+      div.id = 'upright-host';
+      document.body.appendChild(div);
+      const loaded = await service.load(imageInfo(), 0);
+      await service.plot('upright-host', loaded, imageInfo(), 600, type);
+
+      const { camera3d } = (service as unknown as { viewer: Viewer }).viewer;
+      const [tx, ty, tz] = camera3d.target;
+      let m = camera3d.viewProjection(800, 600);
+      /** Where a point beside the centre is on the screen (right, up) and how far from the eye. */
+      const seen = (x: number, y: number, z: number) => {
+        const p = [tx + x, ty + y, tz + z, 1];
+        const row = (r: number) => p.reduce((sum, v, c) => sum + v * m[c * 4 + r], 0);
+        const w = row(3);
+        return { right: row(0) / w, up: row(1) / w, far: w };
+      };
+      const d = camera3d.distance / 20;
+      expect(seen(0, -d, 0).up).toBeGreaterThan(seen(0, d, 0).up); // the first rows on top
+      expect(seen(d, 0, 0).right).toBeGreaterThan(seen(-d, 0, 0).right); // columns to the right
+      expect(seen(0, 0, -d).far).toBeLessThan(seen(0, 0, d).far); // the first slice in front
+
+      // Orbital, a small drag, back to Turntable: levelled the right way up, from the same eye.
+      const controls = service.getSurface3dControls();
+      controls?.setSurfaceDragMode('orbit');
+      camera3d.orbitFree(0.01, 0);
+      const eye = camera3d.eye();
+      controls?.setSurfaceDragMode('turntable');
+      expect(camera3d.roll).toBe(0);
+      camera3d.eye().forEach((v, i) => expect(v).toBeCloseTo(eye[i], 6));
+      m = camera3d.viewProjection(800, 600);
+      expect(seen(0, -d, 0).up).toBeGreaterThan(seen(0, d, 0).up);
+      expect(seen(d, 0, 0).right).toBeGreaterThan(seen(-d, 0, 0).right);
+
+      service.unsubscribe();
+      document.body.removeChild(div);
+    },
+  );
 
   it('exposes no 3D controls until a volume is mounted', () => {
     expect(service.getSurface3dControls()).toBeNull();
@@ -1423,6 +1465,88 @@ describe('NapariVisualizerService', () => {
 
     service.unsubscribe();
     document.body.removeChild(div);
+  });
+
+  describe('a volume on a bright background', () => {
+    /** Plot `type` with every assembled volume replaced by a box of `inside` in `outside`. */
+    const plotBox = async (type: PlotType, outside: number | ((i: number) => number), inside: number) => {
+      const [width, height, depth] = [12, 12, 12];
+      const data = new Uint8Array(width * height * depth).map((_, i) =>
+        typeof outside === 'number' ? outside : outside(i),
+      );
+      for (let z = 3; z < 9; z++) {
+        for (let y = 3; y < 9; y++) for (let x = 3; x < 9; x++) data[(z * height + y) * width + x] = inside;
+      }
+      const tiles = (service as unknown as { tileClient: NapariTileClient }).tileClient;
+      jest.spyOn(tiles, 'assembleVolume').mockResolvedValue({ data, width, height, depth });
+      const addVolume = jest.spyOn(Viewer.prototype, 'addVolume') as jest.SpiedFunction<Viewer['addVolume']>;
+      addVolume.mockClear();
+      const div = document.createElement('div');
+      div.id = 'bright-host';
+      document.body.appendChild(div);
+      const loaded = await service.load(imageInfo(), 0);
+      await service.plot('bright-host', loaded, imageInfo(), 600, type);
+      return { data, drawn: addVolume.mock.calls[0][0] as Uint8Array, layer: addVolume.mock.results[0].value };
+    };
+    const centre = (6 * 12 + 6) * 12 + 6;
+    const channel = (min: number, max: number) =>
+      ({ index: 0, name: 'v', color: '#ffffff', min, max, gamma: 1, visible: true }) as IChannelState;
+
+    afterEach(() => {
+      service.unsubscribe();
+      document.getElementById('bright-host')?.remove();
+    });
+
+    it.each([PlotType.NAPARI_VOLUME, PlotType.NAPARI_ISOSURFACE])(
+      'is drawn from its negative, so the background is empty (%s)',
+      async (type) => {
+        const { data, drawn } = await plotBox(type, 255, 60);
+        expect([drawn[0], drawn[centre]]).toEqual([0, 195]);
+        expect([data[0], data[centre]]).toEqual([255, 60]);
+      },
+    );
+
+    it.each<[string, (i: number) => number]>([
+      ['light grey', () => 225],
+      ['noisy', (i) => 225 + (((i * 7919) >>> 3) % 20)],
+    ])('a %s background is empty too: rays through it alone are at 0', async (_, outside) => {
+      const { data, drawn, layer } = await plotBox(PlotType.NAPARI_VOLUME, outside, 90);
+      store.setChannelStates([channel(0, 255)]);
+      expect(layer.contrastLimits).toEqual([0, 255]);
+      // The brightest voxel along z, as the MIP picks it: the shader drops a ray only at 0.
+      const mip = (x: number, y: number) =>
+        Math.max(...Array.from({ length: 12 }, (_v, z) => drawn[(z * 12 + y) * 12 + x]));
+      for (let y = 0; y < 12; y++) {
+        for (let x = 0; x < 12; x++) {
+          expect(mip(x, y)).toBe(x >= 3 && x < 9 && y >= 3 && y < 9 ? 165 : 0);
+        }
+      }
+      // The histogram and the sections still read the image, noise included.
+      const scene = (service as unknown as { scene: VolumeScene }).scene;
+      expect(scene.volumeVoxels()!.channels.get(0)).toBe(data);
+      expect(data[0]).toBe(outside(0));
+    });
+
+    it("keeps the window, the iso range, the histogram and the sections in the image's values", async () => {
+      const { data, layer } = await plotBox(PlotType.NAPARI_VOLUME, 255, 60);
+      store.setChannelStates([channel(20, 240)]);
+      expect(layer.contrastLimits).toEqual([15, 235]);
+      const scene = (service as unknown as { scene: VolumeScene }).scene;
+      expect(scene.volumeVoxels()!.channels.get(0)).toBe(data);
+      const counts = scene.histogram(0, 256)!.counts;
+      expect([counts[60], counts[195], counts[255]]).toEqual([216, 0, 12 ** 3 - 216]);
+      service.getIsosurfaceControls()!.setIsoRange(50, 200);
+      expect(layer.contrastLimits).toEqual([55, 205]);
+      // The user's setting is left alone.
+      expect(store.currentInvert()).toBe(false);
+    });
+
+    it('a dark background is drawn as it is', async () => {
+      const { data, drawn, layer } = await plotBox(PlotType.NAPARI_VOLUME, 0, 200);
+      expect(drawn).toBe(data);
+      store.setChannelStates([channel(20, 240)]);
+      expect(layer.contrastLimits).toEqual([20, 240]);
+    });
   });
 
   it('mounts a 3D scatter voxel cloud via addPoints3D', async () => {
