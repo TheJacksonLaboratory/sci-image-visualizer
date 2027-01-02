@@ -11,7 +11,7 @@ import { CommonModule } from '@angular/common';
 import { SharedModule } from 'primeng/api';
 import { InputTextModule } from 'primeng/inputtext';
 import { PopoverModule } from 'primeng/popover';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 
 import type { ISpatialControls } from '../../contracts/visualizer.contract';
 import type { SpatialDataset } from '../../contracts/spatial-dataset.contract';
@@ -72,7 +72,7 @@ interface AllGeneRowView {
  */
 @Component({
   selector: 'spatial-gene-tree',
-  imports: [CommonModule, SharedModule, InputTextModule, PopoverModule, TooltipModule, SpatialGeneStyleComponent],
+  imports: [CommonModule, SharedModule, InputTextModule, PopoverModule, PANEL_TOOLTIP, SpatialGeneStyleComponent],
   templateUrl: './spatial-gene-tree.component.html',
   styleUrls: ['./spatial-gene-tree.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

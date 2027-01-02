@@ -188,9 +188,9 @@ describe('SpatialChartsComponent (rendered)', () => {
     expect(root.querySelector(`#${component['chartDiv']}`)).toBeNull();
     expect(window.querySelector('.sx-hint')).toBeTruthy();
     const draw = jest.spyOn(component as unknown as { render: () => Promise<void> }, 'render');
-    fire(one(window, 'p-dialog'), 'onShow');
+    fire(one(window, 'viz-panel'), 'shown');
     expect(draw).toHaveBeenCalled();
-    fire(one(window, 'p-dialog'), 'visibleChange');
+    fire(one(window, 'viz-panel'), 'visibleChange');
     fixture.detectChanges();
     expect(component['detached']).toBe(false);
     expect(root.querySelector('spatial-chart-window')).toBeNull();

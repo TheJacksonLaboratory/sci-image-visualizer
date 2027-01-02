@@ -153,8 +153,6 @@ export class ToolbarComponent {
   /** Dialog tools (TOOLBAR_TOOLS, kind: 'dialog'), sorted; in the Image view, or with
    *  `regionViews` in every view with region tools. */
   @Input() dialogTools: ToolbarDialogToolContribution[] = [];
-  /** Id of the dialog tool whose dialog is open, or null. */
-  @Input() openDialogToolId: string | null = null;
   /** Active checkpoint per contributed tool, keyed by tool id. */
   @Input() toolModelIds: Record<string, string> = {};
 
@@ -214,8 +212,8 @@ export class ToolbarComponent {
   @Output() redoRegion = new EventEmitter<void>();
   /** Run a contributed tool over the current view, by tool id. */
   @Output() runTool = new EventEmitter<string>();
-  /** A dialog tool's button was clicked: open its dialog, or close it if open. */
-  @Output() toggleDialogTool = new EventEmitter<string>();
+  /** A dialog tool's button was clicked: open its dialog, or bring it to the front. */
+  @Output() openDialogTool = new EventEmitter<string>();
   /** Pick a contributed tool's checkpoint. */
   @Output() toolModelChange = new EventEmitter<{ toolId: string; modelId: string }>();
   /** Open a contributed tool's parameter dialog, by tool id. */

@@ -101,16 +101,17 @@ through `ImageStatePort.setDiagram()` (the chain's `IVisualizer`, `hasRegions()`
 `getRegionPolygons()`), and clears it with `setDiagram(null)` on destroy. Hosts
 that can inject the tokens need not use it.
 
-| Token                                      | Required                   | Notes                                                                   |
-| ------------------------------------------ | -------------------------- | ----------------------------------------------------------------------- |
-| `IMAGE_STATE_PORT`                         | yes                        | Current image and image list                                            |
-| `TILE_ACCESS_PORT`                         | yes                        | Tile descriptors, tiles, preview/slice data; used by all three backends |
-| `REGION_IO_PORT`                           | yes, for `<region-editor>` | GeoJSON import/export                                                   |
-| `VIZ_CONFIG`                               | yes                        | `slideCropServer`, `useNapariRenderer`, …                               |
-| `PREFERENCES_PORT`                         | no                         | Persists class presets                                                  |
-| `SPATIAL_DATA_PORT`                        | no                         | Without it the spatial plot types are hidden                            |
-| `CELL_SEGMENTER`                           | no                         | Defaults to `CellposeSegmenterService` (lazy `cellpose-js`)             |
-| `TOOLBAR_TOOLS`, `PLOT_TYPE_CONTRIBUTIONS` | no                         | Multi-providers for contributed tools and plot modes                    |
+| Token                                      | Required                   | Notes                                                                           |
+| ------------------------------------------ | -------------------------- | ------------------------------------------------------------------------------- |
+| `IMAGE_STATE_PORT`                         | yes                        | Current image and image list                                                    |
+| `TILE_ACCESS_PORT`                         | yes                        | Tile descriptors, tiles, preview/slice data; used by all three backends         |
+| `REGION_IO_PORT`                           | yes, for `<region-editor>` | GeoJSON import/export                                                           |
+| `VIZ_CONFIG`                               | yes                        | `slideCropServer`, `useNapariRenderer`, …                                       |
+| `PREFERENCES_PORT`                         | no                         | Persists class presets                                                          |
+| `PANEL_DOCK_PORT`                          | no                         | The host's layout for the modeless panels; without it they are floating dialogs |
+| `SPATIAL_DATA_PORT`                        | no                         | Without it the spatial plot types are hidden                                    |
+| `CELL_SEGMENTER`                           | no                         | Defaults to `CellposeSegmenterService` (lazy `cellpose-js`)                     |
+| `TOOLBAR_TOOLS`, `PLOT_TYPE_CONTRIBUTIONS` | no                         | Multi-providers for contributed tools and plot modes                            |
 
 The host also supplies `HttpClient`, animations, PrimeNG's `MessageService` and
 `ConfirmationService`, the PrimeNG/primeicons/primeflex CSS, and serves

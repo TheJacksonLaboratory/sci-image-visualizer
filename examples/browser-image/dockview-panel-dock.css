@@ -1,0 +1,32 @@
+/* Floating panels stack upwards from this. dockview's 999 would lift the third or fourth one over
+   PrimeNG's dropdowns (from 1000) and, with more, its dialogs (from 1100).
+   Set on each element dockview reads it from: dockview 8 declares the variable there in terms of
+   itself, which is invalid CSS, so a value set only higher up is lost and the grips get none. */
+.dock-root .dv-shell,
+.dock-root .dv-resize-container,
+.dock-root .dv-render-overlay {
+  --dv-overlay-z-index: 800;
+}
+
+/* dockview draws an always-rendered panel over its floating window, resize grips included.
+   Clipped content neither shows nor takes the pointer there. */
+.dv-render-overlay-float {
+  clip-path: inset(0 4px 4px 4px);
+}
+
+.panel-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 100%;
+  white-space: nowrap;
+}
+
+.panel-tab button {
+  padding: 0.2rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+}

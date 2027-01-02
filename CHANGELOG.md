@@ -9,6 +9,25 @@ file was added.
 
 ## [Unreleased]
 
+### Added
+
+- **Dockable panels** (#112): a host can place the viewer's modeless panels in its own layout, as tabs, split panes or
+  floating windows, by providing the new optional `PANEL_DOCK_PORT`. It covers Channels & Histogram, the Region
+  Editor, Spatial omics and its chart windows, contributed plot modes' panels and dialog tools. The host gets a
+  plain DOM element per panel (`DockablePanel`). A docked dialog tool's `mount` runs once its panel is first on
+  screen, at its docked size. Without the port the panels are floating dialogs, as before.
+- **Panels in their own browser windows:** a host whose layout can move a docked panel to another window (dockview's
+  popout windows) calls the new `connectPanelWindow(window)`. It gives the window the page's styles and theme and
+  keeps them in step. A panel's dropdowns, menus, dialogs, colour pickers, tooltips and charts work in the window it is in.
+- Example: `?dock=1` docks the panels with dockview; a button on each tab opens it in a new window.
+
+### Changed
+
+- The toolbar buttons of Channels & Histogram, the Region Editor and Spatial omics bring their panel to the front
+  when it is already open.
+- So do **Cell Segmentation**'s button and those of contributed dialog tools. A second click used to close the
+  dialog; close it with its ✕ instead. These buttons are no longer highlighted while their dialog is open.
+
 ### Fixed
 
 - **A scan on a white background was a solid white box in the volume and isosurface views** (napari-js, #166), as the
@@ -21,6 +40,10 @@ file was added.
   not mirrored. Going back from Orbital to Turntable rotation levels them the same way up.
 - **An isosurface was almost black from one side** (#168): it is now lit from the camera (napari-js 0.21.1), so its
   shading follows the view.
+- **Volumes and isosurfaces changed look along the edges of their box**, as if the 3D axes altered them (napari-js
+  0.21.2). They are now sampled evenly across the picture. Isosurfaces are also smoother, without the wood-grain
+  pattern, and a little darker.
+- **Spatial omics 3D** drew its volumes too dark (napari-js 0.21.2): the reference, density and gene volumes are brighter.
 
 ## [0.26.0] — 2026-12-24
 

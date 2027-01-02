@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 import { Subscription } from 'rxjs';
 
 import type { ISpatialControls } from '../../contracts/visualizer.contract';
@@ -28,7 +28,7 @@ import type { ObservationsInSelection } from '../../contracts/display-types';
  */
 @Component({
   selector: 'spatial-selection-observations',
-  imports: [CommonModule, ButtonModule, TooltipModule],
+  imports: [CommonModule, ButtonModule, PANEL_TOOLTIP],
   templateUrl: './spatial-selection-observations.component.html',
   styleUrls: ['./spatial-selection-observations.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

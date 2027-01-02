@@ -72,8 +72,7 @@ it into a floating, movable window (frees the top row for the image). -->
     [brushSize]="brushSize"
     [contributedTools]="contributedTools"
     [dialogTools]="dialogTools"
-    [openDialogToolId]="openDialogToolId"
-    (toggleDialogTool)="toggleDialogTool($event)"
+    (openDialogTool)="openDialogTool($event)"
     [toolModelIds]="toolParams.toolModelIds"
     [vertexEraserRadius]="vertexEraserRadius"
     [canUndo]="regionActions.canUndo"
@@ -263,27 +262,24 @@ because leaving the mode is what ends it. A component panel gets
 PLOT_MODE_CONTEXT / PLOT_MODE_SESSION from its injector; a `mount` panel's
 host element is attached to the slot below (see plotModePanelSlot). -->
 @if (plotModePanel; as panel) {
-  <p-dialog
-    vizFrontOnClick
-    [header]="panel.title"
+  <viz-panel
+    [kind]="'plot-mode:' + selectedPlotTypeId"
+    [title]="panel.title"
     [visible]="true"
-    [modal]="false"
     [closable]="false"
-    [resizable]="true"
-    [draggable]="true"
     appendTo="body"
     position="right"
     styleClass="plot-mode-panel"
-    [style]="{ width: '22rem', maxHeight: '85vh' }"
+    [dialogStyle]="{ width: '22rem', maxHeight: '85vh' }"
     [contentStyle]="{ overflow: 'auto' }"
   >
     @if (panel.component) {
-      <ng-container *ngComponentOutlet="panel.component; injector: panel.injector ?? undefined"></ng-container>
+      <contributed-panel [component]="panel.component" [providers]="panel.providers" />
     }
     @if (panel.host) {
       <div #plotModePanelSlot class="plot-mode-panel-slot"></div>
     }
-  </p-dialog>
+  </viz-panel>
 }
 
 <!-- An open dialog tool (TOOLBAR_TOOLS, kind: 'dialog'). Non-modal so the user can
@@ -291,23 +287,21 @@ keep working on the image, e.g. painting with the brush the tool armed. The
 tool renders its body into a host element attached to the slot below (see
 toolDialogSlot); closing the dialog ends the tool's session. -->
 @if (toolDialog; as dlg) {
-  <p-dialog
-    vizFrontOnClick
-    [header]="dlg.title"
+  <viz-panel
+    #toolDialogPanel
+    [kind]="'dialog-tool:' + openDialogToolId"
+    [title]="dlg.title"
     [visible]="true"
     (visibleChange)="$event || closeDialogTool()"
-    [modal]="false"
-    [closable]="true"
-    [resizable]="true"
-    [draggable]="true"
+    (shown)="toolDialogShown()"
     appendTo="body"
     [position]="dlg.position"
     styleClass="tool-dialog"
-    [style]="{ width: dlg.width, maxHeight: '85vh' }"
+    [dialogStyle]="{ width: dlg.width, maxHeight: '85vh' }"
     [contentStyle]="{ overflow: 'auto' }"
   >
     <div #toolDialogSlot class="tool-dialog-slot"></div>
-  </p-dialog>
+  </viz-panel>
 }
 
 <!-- Region Editor: non-modal, draggable, resizable floating dialog opened from
@@ -315,21 +309,20 @@ the toolbar (formerly the right-panel Regions tab). Modeless so regions can
 still be drawn/selected on the plot while it's open; stays linked to this
 plotting instance via the root RegionStore singleton. Opens over the right
 side of the view. -->
-<p-dialog
-  vizFrontOnClick
-  header="Region Editor"
-  [(visible)]="showRegionEditor"
-  [modal]="false"
-  [resizable]="true"
-  [draggable]="true"
+<viz-panel
+  #regionEditorPanel
+  kind="region-editor"
+  title="Region Editor"
+  [visible]="showRegionEditor"
+  (visibleChange)="showRegionEditor = $event"
   [maximizable]="true"
   appendTo="body"
   position="right"
-  [style]="{ width: regionEditorWidth, height: '85vh' }"
+  [dialogStyle]="{ width: regionEditorWidth, height: '85vh' }"
   [contentStyle]="{ overflow: 'auto' }"
 >
   <region-editor [active]="showRegionEditor"></region-editor>
-</p-dialog>
+</viz-panel>
 
 <!-- Simplify (Douglas–Peucker): custom px-threshold picker for the selected
 region(s), opened from the right-click "Simplify ▸ Custom…" action. -->

@@ -8,6 +8,7 @@ import {
   Input,
   OnDestroy,
   OnInit,
+  ViewChild,
   Output,
   inject,
   NgZone,
@@ -20,12 +21,11 @@ import { Subscription } from 'rxjs';
 import { SharedModule, TreeNode } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
-import { DialogModule } from 'primeng/dialog';
-import { DialogFrontOnClickDirective } from '../visualizer/dialog-front-on-click.directive';
+import { VizPanelComponent } from '../panels/viz-panel.component';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { SliderModule } from 'primeng/slider';
 import { TableModule } from 'primeng/table';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../panels/panel-tooltip.directive';
 import { TreeSelectModule } from 'primeng/treeselect';
 import * as Plotly from 'plotly.js-dist-min';
 import { ChannelGroupRow, ChannelTreeRow, channelTreeRows } from './channel-tree';
@@ -39,6 +39,7 @@ import {
 } from '../contracts/channel-histogram-api.contract';
 import { autoWindowFromHistogram } from '../contracts/intensity';
 import { HexColorPickerComponent } from '../hex-color-picker/hex-color-picker.component';
+import { panelElementById, plotTarget } from '../panels/panel-document';
 
 /** Delay between retries while the histogram sampling resolves. */
 const HIST_RETRY_MS = 400;
@@ -85,12 +86,11 @@ const BUSY_SPINNER_MS = 200;
     SharedModule,
     ButtonModule,
     CheckboxModule,
-    DialogModule,
-    DialogFrontOnClickDirective,
+    VizPanelComponent,
     InputNumberModule,
     SliderModule,
     TableModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
     TreeSelectModule,
     HexColorPickerComponent,
   ],
@@ -236,10 +236,17 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     clearTimeout(this.adjustTimer);
     this.teardownResize();
     try {
-      Plotly.purge(this.histogramDiv);
+      Plotly.purge(plotTarget(this.histogramDiv));
     } catch {
       /* never rendered */
     }
+  }
+
+  @ViewChild(VizPanelComponent) private panel?: VizPanelComponent;
+
+  /** Bring the open panel to the front. */
+  reveal(): void {
+    this.panel?.reveal();
   }
 
   protected onVisibleChange(v: boolean): void {
@@ -248,13 +255,13 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
     if (!v) this.teardownResize();
   }
 
-  /** p-dialog (onShow): the plot div now exists, so draw the histogram and keep
+  /** The panel is on screen: the plot div now exists, so draw the histogram and keep
    *  it sized to the dialog (which is resizable) via a ResizeObserver. */
   protected onShow(): void {
     this.histRetries = 0;
     requestAnimationFrame(() => {
       this.loadHistogram();
-      const el = document.getElementById(this.histogramDiv);
+      const el = panelElementById(this.histogramDiv);
       if (el && !this.resizeObserver && typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(() => {
           try {
@@ -509,7 +516,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
   }
 
   private renderHistogram(): void {
-    const el = document.getElementById(this.histogramDiv);
+    const el = panelElementById(this.histogramDiv);
     if (!el || !this.selected) return;
     const h = this.hist;
     if (!h) {
@@ -538,7 +545,7 @@ export class ChannelHistogramComponent implements OnInit, OnDestroy {
 
   /** Move only the min/max marker lines (cheap) without recomputing counts. */
   private updateMarkers(): void {
-    const el = document.getElementById(this.histogramDiv);
+    const el = panelElementById(this.histogramDiv);
     if (!el || !this.selected || el.getAttribute('data-empty') === 'true') return;
     try {
       Plotly.relayout(el, { shapes: this.markerShapes() } as any);

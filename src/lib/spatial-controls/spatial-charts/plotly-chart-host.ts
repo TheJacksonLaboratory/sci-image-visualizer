@@ -1,4 +1,5 @@
 import * as Plotly from 'plotly.js-dist-min';
+import { panelElementById, plotTarget } from '../../panels/panel-document';
 
 /** Plotly config: a static-ish analysis chart, not an editable figure. */
 export const CHART_CONFIG = {
@@ -78,7 +79,7 @@ export class PlotlyChartHost {
     this.drawnHeight = typeof height === 'number' ? height : null;
     this.drawing++;
     try {
-      await Plotly.react(div, traces as never, layout as never, config as never);
+      await Plotly.react(plotTarget(div), traces as never, layout as never, config as never);
     } finally {
       this.drawing--;
     }
@@ -87,7 +88,7 @@ export class PlotlyChartHost {
   /** Purge `div`, freeing its plot (and WebGL context); a div with no plot is fine. */
   purge(div: string): void {
     try {
-      Plotly.purge(div);
+      Plotly.purge(plotTarget(div));
     } catch {
       // Nothing plotted there, or the div is already gone.
     }
@@ -104,7 +105,7 @@ export class PlotlyChartHost {
    * and the height left to stand.
    */
   refit(div: string): void {
-    const el = document.getElementById(div);
+    const el = panelElementById(div);
     if (!el) return;
     const width = Math.round(el.clientWidth);
     // Zero while the section is collapsed or the dialog is closed; relaying out to a zero
@@ -134,7 +135,7 @@ export class PlotlyChartHost {
    * changed by it, and repeating it once the plot settles works.
    */
   bindSelection(div: string, handlers: PlotSelectionHandlers): void {
-    const el = document.getElementById(div) as Plotly.PlotlyHTMLElement | null;
+    const el = panelElementById(div) as Plotly.PlotlyHTMLElement | null;
     if (!el?.on) return;
     el.removeAllListeners?.('plotly_selected');
     el.removeAllListeners?.('plotly_deselect');
@@ -166,7 +167,7 @@ export class PlotlyChartHost {
    * for an embedding would make the first click on a bar clear the map's selection.
    */
   unbindSelection(div: string): void {
-    const el = document.getElementById(div) as Plotly.PlotlyHTMLElement | null;
+    const el = panelElementById(div) as Plotly.PlotlyHTMLElement | null;
     if (!el?.removeAllListeners) return;
     el.removeAllListeners('plotly_selected');
     el.removeAllListeners('plotly_deselect');
@@ -185,7 +186,7 @@ export class PlotlyChartHost {
    * Null where nothing is drawn yet, or there is nothing to carry.
    */
   liveView(div: string): LivePlotView | null {
-    const el = document.getElementById(div);
+    const el = panelElementById(div);
     const full = (
       el as {
         _fullLayout?: {

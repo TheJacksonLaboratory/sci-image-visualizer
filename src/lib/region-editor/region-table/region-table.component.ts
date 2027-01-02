@@ -9,7 +9,7 @@ import { InputIconModule } from 'primeng/inputicon';
 import { PaginatorModule } from 'primeng/paginator';
 import { RippleModule } from 'primeng/ripple';
 import { TableModule } from 'primeng/table';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 
 import { Region } from '../../models/region';
 import { PresetSet, defaultPresetSet } from '../../models/class-preset';
@@ -42,7 +42,7 @@ export interface RegionPage {
     PaginatorModule,
     RippleModule,
     TableModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
   ],
   templateUrl: './region-table.component.html',
   styleUrls: ['./region-table.component.scss'],

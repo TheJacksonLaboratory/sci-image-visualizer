@@ -1,0 +1,12 @@
+// A docked panel: the host's box decides the size, the panel fills it and scrolls.
+// The class sits on an element of this component's own template, so it still applies
+// once the host has moved the element elsewhere in the document.
+.viz-panel-body {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0.75rem 1rem 1rem;
+  overflow: auto;
+  color: var(--p-content-color, inherit);
+  background: var(--p-content-background, #fff);
+}

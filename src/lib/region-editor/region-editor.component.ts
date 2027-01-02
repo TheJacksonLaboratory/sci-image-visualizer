@@ -20,7 +20,7 @@ import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
 import { Popover, PopoverModule } from 'primeng/popover';
 import { ToolbarModule } from 'primeng/toolbar';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../panels/panel-tooltip.directive';
 import { saveAs } from 'file-saver';
 import { Subject, Subscription, combineLatest, of } from 'rxjs';
 
@@ -89,7 +89,7 @@ let confirmKeySeq = 0;
     InputTextModule,
     PopoverModule,
     ToolbarModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
     ClassesPanelComponent,
     RegionTableComponent,
     ClassTreeComponent,

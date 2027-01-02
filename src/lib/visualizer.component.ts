@@ -69,6 +69,7 @@ import {
 import { PlotModeController } from './plot-mode/plot-mode-controller';
 import { computePlotTypeMenu, reconcilePlotType } from './plot-mode/plot-type-menu';
 import { ToolParamsModel } from './plot-mode/tool-params-model';
+import { ContributedPanelComponent } from './plot-mode/contributed-panel.component';
 import { ContributionHost, PlotModePanelView, ToolDialogView } from './plot-mode/contribution-host';
 import {
   IVisualizer,
@@ -102,6 +103,7 @@ import { SpatialDatasetBinder } from './visualizer/spatial-dataset-binder';
 import { SpatialRegionSetLink } from './visualizer/spatial-region-set';
 import { ToolbarComponent } from './toolbar/toolbar.component';
 import { RegionEditorComponent } from './region-editor/region-editor.component';
+import { VizPanelComponent } from './panels/viz-panel.component';
 import { ChannelHistogramComponent } from './channel-histogram/channel-histogram.component';
 import { SpatialControlsComponent } from './spatial-controls/spatial-controls.component';
 
@@ -133,6 +135,8 @@ let plotInstanceSeq = 0;
     ContextMenuModule,
     DialogModule,
     DialogFrontOnClickDirective,
+    VizPanelComponent,
+    ContributedPanelComponent,
     SelectModule,
     InputNumberModule,
     ProgressBarModule,
@@ -634,7 +638,7 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     // Contributed plot modes. Like TOOLBAR_TOOLS the token has no factory, so a
     // host that provides none gets null here and the selector is unchanged.
     @Optional() @Inject(PLOT_TYPE_CONTRIBUTIONS) plotTypeContributions?: readonly PlotTypeContribution[],
-    // Parent of a contributed panel component's injector. Optional only so the
+    // For the optional tokens read through it. Optional only so the
     // specs can construct this component with `new`.
     @Optional() private injector?: Injector,
     // The `<visualizer>` element: keyboard shortcuts are scoped to it (CORE-2).
@@ -1063,13 +1067,21 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     return options ? this.plotService.getRegionPolygons(options) : this.plotService.getRegionPolygons();
   }
 
-  /** Open the Channels & Histogram dialog (toolbar button). */
+  // The panels, so a second press of a toolbar button brings an open one to the front.
+  @ViewChild(ChannelHistogramComponent) private channelHistogram?: ChannelHistogramComponent;
+  @ViewChild(SpatialControlsComponent) private spatialControls?: SpatialControlsComponent;
+  @ViewChild('regionEditorPanel') private regionEditorPanel?: VizPanelComponent;
+  @ViewChild('toolDialogPanel') private toolDialogPanel?: VizPanelComponent;
+
+  /** Open the Channels & Histogram panel, or bring it to the front (toolbar button). */
   protected openChannelHistogram() {
+    if (this.showChannelHistogram) this.channelHistogram?.reveal();
     this.showChannelHistogram = true;
   }
 
   /** Open the spatial-omics controls: the toolbar button, and each dataset opened. */
   protected openSpatialControls(): void {
+    if (this.showSpatialControls) this.spatialControls?.reveal();
     this.showSpatialControls = true;
     this.changed();
   }
@@ -1078,6 +1090,10 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
    *  this plotting instance through the root RegionStore singleton, so it works
    *  the same as the former right-panel Regions tab. */
   protected openRegionEditor() {
+    if (this.showRegionEditor) {
+      this.regionEditorPanel?.reveal();
+      return;
+    }
     // Size the dialog to match the host's configured element (e.g. the app's
     // right panel) at open time. Measured once — it intentionally does not
     // track later browser/split resizes. Falls back to a quarter of the page
@@ -1436,14 +1452,20 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
 
   // ── dialog tools (TOOLBAR_TOOLS, kind: 'dialog') ─────────────────────────
 
-  /** The toolbar button: open the tool's dialog, or close it if it is open. */
-  protected toggleDialogTool(id: string): void {
-    this.contributions.toggleDialogTool(id);
+  /** Open the tool's dialog, or bring it to the front (toolbar button). */
+  protected openDialogTool(id: string): void {
+    if (this.openDialogToolId === id) this.toolDialogPanel?.reveal();
+    else this.contributions.openDialogTool(id);
   }
 
   /** Close the open dialog tool: its body is torn down, then its session ends. */
   protected closeDialogTool(): void {
     this.contributions.closeDialogTool();
+  }
+
+  /** The open dialog tool's panel is on screen, where the host docked it. */
+  protected toolDialogShown(): void {
+    this.contributions.toolDialogShown();
   }
 
   /** Where the open dialog tool's host element is attached once its dialog renders. */

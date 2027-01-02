@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -11,6 +12,7 @@ import {
   Renderer2,
   ViewChild,
   computed,
+  inject,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -56,6 +58,8 @@ export class HexColorPickerComponent implements OnDestroy {
   /** The last colour emitted on (or received through) `color`, so a release
    *  without a change doesn't commit again. */
   private committed = '#000000';
+  /** In a viewer panel, the document of the browser window the panel is in (`PANEL_DOCUMENT_PROVIDERS`). */
+  private readonly document = inject(DOCUMENT);
   /** Removes the document click listener; set only while the dropdown is open. */
   private unlistenDocumentClick: (() => void) | null = null;
 
@@ -232,9 +236,19 @@ export class HexColorPickerComponent implements OnDestroy {
   private listenForOutsideClicks() {
     if (this.unlistenDocumentClick) return;
     this.ngZone.runOutsideAngular(() => {
-      this.unlistenDocumentClick = this.renderer.listen('document', 'click', (event: Event) => {
+      const onClick = (event: Event) => {
         if (this.isOutside(event)) this.ngZone.run(() => this.onDocumentClick(event));
-      });
+      };
+      this.document.addEventListener('click', onClick);
+      // A panel's own window closes what is open in it by a resize, before the panel goes back. Not in
+      // the page: there, a touch keyboard opening for the hex field is a resize too.
+      const win = this.swatchBtn.nativeElement.ownerDocument === document ? null : this.document.defaultView;
+      const onResize = () => this.ngZone.run(() => this.close());
+      win?.addEventListener('resize', onResize);
+      this.unlistenDocumentClick = () => {
+        this.document.removeEventListener('click', onClick);
+        win?.removeEventListener('resize', onResize);
+      };
     });
   }
 
@@ -247,9 +261,8 @@ export class HexColorPickerComponent implements OnDestroy {
     const dropdown = this.dropdownRef?.nativeElement;
     if (!dropdown) return;
     const rect = this.swatchBtn.nativeElement.getBoundingClientRect();
-    this.renderer.appendChild(document.body, dropdown);
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    this.renderer.appendChild(this.document.body, dropdown);
+    const { innerWidth: vw, innerHeight: vh } = this.document.defaultView!;
     const w = HexColorPickerComponent.DROPDOWN_WIDTH;
     // Horizontal: open toward the side with room. When the swatch is on the left
     // half of the viewport, anchor the panel's LEFT edge to it (extend right) so
@@ -267,9 +280,8 @@ export class HexColorPickerComponent implements OnDestroy {
 
   private removeDropdownFromBody() {
     const dropdown = this.dropdownRef?.nativeElement;
-    if (dropdown && dropdown.parentElement === document.body) {
-      this.renderer.removeChild(document.body, dropdown);
-    }
+    // Wherever it was appended: the panel may have moved to another window since.
+    if (dropdown && !this.elRef.nativeElement.contains(dropdown)) dropdown.remove();
   }
 
   protected selectColor(hex: string) {

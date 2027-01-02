@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { CheckboxModule } from 'primeng/checkbox';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectModule } from 'primeng/select';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../../panels/panel-tooltip.directive';
 
 import {
   DEFAULT_HEATMAP_ORDER,
@@ -21,7 +21,7 @@ import {
  */
 @Component({
   selector: 'spatial-heatmap-controls',
-  imports: [FormsModule, CheckboxModule, MultiSelectModule, SelectModule, TooltipModule],
+  imports: [FormsModule, CheckboxModule, MultiSelectModule, SelectModule, PANEL_TOOLTIP],
   templateUrl: './spatial-heatmap-controls.component.html',
   styleUrls: ['./spatial-heatmap-controls.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

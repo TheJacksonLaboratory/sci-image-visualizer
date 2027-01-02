@@ -16,6 +16,7 @@ Unless a case says otherwise, use `img04.png` (fluorescent cells) in the **Image
 | ID | Title | Pri | Preconditions / data | Steps | Expected result |
 | --- | --- | --- | --- | --- | --- |
 | SEG-001 | One segmentation button | P1 | `img04.png` | 1. Look at the toolbar. | **Cell Segmentation** is right of **Channels & Histogram**. There is no SAM or Cellpose-SAM button after the region tools. |
+| SEG-002 | Button brings the dialog to the front | P2 | `img04.png` | 1. Click **Cell Segmentation**. 2. Open **Region Editor** and drag it over the dialog. 3. Click **Cell Segmentation** again. | Step 3 brings the Cell Segmentation dialog to the front; it does not close. Its ✕ closes it. |
 | SEG-003 | Shown with the region tools | P2 | micro-ct z-stack | 1. Image view. 2. Volume view. 3. Open the slice editor. 4. Open the dialog, then close the slice editor. | Shown in Image; hidden in Volume with the slice editor closed; shown with it open. Step 4 closes the dialog. |
 | SEG-004 | Heatmap and Contour | P2 | `img04.png`, Heatmap | 1. Open the dialog. 2. **Click objects**, click a cell. 3. Switch to Image. | The cell is outlined where it is drawn. The dialog stays open in the Image view. |
 | SEG-005 | Contributed tools (JIT) | P2 | JIT with YOLO / retinal-layer tools | 1. Look at the toolbar. | Each contributed tool has a run button, a model chevron ("Pick the model") and a Parameters button (sliders icon). Not present in the demo. |

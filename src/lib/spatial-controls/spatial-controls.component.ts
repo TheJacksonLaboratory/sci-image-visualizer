@@ -18,9 +18,8 @@ import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { SliderModule } from 'primeng/slider';
-import { DialogModule } from 'primeng/dialog';
-import { DialogFrontOnClickDirective } from '../visualizer/dialog-front-on-click.directive';
-import { TooltipModule } from 'primeng/tooltip';
+import { VizPanelComponent } from '../panels/viz-panel.component';
+import { PANEL_TOOLTIP } from '../panels/panel-tooltip.directive';
 import { combineLatest } from 'rxjs';
 
 import { VISUALIZER, IVisualizer, ISpatialControls, RoiSelectionMode } from '../contracts/visualizer.contract';
@@ -36,6 +35,7 @@ import { colorByLabel } from './spatial-key/spatial-key.component';
 import { SpatialCellsPanelComponent } from './spatial-cells-panel/spatial-cells-panel.component';
 import { SpatialTranscriptsPanelComponent } from './spatial-transcripts-panel/spatial-transcripts-panel.component';
 import { SpatialObservationsPanelComponent } from './spatial-observations-panel/spatial-observations-panel.component';
+import { panelElementById } from '../panels/panel-document';
 
 /** @deprecated Moved to `spatial-key/spatial-key.model`; re-exported for one release. */
 export type { SpatialLegendEntry };
@@ -71,9 +71,8 @@ let controlsInstanceSeq = 0;
     ButtonModule,
     CheckboxModule,
     SliderModule,
-    DialogModule,
-    DialogFrontOnClickDirective,
-    TooltipModule,
+    VizPanelComponent,
+    PANEL_TOOLTIP,
     SpatialCellsPanelComponent,
     SpatialTranscriptsPanelComponent,
     SpatialObservationsPanelComponent,
@@ -98,6 +97,13 @@ export class SpatialControlsComponent implements OnInit {
    */
   protected onResizeEnd(): void {
     this.charts?.resize();
+  }
+
+  @ViewChild(VizPanelComponent) private panel?: VizPanelComponent;
+
+  /** Bring the open panel to the front. */
+  reveal(): void {
+    this.panel?.reveal();
   }
 
   /** Dialog visibility, two-way bound so a toolbar button can open it. */
@@ -381,7 +387,7 @@ export class SpatialControlsComponent implements OnInit {
     this.chartsOpen = !this.chartsOpen;
     if (!this.chartsOpen) return;
     setTimeout(() => {
-      document.getElementById(this.chartsBodyId)?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+      panelElementById(this.chartsBodyId)?.scrollIntoView({ block: 'end', behavior: 'smooth' });
     }, 0);
   }
 

@@ -17,7 +17,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 import { combineLatest } from 'rxjs';
 
 import { VISUALIZER, IVisualizer, ISpatialControls } from '../../contracts/visualizer.contract';
@@ -60,6 +60,7 @@ import { SpatialHeatmapControlsComponent } from './spatial-heatmap-controls/spat
 import { SpatialGeneHeatmapComponent } from './spatial-gene-heatmap/spatial-gene-heatmap.component';
 import { SpatialEmbeddingControlsComponent } from './spatial-embedding-controls/spatial-embedding-controls.component';
 import { SpatialChartWindowComponent } from './spatial-chart-window/spatial-chart-window.component';
+import { panelElementById } from '../../panels/panel-document';
 
 /**
  * Widen the help tooltip, once per document.
@@ -117,7 +118,7 @@ let chartInstanceSeq = 0;
     FormsModule,
     SelectModule,
     SelectButtonModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
     SpatialHeatmapControlsComponent,
     SpatialGeneHeatmapComponent,
     SpatialEmbeddingControlsComponent,
@@ -559,7 +560,7 @@ export class SpatialChartsComponent implements OnInit, AfterViewInit, OnDestroy 
   protected onHeatmapOrder(order: HeatmapOrder): void {
     this.heatmapOrder = order;
     const drawn = this.heatmapDrawn;
-    if (this.kind === 'heatmap' && drawn && !this.showsGeneHeatmap && document.getElementById(this.plotTarget)) {
+    if (this.kind === 'heatmap' && drawn && !this.showsGeneHeatmap && panelElementById(this.plotTarget)) {
       void this.drawHeatmap(drawn).finally(() => this.changed());
     } else {
       void this.render();
@@ -672,7 +673,7 @@ export class SpatialChartsComponent implements OnInit, AfterViewInit, OnDestroy 
     if (!coords) return;
 
     const target = this.plotTarget;
-    if (!document.getElementById(target)) return; // the window is closed, or not rendered yet
+    if (!panelElementById(target)) return; // the window is closed, or not rendered yet
     const view = this.plot.liveView(target);
 
     this.notice = null;
@@ -877,12 +878,12 @@ export class SpatialChartsComponent implements OnInit, AfterViewInit, OnDestroy 
     // Guard on the div the ACTIVE kind will draw into, not always the shared one. While a
     // kind is detached the inline div is removed by its `@if`, so checking that one
     // bailed here and the detached window never got a plot.
-    if (!document.getElementById(this.plotTarget)) {
+    if (!panelElementById(this.plotTarget)) {
       // Leaving the gene heatmap (Picked genes, or another kind): its view removed the div, and
       // the next change detection puts it back. Wait for that once, then draw.
       this.changed();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      if (!this.isActive || this.showsGeneHeatmap || !document.getElementById(this.plotTarget)) return;
+      if (!this.isActive || this.showsGeneHeatmap || !panelElementById(this.plotTarget)) return;
     }
     const target = this.plotTarget;
     // Anything but the embedding inherits a div the embedding may have bound handlers on.

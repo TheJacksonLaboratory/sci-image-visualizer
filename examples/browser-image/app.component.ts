@@ -1,4 +1,4 @@
-import { Component, ElementRef, Inject, NgZone, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, Inject, NgZone, OnDestroy, ViewChild } from '@angular/core';
 import {
   VisualizationModule,
   provideVisualization,
@@ -10,14 +10,19 @@ import {
   VIZ_CONFIG,
   ToolbarToolVisibility,
   SPATIAL_DATA_PORT,
+  PANEL_DOCK_PORT,
   SpatialDataHttpService,
 } from '@jax-data-science/sci-image-visualizer';
+import { DockviewPanelDock } from './dockview-panel-dock';
 import {
   ExampleImageStateAdapter,
   ServerTileAccessAdapter,
   StubRegionIoAdapter,
   SupersededAnnotationsError,
 } from './serverless-ports';
+
+/** `?dock=1`: the viewer's panels are dockview tabs instead of the library's floating dialogs. */
+const DOCK = /^(1|true|yes)$/i.test(new URLSearchParams(window.location.search).get('dock') ?? '');
 
 interface Sample {
   name: string;
@@ -266,6 +271,8 @@ async function warmUp(base: string): Promise<void> {
     // format. Unbound by default, so this line is what turns the feature on.
     SpatialDataHttpService,
     { provide: SPATIAL_DATA_PORT, useExisting: SpatialDataHttpService },
+    DockviewPanelDock,
+    { provide: PANEL_DOCK_PORT, useFactory: (dock: DockviewPanelDock) => (DOCK ? dock : null), deps: [DockviewPanelDock] },
     { provide: VIZ_CONFIG, useValue: { slideCropServer: TILE_SERVER } },
   ],
   styles: [
@@ -652,7 +659,7 @@ async function warmUp(base: string): Promise<void> {
         (mousedown)="startResize($event)"
         title="Drag to resize the gallery"
       ></div>
-      <main class="viewer">
+      <main class="viewer" #viewerRef>
         <visualizer [toolbarTools]="toolbarTools" [testMode]="testMode"></visualizer>
         @if (loading) {
           <div class="spinner">{{ loadingMessage || 'decoding…' }}</div>
@@ -661,7 +668,7 @@ async function warmUp(base: string): Promise<void> {
     </div>
   `,
 })
-export class AppComponent implements OnDestroy {
+export class AppComponent implements AfterViewInit, OnDestroy {
   readonly samples = SAMPLES;
   /**
    * Root folders: the bundled micro-CT series, plus a spatial-omics folder once
@@ -723,6 +730,7 @@ export class AppComponent implements OnDestroy {
   loadingMessage = '';
   dragging = false;
 
+  @ViewChild('viewerRef') private readonly viewerRef!: ElementRef<HTMLElement>;
   @ViewChild('galleryRef') private readonly galleryRef!: ElementRef<HTMLElement>;
 
   /** Tear-down for an in-progress splitter drag; null when not dragging. */
@@ -762,6 +770,7 @@ export class AppComponent implements OnDestroy {
     private readonly zone: NgZone,
     @Inject(VISUALIZER) private readonly viz: IVisualizer,
     private readonly spatialData: SpatialDataHttpService,
+    private readonly dock: DockviewPanelDock,
   ) {
     // Render raw pixels (no smoothing) so images are inspectable pixel-for-pixel.
     this.viz.setImageSmoothingEnabled(false);
@@ -773,6 +782,10 @@ export class AppComponent implements OnDestroy {
     }
     // Show something on load: the first sample.
     if (this.samples.length) void this.load(this.samples[0]);
+  }
+
+  ngAfterViewInit(): void {
+    if (DOCK) this.dock.attach(this.viewerRef.nativeElement);
   }
 
   // ── Gallery folder navigation ───────────────────────────────────────────

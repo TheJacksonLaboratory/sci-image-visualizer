@@ -16,7 +16,7 @@ import { DialogFrontOnClickDirective } from '../../visualizer/dialog-front-on-cl
 import { InputTextModule } from 'primeng/inputtext';
 import { PaginatorModule } from 'primeng/paginator';
 import { SelectButtonModule } from 'primeng/selectbutton';
-import { TooltipModule } from 'primeng/tooltip';
+import { PANEL_TOOLTIP } from '../../panels/panel-tooltip.directive';
 
 import { ClassPreset, MatchMode, PresetSet } from '../../models/class-preset';
 import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker.component';
@@ -43,7 +43,7 @@ import { HexColorPickerComponent } from '../../hex-color-picker/hex-color-picker
     InputTextModule,
     PaginatorModule,
     SelectButtonModule,
-    TooltipModule,
+    PANEL_TOOLTIP,
     HexColorPickerComponent,
   ],
   templateUrl: './manage-classes-dialog.component.html',

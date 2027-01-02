@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { ApplicationRef, EnvironmentInjector, Injectable, Injector, createComponent } from '@angular/core';
 
 import type {
@@ -5,6 +6,7 @@ import type {
   ToolDialogSession,
   ToolbarDialogToolContribution,
 } from '../../contracts/toolbar-tool.contract';
+import { documentOf } from '../../panels/panel-document';
 import { MicroSamPanelComponent } from './micro-sam-panel.component';
 import { MicroSamService } from './micro-sam.service';
 
@@ -47,7 +49,11 @@ export class MicroSamToolContribution implements ToolbarDialogToolContribution {
     const appRef = this.injector.get(ApplicationRef);
     const ref = createComponent(MicroSamPanelComponent, {
       environmentInjector: this.injector.get(EnvironmentInjector),
-      elementInjector: this.injector,
+      // Created outside the panel's own component tree, so it is told which document it is in.
+      elementInjector: Injector.create({
+        parent: this.injector,
+        providers: [{ provide: DOCUMENT, useValue: documentOf(() => host, this.injector.get(DOCUMENT)) }],
+      }),
     });
     ref.setInput('service', this.service);
     ref.setInput('ctx', ctx);

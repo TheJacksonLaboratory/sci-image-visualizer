@@ -571,13 +571,13 @@ describe('SpatialControlsComponent', () => {
     it('is actually wired to the dialog in the template', async () => {
       // The delegation above passes even if the binding was never written, or was
       // misspelled — a template typo fails silently. Under NO_ERRORS_SCHEMA the
-      // p-dialog is an unknown element, so the output binding registers as a plain
+      // viz-panel is an unknown element, so the output binding registers as a plain
       // DOM listener and dispatching the event exercises the real wiring.
       await build(null, true);
       const spy = jest.spyOn(component as unknown as { onResizeEnd(): void }, 'onResizeEnd');
-      const dialog = fixture.nativeElement.querySelector('p-dialog');
+      const dialog = fixture.nativeElement.querySelector('viz-panel');
       expect(dialog).toBeTruthy();
-      dialog.dispatchEvent(new Event('onResizeEnd'));
+      dialog.dispatchEvent(new Event('resizeEnd'));
       expect(spy).toHaveBeenCalled();
     });
   });
