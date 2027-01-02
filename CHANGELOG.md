@@ -11,6 +11,11 @@ file was added.
 
 ### Fixed
 
+- **A scan on a white background was a solid white box in the volume and isosurface views** (napari-js, #166), as the
+  brightfield eMouse Atlas stacks are. A volume is as opaque as it is bright, so the background hid the object.
+  A single-channel stack with a bright, even background is now drawn from its negative: the background is empty
+  and the darkest tissue is the brightest. The histogram, the Min / Max window and the sections beside the
+  volume keep the image's values, and **Invert** gives the tissue its own shades back.
 - **Volumes, isosurfaces and 3D scatters opened upside down** (#168) compared with the 2D slices, seen from behind the last slice
   (napari-js). They now open from the first slice's side, with the image's top on top. The specimen is turned,
   not mirrored. Going back from Orbital to Turntable rotation levels them the same way up.
