@@ -2,6 +2,10 @@ import { TestBed } from '@angular/core/testing';
 import type { DockablePanel } from '@jax-data-science/sci-image-visualizer';
 import { DockviewPanelDock } from './dockview-panel-dock';
 
+// Only used for panels moved to another window, which these tests do not do. The real one would load
+// and type-check the whole library in this suite's worker.
+jest.mock('@jax-data-science/sci-image-visualizer', () => ({ connectPanelWindow: jest.fn() }));
+
 describe('DockviewPanelDock', () => {
   let dock: DockviewPanelDock;
   let page: HTMLElement;
