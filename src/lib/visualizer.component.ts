@@ -69,6 +69,7 @@ import {
 import { PlotModeController } from './plot-mode/plot-mode-controller';
 import { computePlotTypeMenu, reconcilePlotType } from './plot-mode/plot-type-menu';
 import { ToolParamsModel } from './plot-mode/tool-params-model';
+import { ContributedPanelComponent } from './plot-mode/contributed-panel.component';
 import { ContributionHost, PlotModePanelView, ToolDialogView } from './plot-mode/contribution-host';
 import {
   IVisualizer,
@@ -135,6 +136,7 @@ let plotInstanceSeq = 0;
     DialogModule,
     DialogFrontOnClickDirective,
     VizPanelComponent,
+    ContributedPanelComponent,
     SelectModule,
     InputNumberModule,
     ProgressBarModule,
@@ -636,7 +638,7 @@ export class VisualizerComponent implements OnInit, OnChanges, AfterViewInit, On
     // Contributed plot modes. Like TOOLBAR_TOOLS the token has no factory, so a
     // host that provides none gets null here and the selector is unchanged.
     @Optional() @Inject(PLOT_TYPE_CONTRIBUTIONS) plotTypeContributions?: readonly PlotTypeContribution[],
-    // Parent of a contributed panel component's injector. Optional only so the
+    // For the optional tokens read through it. Optional only so the
     // specs can construct this component with `new`.
     @Optional() private injector?: Injector,
     // The `<visualizer>` element: keyboard shortcuts are scoped to it (CORE-2).

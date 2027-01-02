@@ -1,9 +1,10 @@
 import { BehaviorSubject, Subject } from 'rxjs';
-import { Component, Inject, Injector, NO_ERRORS_SCHEMA, NgZone } from '@angular/core';
+import { Component, Inject, Injector, NO_ERRORS_SCHEMA, NgZone, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { CommonModule } from '@angular/common';
+import { CommonModule, DOCUMENT } from '@angular/common';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { DialogModule } from 'primeng/dialog';
+import { ContributedPanelComponent } from './plot-mode/contributed-panel.component';
 import { VizPanelComponent } from './panels/viz-panel.component';
 import { MessageService } from 'primeng/api';
 
@@ -205,7 +206,10 @@ afterEach(() => jest.restoreAllMocks());
  *  the panels, the other PrimeNG elements) stays an unknown element. */
 function shallowVisualizer(): void {
   TestBed.overrideComponent(VisualizerComponent, {
-    set: { imports: [CommonModule, DialogModule, VizPanelComponent], schemas: [NO_ERRORS_SCHEMA] },
+    set: {
+      imports: [CommonModule, DialogModule, VizPanelComponent, ContributedPanelComponent],
+      schemas: [NO_ERRORS_SCHEMA],
+    },
   });
 }
 
@@ -524,8 +528,9 @@ describe('contributed plot types — panel state', () => {
     const panel = component['plotModePanel']!;
     expect(panel.title).toBe('DIANNE');
     expect(panel.component).toBe(Panel);
-    expect(panel.injector!.get(PLOT_MODE_SESSION)).toBe(mode.sessions[0]);
-    expect(panel.injector!.get(PLOT_MODE_CONTEXT).viewport).toBeTruthy();
+    const injector = Injector.create({ providers: panel.providers });
+    expect(injector.get(PLOT_MODE_SESSION)).toBe(mode.sessions[0]);
+    expect(injector.get(PLOT_MODE_CONTEXT).viewport).toBeTruthy();
 
     component.onSelectPlotType(PlotType.HEATMAP);
     expect(component['plotModePanel']).toBeNull();
@@ -686,6 +691,27 @@ describe('contributed plot types — panel rendering', () => {
     expect(dock.undock).toHaveBeenCalledWith(dock.panels[0].id);
     expect(dock.box.querySelector('.probe')).toBeNull();
     fixture.destroy();
+    dock.box.remove();
+  });
+
+  it('gives a docked component panel the document of the browser window it is in', async () => {
+    let injected: Document | undefined;
+    @Component({ selector: 'test-document-panel', template: '' })
+    class DocumentPanelComponent {
+      constructor() {
+        injected = inject(DOCUMENT);
+      }
+    }
+    const dock = new FakeDock();
+    const panel = { title: 'DIANNE', component: DocumentPanelComponent };
+    const { fixture } = await mountWith([DocumentPanelComponent], panel, dock);
+    appTick();
+    expect(injected!.body).toBe(document.body);
+    const frame = document.body.appendChild(document.createElement('iframe')); // stands in for the window
+    frame.contentDocument!.body.append(dock.panels[0].element);
+    expect(injected!.body.ownerDocument).toBe(frame.contentDocument);
+    fixture.destroy();
+    frame.remove();
     dock.box.remove();
   });
 

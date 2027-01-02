@@ -274,7 +274,7 @@ host element is attached to the slot below (see plotModePanelSlot). -->
     [contentStyle]="{ overflow: 'auto' }"
   >
     @if (panel.component) {
-      <ng-container *ngComponentOutlet="panel.component; injector: panel.injector ?? undefined"></ng-container>
+      <contributed-panel [component]="panel.component" [providers]="panel.providers" />
     }
     @if (panel.host) {
       <div #plotModePanelSlot class="plot-mode-panel-slot"></div>

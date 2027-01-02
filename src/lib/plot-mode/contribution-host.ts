@@ -1,4 +1,4 @@
-import { Injector, NgZone, Type } from '@angular/core';
+import { Injector, NgZone, StaticProvider, Type } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ToastMessageOptions } from 'primeng/api';
 
@@ -24,9 +24,9 @@ import { ActivePlotMode, PlotModeController } from './plot-mode-controller';
 /** The live contributed mode's side panel, as the template renders it. */
 export interface PlotModePanelView {
   title: string;
-  /** An Angular component panel, with its own injector… */
+  /** An Angular component panel, with what its injector adds… */
   component: Type<unknown> | null;
-  injector: Injector | null;
+  providers: StaticProvider[];
   /** …or a plain host element a `mount` panel rendered into. */
   host: HTMLElement | null;
 }
@@ -45,7 +45,7 @@ export interface ContributionViewer {
   readonly zone: NgZone;
   /** The toolbar tools a contribution may arm (`PlotModeContext.tools`). */
   readonly tools: PlotModeTools;
-  /** Parent of a component panel's injector; also tells whether the host docks the panels. */
+  /** Tells whether the host docks the panels. */
   readonly injector?: Injector;
   imageInfo$(): Observable<IImageInfo | null>;
   /** The selector's id (a built-in type or a contributed mode). */
@@ -243,17 +243,14 @@ export class ContributionHost {
         this.plotModePanel = {
           title: panel.title,
           component: panel.component,
-          injector: Injector.create({
-            providers: [
-              { provide: PLOT_MODE_CONTEXT, useValue: active.ctx },
-              { provide: PLOT_MODE_SESSION, useValue: active.session },
-            ],
-            parent: this.viewer.injector,
-          }),
+          providers: [
+            { provide: PLOT_MODE_CONTEXT, useValue: active.ctx },
+            { provide: PLOT_MODE_SESSION, useValue: active.session },
+          ],
           host: null,
         };
       } else if (active.panelHost) {
-        this.plotModePanel = { title: panel.title, component: null, injector: null, host: active.panelHost };
+        this.plotModePanel = { title: panel.title, component: null, providers: [], host: active.panelHost };
       } else {
         return;
       }

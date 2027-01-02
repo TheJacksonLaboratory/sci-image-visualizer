@@ -3,6 +3,7 @@ import { Component, NgZone, inject } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { DockablePanel, PANEL_DOCK_PORT, PanelDockPort } from '../contracts/ports/panel-dock.port';
+import { HexColorPickerComponent } from '../hex-color-picker/hex-color-picker.component';
 import { documentOf, overlayHost, panelElementById, plotTarget } from './panel-document';
 import { PANEL_TOOLTIP } from './panel-tooltip.directive';
 import { connectPanelWindow } from './panel-window';
@@ -70,8 +71,9 @@ class ChildComponent {
 }
 
 @Component({
-  imports: [VizPanelComponent, ChildComponent],
-  template: '<viz-panel kind="t" [visible]="true"><panel-child /><i id="in-panel"></i></viz-panel>',
+  imports: [VizPanelComponent, ChildComponent, HexColorPickerComponent],
+  template:
+    '<viz-panel kind="t" [visible]="true"><panel-child /><hex-color-picker /><i id="in-panel"></i></viz-panel>',
 })
 class HostComponent {}
 
@@ -127,6 +129,40 @@ describe('a docked panel in another window', () => {
     expect(await shownIn()).toEqual([0, 1]);
     document.body.append(panel.element);
     expect(await shownIn()).toEqual([1, 0]);
+  });
+
+  it('opens the colour picker in its window, closes it on a click there and when the window goes', () => {
+    build(port());
+    const win = openWindow();
+    const undo = connectPanelWindow(win);
+    win.document.body.append(panel.element);
+    const swatch = panel.element.querySelector<HTMLElement>('.hex-picker-swatch')!;
+    const openIn = () =>
+      [document, win.document].map((d) => d.querySelectorAll('.hex-picker-dropdown:not([hidden])').length);
+    const at = { left: win.innerWidth - 30, right: win.innerWidth - 10, top: 10, bottom: 30 };
+    jest.spyOn(swatch, 'getBoundingClientRect').mockReturnValue(at as DOMRect);
+
+    swatch.click();
+    fixture.detectChanges();
+    expect(openIn()).toEqual([0, 1]);
+    const dropdown = win.document.querySelector<HTMLElement>('.hex-picker-dropdown')!;
+    expect(dropdown.parentElement).toBe(overlayHost(win.document));
+    expect(parseFloat(dropdown.style.left)).toBe(Math.max(4, win.innerWidth - 10 - 280)); // by the window's width
+    dropdown.click();
+    fixture.detectChanges();
+    expect(openIn()).toEqual([0, 1]);
+    win.document.body.click();
+    fixture.detectChanges();
+    expect(openIn()).toEqual([0, 0]);
+
+    swatch.click();
+    undo(); // the window is closing: the panel goes back to the page
+    document.body.append(panel.element);
+    fixture.detectChanges();
+    expect(openIn()).toEqual([0, 0]);
+    swatch.click();
+    fixture.detectChanges();
+    expect(openIn()).toEqual([1, 0]);
   });
 });
 

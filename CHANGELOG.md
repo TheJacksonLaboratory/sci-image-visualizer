@@ -18,7 +18,7 @@ file was added.
   screen, at its docked size. Without the port the panels are floating dialogs, as before.
 - **Panels in their own browser windows:** a host whose layout can move a docked panel to another window (dockview's
   popout windows) calls the new `connectPanelWindow(window)`. It gives the window the page's styles and theme and
-  keeps them in step. A panel's dropdowns, menus, dialogs, tooltips and charts work in the window it is in.
+  keeps them in step. A panel's dropdowns, menus, dialogs, colour pickers, tooltips and charts work in the window it is in.
 - Example: `?dock=1` docks the panels with dockview; a button on each tab opens it in a new window.
 
 ### Changed
