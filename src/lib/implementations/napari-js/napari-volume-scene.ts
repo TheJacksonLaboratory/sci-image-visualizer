@@ -1,4 +1,4 @@
-import { boxRadius, keepSceneInDepth } from './napari-camera-depth';
+import { boxRadius, keepSceneInDepth, startUpright } from './napari-camera-depth';
 import { placeInWorker } from '../../region-source/worker-region-source';
 import { Subscription } from 'rxjs';
 import { MultiChannelVolumeView, histogramScalar } from 'napari-js';
@@ -207,6 +207,7 @@ export class VolumeScene implements NapariScene {
       const b = this.worldBase;
       return b ? boxRadius(b.width, b.height, b.depth * ctx.settings.volumeZScale) : null;
     });
+    startUpright(ctx.viewer.camera3d);
     const loading = ctx.loading(); // bail before rendering on a Cancel / new plot
     const desc = await ctx.tiles.ensureDescriptor(ctx.info());
     // Serverless multichannel (tiled:false + channelUrls): no tile descriptor, so
@@ -584,6 +585,7 @@ export class Scatter3dScene implements NapariScene {
     }
     if (!vol || ctx.signal.aborted) return;
 
+    startUpright(ctx.viewer.camera3d);
     const { data, width, height, depth } = vol;
     const zScale = Math.max(width, height) / Math.max(1, depth); // ≈ cubic aspect
     const total = width * height * depth;
