@@ -3,7 +3,7 @@ const BACKGROUND_SPREAD = 16;
 /** Voxels read per face and over the whole volume: enough to judge by, at any volume size. */
 const MAX_SAMPLES = 200_000;
 
-/** Add up to {@link MAX_SAMPLES} of the `count` voxels `at(i)` names to `histogram`. */
+/** Count up to {@link MAX_SAMPLES} of `count` voxels in `histogram`; `at(i)` is the index in `data` of the i-th. */
 function sample(histogram: Uint32Array, data: Uint8Array, count: number, at: (i: number) => number): void {
   // An odd stride, so that a volume with even sides is not read along a few columns only.
   const stride = Math.max(1, Math.ceil(count / MAX_SAMPLES)) | 1;
